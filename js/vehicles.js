@@ -189,7 +189,8 @@ export class Car {
       }
       if (hb) { const d = (this.dead ? 6 : 10) * dt; vf = Math.abs(vf) < d ? 0 : vf - Math.sign(vf) * d; }
       vf -= vf * Math.abs(vf) * DRAG * dt;
-      const grip = hb ? t.grip * 0.16 : t.grip * (Math.abs(vr) > 5 ? 0.55 : 1);
+      // 雨天路滑：抓地力按路面湿度打折（G.wetGrip）
+      const grip = (hb ? t.grip * 0.16 : t.grip * (Math.abs(vr) > 5 ? 0.55 : 1)) * ((G && G.wetGrip) || 1);
       vr *= Math.exp(-grip * dt);
       const yaw = this.steer * t.turn * Math.tanh(vf / 5) / (1 + Math.abs(vf) / 38) * (hb ? 1.5 : 1);
       this.h -= yaw * dt;

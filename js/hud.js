@@ -1,4 +1,4 @@
-// 界面：金钱、通缉星、时间、任务目标、提示、速度表、小地图与大地图
+// 界面：金钱、通缉星、时间和天气、任务目标、提示、对话字幕、电台、速度表、小地图与大地图
 import { SIZE, PIER, PLAT, RAMPS, WHEEL } from './const.js';
 import { fmtMoney, fmtTime, clamp } from './util.js';
 import { WP_COLOR } from './nav.js';
@@ -33,7 +33,14 @@ function buildMap(W) {
 }
 
 const hex = c => '#' + c.toString(16).padStart(6, '0');
+const rgba = (c, a) => `rgba(${(c >> 16) & 255},${(c >> 8) & 255},${c & 255},${a})`;
 const WPC = hex(WP_COLOR);
+const GOLD = '#fff1c0', LOCKUP = '#8fb3c9';
+// 字幕里说话人名字的颜色
+const WHO = {
+  海伯: '#ffcf4a', 你: '#fff6ea', 大飞: '#ff6a4d', 小雷: '#ff8a5c', 阿梅: '#ff5fa2', 老K: '#b97cff',
+  打手: '#9aa3ad', 广播: '#7ee0e8', 五金铺老板: '#c9b48a', 胖姐: '#7bd84f',
+};
 // 导航路线：深色描边 + 目标颜色
 function strokeRoute(g, path, to, w0, w1, col) {
   g.beginPath();
@@ -44,7 +51,7 @@ function strokeRoute(g, path, to, w0, w1, col) {
 }
 
 const LABELS = [
-  ['旧港码头', -38, 150], ['金沙海滩', -38, 660], ['晚霞栈桥', -150, 600], ['天际中心', 470, 300], ['晚霞广场', 416, 452],
+  ['旧港码头', -38, 108], ['金沙海滩', -38, 660], ['晚霞栈桥', -150, 600], ['天际中心', 470, 300], ['晚霞广场', 416, 452],
   ['老城街区', 224, 470], ['棕榈住宅区', 690, 720], ['东郊荒野', 805, 470],
 ];
 
@@ -62,6 +69,8 @@ export class HUD {
     this.areaT = 0;
     this.lastArea = '';
     this.stars = Array.from($('stars').children);
+    this.sayQ = []; this.line = null; this.sayAge = 0; this.sayDur = 0;
+    this.radioT = 0;
   }
   set(id, key, val, fn) {
     if (this.prev[key] === val) return;
@@ -85,6 +94,62 @@ export class HUD {
     b.style.setProperty('--bc', color || 'var(--sun)');
     b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
     this.bannerT = dur;
+  }
+  // ---------- 对话字幕 ----------
+  // lines：[[说话人, 内容], …]；整段说完后调用 done。正在说话时再来一段就排在后面
+  say(lines, done) {
+    this.sayQ.push({ lines: lines.slice(), done: done || null });
+    if (!this.line) this.next();
+  }
+  get talking() { return !!this.line; }
+  next() {
+    const box = $('say');
+    for (;;) {
+      const seg = this.sayQ[0];
+      if (!seg) { this.line = null; box.classList.remove('show'); return; }
+      const l = seg.lines.shift();
+      if (l) {
+        this.line = l; this.sayAge = 0;
+        this.sayDur = 1.8 + l[1].length * 0.11;
+        box.style.setProperty('--wc', WHO[l[0]] || 'var(--sun)');
+        $('sayWho').textContent = l[0];
+        $('sayText').textContent = l[1];
+        $('sayHint').textContent = this.G.input.touchMode ? '点「互动」跳过' : '按 E 跳过';
+        box.classList.add('show');
+        this.G.sfx.talk();
+        return;
+      }
+      // 这一段说完了：先收起字幕再回调，回调里可以接着说下一段
+      this.sayQ.shift();
+      this.line = null;
+      if (seg.done) seg.done();
+      if (this.line) return;
+    }
+  }
+  // 按游戏时间推进字幕。skip：这一帧按了 E。返回 true 表示这次按键给字幕用掉了
+  sayTick(dt, skip) {
+    if (!this.line) return false;
+    this.sayAge += dt;
+    if (skip) { if (this.sayAge > 0.25) this.next(); return true; }
+    if (this.sayAge >= this.sayDur) this.next();
+    return false;
+  }
+  stopSay() {
+    this.sayQ.length = 0;
+    this.line = null;
+    $('say').classList.remove('show');
+  }
+  // 电台：换台或换歌时在右下角显示几秒
+  radio(name, title) {
+    const el = $('radio');
+    el.textContent = '';
+    if (name) {
+      const b = document.createElement('b');
+      b.textContent = name;
+      el.append(b, title || '');
+    } else el.textContent = '电台：关';
+    el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+    this.radioT = 4.5;
   }
   area(name) {
     if (name === this.lastArea) return;
@@ -112,7 +177,8 @@ export class HUD {
     }
     this.set('hpbar', 'hp', Math.round(G.playerHP), (e, v) => { e.firstElementChild.style.width = v + '%'; e.classList.toggle('low', v < 30); });
     const hh = Math.floor(G.time) % 24, mm = Math.floor((G.time % 1) * 60);
-    this.set('clock', 'clock', `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`, (e, v) => (e.textContent = v));
+    const wx = G.weather ? ' · ' + G.weather.label() : '';
+    this.set('clock', 'clock', `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}${wx}`, (e, v) => (e.textContent = v));
     // 任务
     const M = G.missions;
     const obj = M.objective();
@@ -131,6 +197,10 @@ export class HUD {
     }
     if (this.bannerT > 0) { this.bannerT -= dt; if (this.bannerT <= 0) $('banner').classList.remove('show'); }
     if (this.areaT > 0) { this.areaT -= dt; if (this.areaT <= 0) $('area').classList.remove('show'); }
+    if (this.radioT > 0) {
+      this.radioT -= dt;
+      if (this.radioT <= 0 || !car) { this.radioT = 0; $('radio').classList.remove('show'); }
+    }
     // 导航距离
     const nav = G.nav;
     const nd = nav && nav.path ? (nav.len >= 1000 ? (nav.len / 1000).toFixed(1) + ' 公里' : Math.max(10, Math.round(nav.len / 10) * 10) + ' 米') : '';
@@ -175,14 +245,16 @@ export class HUD {
       g.beginPath(); g.arc(sx, sy, r, 0, Math.PI * 2); g.fillStyle = fill; g.fill();
       if (ring) { g.lineWidth = r * 0.35; g.strokeStyle = ring; g.stroke(); }
     };
-    const M = G.missions;
-    if (!M.active) for (const gv of M.givers) dot(gv.x, gv.z, 5 * s, '#' + gv.color.toString(16).padStart(6, '0'), true, '#10202b');
-    const gz = G.W.places.garage;
+    const M = G.missions, mk = this.storyMark();
+    const gz = G.W.places.garage, lk = G.W.places.lockup;
     if (gz) dot(gz.x, gz.z, 4 * s, '#ffcf4a', G.wanted >= 1, '#10202b');
+    if (lk) dot(lk.x, lk.z, 3.6 * s, G.save.garage && G.save.garage.owned ? LOCKUP : 'rgba(143,179,201,0.5)', false, '#10202b');
+    if (!M.active) for (const gv of M.givers) if (!mk || mk.giver !== gv.id) dot(gv.x, gv.z, 5 * s, hex(gv.color), true, '#10202b');
+    if (mk) dot(mk.x, mk.z, 5.5 * s, GOLD, true, '#10202b');
     const blink = Math.floor(G.clock * 4) % 2;
     for (const car of G.cars) if (car.kind === 'police' && car.active && !car.dead && car.ai) dot(car.x, car.z, 3.6 * s, G.wanted >= 1 ? (blink ? '#ff3b3b' : '#3b6bff') : '#7fa0ff', false, '#10202b');
     for (const o of G.traffic.officers) dot(o.x, o.z, 2.6 * s, '#3b6bff');
-    for (const t of M.targets()) dot(t.x, t.z, (t.small ? 4 : 6) * s, t.small ? 'rgba(255,207,74,0.45)' : '#' + (t.color || 0xffcf4a).toString(16).padStart(6, '0'), !t.small, '#10202b');
+    for (const t of M.targets()) dot(t.x, t.z, (t.small ? 4 : 6) * s, t.small ? rgba(t.color || 0xffcf4a, 0.55) : hex(t.color || 0xffcf4a), !t.small, '#10202b');
     if (nav && nav.waypoint) dot(nav.waypoint.x, nav.waypoint.z, 5.5 * s, WPC, true, '#10202b');
     // 玩家箭头
     const h = G.playerCar ? G.playerCar.h : G.player.h;
@@ -214,28 +286,41 @@ export class HUD {
     const nav = G.nav;
     if (nav && nav.path) strokeRoute(g, nav.path, to, fs * 0.62, fs * 0.34, nav.color);
     g.textAlign = 'center'; g.textBaseline = 'middle';
-    const label = (t, x, z, size, col, bold = 700) => {
-      const [sx, sy] = to(x, z);
+    const text = (t, sx, sy, size, col, bold = 700, align = 'center') => {
       g.font = `${bold} ${size}px "Noto Sans SC",sans-serif`;
+      g.textAlign = align;
       g.lineWidth = size * 0.28; g.strokeStyle = 'rgba(16,32,43,0.85)'; g.strokeText(t, sx, sy);
       g.fillStyle = col; g.fillText(t, sx, sy);
     };
-    for (const [t, x, z] of LABELS) label(t, x, z, fs * 1.05, 'rgba(255,246,234,0.82)', 900);
+    for (const [t, x, z] of LABELS) { const [sx, sy] = to(x, z); text(t, sx, sy, fs * 1.05, 'rgba(255,246,234,0.82)', 900); }
     const P = G.W.places;
-    const pin = (x, z, col, text) => {
+    // at：名字写在圆点的下（b）、上（t）、左（l）、右（r）
+    const pin = (x, z, col, name, at = 'b', r = 0.45) => {
       const [sx, sy] = to(x, z);
-      g.beginPath(); g.arc(sx, sy, fs * 0.45, 0, Math.PI * 2); g.fillStyle = col; g.fill();
+      g.beginPath(); g.arc(sx, sy, fs * r, 0, Math.PI * 2); g.fillStyle = col; g.fill();
       g.lineWidth = fs * 0.15; g.strokeStyle = '#10202b'; g.stroke();
-      if (text) label(text, x, z + 22 / (m.S * sc) * dpr * 0.9, fs * 0.82, '#fff6ea');
+      if (!name) return;
+      const o = fs * 1.3, side = fs * 0.85;
+      if (at === 't') text(name, sx, sy - o, fs * 0.82, '#fff6ea');
+      else if (at === 'l') text(name, sx - side, sy, fs * 0.82, '#fff6ea', 700, 'right');
+      else if (at === 'r') text(name, sx + side, sy, fs * 0.82, '#fff6ea', 700, 'left');
+      else text(name, sx, sy + o, fs * 0.82, '#fff6ea');
     };
+    const M = G.missions, mk = this.storyMark(), own = G.save.garage && G.save.garage.owned;
     pin(P.police.x, P.police.z, '#3b6bff', '警察局');
     pin(P.hospital.x, P.hospital.z, '#ff5a52', '晚霞医院');
-    pin(P.garage.x, P.garage.z, '#ffcf4a', '快喷车行（换色甩通缉）');
+    pin(P.garage.x, P.garage.z, '#ffcf4a', '快喷车行（换色甩通缉）', 'l');
+    if (P.lockup) pin(P.lockup.x, P.lockup.z, own ? LOCKUP : 'rgba(143,179,201,0.6)', own ? '车库' : '车库（$3,000）', 't', 0.38);
     for (const r of RAMPS) pin(r.x, r.z + r.len / 2, '#f2b632', '特技跳台');
     pin(WHEEL.x, WHEEL.z, '#ff6a4d', '摩天轮');
-    if (!G.missions.active) for (const gv of G.missions.givers) pin(gv.x, gv.z, '#' + gv.color.toString(16).padStart(6, '0'), gv.name);
-    for (const t of G.missions.targets()) if (!t.small) pin(t.x, t.z, '#' + (t.color || 0xffcf4a).toString(16).padStart(6, '0'), t.label || '目标');
+    if (!M.active) for (const gv of M.givers) if (!mk || mk.giver !== gv.id) pin(gv.x, gv.z, hex(gv.color), gv.name);
+    if (mk) pin(mk.x, mk.z, GOLD, `主线 · 第 ${mk.n} 章`, 'b', 0.55);
+    for (const t of M.targets()) {
+      if (!t.small) pin(t.x, t.z, hex(t.color || 0xffcf4a), t.label || '目标');
+      else if (t.label) pin(t.x, t.z, rgba(t.color || 0xffcf4a, 0.7), t.label, 'b', 0.36);
+    }
     if (nav && nav.waypoint) pin(nav.waypoint.x, nav.waypoint.z, WPC, '导航点');
+    g.textAlign = 'center';
     const p = G.playerPos, [px, py] = to(p.x, p.z);
     const hh = G.playerCar ? G.playerCar.h : G.player.h;
     g.save(); g.translate(px, py); g.rotate(Math.atan2(Math.cos(hh), Math.sin(hh)));
@@ -243,6 +328,11 @@ export class HUD {
     g.beginPath(); g.moveTo(s, 0); g.lineTo(-s * 0.7, s * 0.7); g.lineTo(-s * 0.35, 0); g.lineTo(-s * 0.7, -s * 0.7); g.closePath();
     g.fillStyle = '#fff6ea'; g.fill(); g.lineWidth = s * 0.25; g.strokeStyle = '#ff6a4d'; g.stroke();
     g.restore();
+  }
+  // 主线标记（正在做任务时不显示）
+  storyMark() {
+    const G = this.G;
+    return !G.missions.active && G.story && G.state !== 'title' ? G.story.marker() : null;
   }
   // 大地图上的点击位置换算成世界坐标；tol 是“点在已有导航点上”的判定半径（米）
   bigToWorld(clientX, clientY) {

@@ -4,8 +4,10 @@ import { clamp } from './util.js';
 const KEYMAP = {
   up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
   sprint: ['ShiftLeft', 'ShiftRight'], jump: ['Space'], enter: ['KeyF', 'Enter'], action: ['KeyE'],
-  horn: ['KeyH'], map: ['KeyM'], pause: ['Escape', 'KeyP'], cam: ['KeyC'], time: ['KeyT'],
+  horn: ['KeyH'], map: ['KeyM'], pause: ['Escape', 'KeyP'], cam: ['KeyC'], time: ['KeyT'], radio: ['KeyR'],
 };
+// 滑块、输入框自己处理按键（方向键调音量），游戏不抢
+const isForm = el => !!el && (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA');
 const CODE2ACT = {};
 for (const [a, list] of Object.entries(KEYMAP)) for (const c of list) (CODE2ACT[c] ||= []).push(a);
 
@@ -24,11 +26,13 @@ export class Input {
     this.gpPrev = [];
     this.onUnlock = null;
     this.enabled = false;
+    this.menu = false;      // 暂停、设置这类菜单开着时，方向键、空格、Tab 留给菜单用
 
     window.addEventListener('keydown', e => {
       const acts = CODE2ACT[e.code];
       if (!acts) return;
-      if (this.enabled && (e.code.startsWith('Arrow') || e.code === 'Space' || e.code === 'Tab')) e.preventDefault();
+      if (isForm(e.target) && e.code !== 'Escape') return;
+      if (this.enabled && !this.menu && (e.code.startsWith('Arrow') || e.code === 'Space' || e.code === 'Tab')) e.preventDefault();
       for (const a of acts) { if (!this.held.has(a)) this.edges.add(a); this.held.add(a); }
     });
     window.addEventListener('keyup', e => { const acts = CODE2ACT[e.code]; if (acts) for (const a of acts) this.held.delete(a); });
@@ -151,7 +155,7 @@ export class Input {
         thr += bv(7) - bv(6) - (bv(7) || bv(6) ? 0 : ay);
         if (bv(0) > 0.5) jump = true;
         if (bv(10) > 0.5) sprint = true;
-        const map = { 3: 'enter', 2: 'action', 4: 'horn', 8: 'map', 9: 'pause', 5: 'cam' };
+        const map = { 3: 'enter', 2: 'action', 4: 'horn', 8: 'map', 9: 'pause', 5: 'cam', 1: 'radio' };
         for (const [i, a] of Object.entries(map)) {
           const on = bv(+i) > 0.5;
           if (on && !this.gpPrev[i]) this.edges.add(a);
@@ -166,7 +170,7 @@ export class Input {
       sprint, jump, hb: jump, lookX, lookY,
       jumpEdge: this.edges.has('jump'), enter: this.edges.has('enter'), action: this.edges.has('action'),
       horn: this.edges.has('horn'), map: this.edges.has('map'), pause: this.edges.has('pause'),
-      cam: this.edges.has('cam'), zoom, time: h.has('time'),
+      cam: this.edges.has('cam'), zoom, time: h.has('time'), radio: this.edges.has('radio'),
     };
     this.edges.clear();
     return st;

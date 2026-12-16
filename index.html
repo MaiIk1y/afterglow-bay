@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>晚霞湾</title>
-<meta name="claude:search" content="晚霞湾是一个在浏览器里玩的 3D 开放世界城市沙盒游戏，GTA 式的街头动作玩法。玩家在日落时分的海滨城市里步行、抢车驾驶，接快递、约车、街头竞速和偷车任务赚钱，犯了事会被警察按通缉星级追捕。低多边形画面，有昼夜循环、车流和行人、小地图与成就。">
+<meta name="claude:search" content="晚霞湾是一个在浏览器里玩的 3D 开放世界城市沙盒游戏，GTA 式的街头动作玩法。玩家在日落时分的海滨城市里步行、抢车驾驶，跟着六章主线剧情对抗地产商大飞，也能接快递、约车、竞速、追车拦截、外卖连送等任务赚钱，犯了事会被警察按通缉星级追捕。有车库存车、四个原创车载电台、晴雨雷暴天气、昼夜循环、车流和行人、小地图与成就，声音和画质都能在设置里单独调。">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -125,14 +125,17 @@ body.touch.playing #touch{display:block}
 #btnHorn{right:calc(max(22px,env(safe-area-inset-right)) + 100px);bottom:calc(max(36px,env(safe-area-inset-bottom)) + 92px)}
 #btnMap{right:calc(var(--sr) + 56px);top:calc(var(--st) + 106px)}
 #btnPause{right:var(--sr);top:calc(var(--st) + 106px)}
+#btnRadio{right:calc(max(22px,env(safe-area-inset-right)) + 170px);bottom:calc(max(36px,env(safe-area-inset-bottom)) + 52px)}
+body:not(.incar) #btnRadio{display:none}
 body.touch #bl{top:var(--st);bottom:auto;width:clamp(96px,26vmin,128px)}
 body.touch #tl{top:calc(var(--st) + clamp(96px,26vmin,128px) + 26px)}
 body.touch #br{bottom:calc(max(30px,env(safe-area-inset-bottom)) + 178px)}
+@media (max-height:500px){body.touch #br{bottom:var(--sb);right:calc(max(22px,env(safe-area-inset-right)) + 252px)}}
 body.touch #prompt{bottom:44%}
 body.touch #money{font-size:30px}
 
 /* 矮窗口：暂停菜单里只留按钮 */
-@media (max-height:640px){#pause .keys{display:none}}
+@media (max-height:640px){#pause .keys{display:none}.sgrp{padding:8px 12px;gap:4px}.panel h2{font-size:34px}}
 /* 大屏电脑：界面跟着放大一些 */
 @media (min-height:900px){
   body:not(.touch) #clock{font-size:21px}
@@ -146,7 +149,61 @@ body.touch #money{font-size:30px}
   body:not(.touch) #spd{font-size:56px}
   body:not(.touch) #carName{font-size:15px}
   body:not(.touch) #bSub{font-size:19px}
+  body:not(.touch) #radio{font-size:16px}
+  body:not(.touch) #say{font-size:19px}
 }
+
+/* 标题画面上的设置按钮 */
+.ghost{min-height:46px;border:0;border-radius:12px;background:rgba(11,58,68,.14);color:var(--ink);font-weight:700;font-size:16px;box-shadow:inset 0 0 0 2px rgba(11,58,68,.4)}
+.ghost:hover{background:rgba(11,58,68,.22)}
+
+/* 电台、对话字幕 */
+#radio{background:var(--pill);border-radius:999px;padding:6px 14px;font-weight:700;font-size:14px;opacity:0;transform:translateY(8px);transition:opacity .4s,transform .4s;white-space:nowrap;max-width:min(70vw,420px);overflow:hidden;text-overflow:ellipsis}
+#radio.show{opacity:1;transform:none}
+#radio b{color:var(--sun);margin-right:.5em}
+#say{position:absolute;left:50%;bottom:calc(var(--sb) + 6px);transform:translateX(-50%);width:max-content;max-width:min(62vw,720px);background:rgba(6,26,32,.88);border-radius:14px;padding:10px 18px 11px;font-size:17px;line-height:1.55;opacity:0;transition:opacity .25s;box-shadow:0 8px 24px rgba(0,0,0,.3)}
+#say.show{opacity:1}
+#sayWho{display:block;font-size:13px;letter-spacing:.06em;color:var(--wc,var(--sun))}
+#sayHint{display:block;font-size:11px;opacity:.55;text-align:right;margin-top:2px}
+body.touch #say{bottom:auto;top:calc(var(--st) + 4px);max-width:min(64vw,560px);font-size:15px}
+@media (orientation:portrait){body.touch #say{top:28%;max-width:88vw}}
+
+/* 设置、车库面板 */
+#settings,#garage{position:fixed;inset:0;display:none;place-items:center;background:rgba(4,22,28,.6);padding:16px}
+#settings{z-index:27}
+#garage{z-index:26}
+#settings.show,#garage.show{display:grid}
+.panel.wide{width:min(100%,560px)}
+.scols,.scol{display:flex;flex-direction:column;gap:10px}
+@media (min-width:980px){#settings .panel.wide{width:min(100%,940px)}.scols{flex-direction:row;align-items:flex-start}.scol{flex:1 1 0;min-width:0}}
+.panel .sub{margin:-4px 0 2px;font-size:14px;font-weight:700;opacity:.8}
+.sgrp{display:flex;flex-direction:column;gap:8px;background:rgba(255,246,234,.2);border-radius:14px;padding:12px 14px}
+.sgrp h3{margin:0;font-size:13px;letter-spacing:.12em;color:#5a1d10}
+.srow{display:grid;grid-template-columns:minmax(5.5em,8.5em) minmax(0,1fr) 3.4em;align-items:center;gap:10px;font-weight:700;font-size:15px}
+.srow output{font:700 16px/1 var(--num);text-align:right}
+.srow.two{grid-template-columns:minmax(5.5em,8.5em) minmax(0,1fr)}
+.srow small{grid-column:1/-1;margin-top:-6px;font-weight:400;font-size:12px;opacity:.8}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:30px;margin:0;background:transparent;cursor:pointer;--p:50%}
+input[type=range]::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:linear-gradient(to right,var(--deep) var(--p),rgba(11,58,68,.25) var(--p))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;margin-top:-7px;border-radius:50%;background:var(--paper);box-shadow:0 0 0 3px var(--deep)}
+input[type=range]::-moz-range-track{height:8px;border-radius:4px;background:rgba(11,58,68,.25)}
+input[type=range]::-moz-range-progress{height:8px;border-radius:4px;background:var(--deep)}
+input[type=range]::-moz-range-thumb{width:18px;height:18px;border:0;border-radius:50%;background:var(--paper);box-shadow:0 0 0 3px var(--deep)}
+input[type=range]:focus-visible{outline:3px solid var(--sun);outline-offset:2px;border-radius:6px}
+.panel .seg{display:flex;gap:6px;flex-wrap:wrap}
+.panel .seg button{flex:1 1 0;min-height:42px;border-radius:10px;background:rgba(255,246,234,.5);font-size:15px;padding:0 8px;white-space:nowrap}
+.panel .seg button[aria-pressed=true]{background:var(--deep);color:var(--paper)}
+.panel .sgrp>button{min-height:44px;font-size:15px}
+#storyLine{font-weight:700;font-size:15px;background:rgba(255,246,234,.22);border-radius:12px;padding:8px 12px;margin-top:-2px}
+#storyLine:empty{display:none}
+/* 车库 */
+.slot{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:12px;align-items:center;background:rgba(255,246,234,.22);border-radius:14px;padding:10px 12px}
+.slot i{width:30px;height:30px;border-radius:8px;background:var(--c,rgba(11,58,68,.25));box-shadow:inset 0 0 0 2px rgba(11,58,68,.35)}
+.slot b{display:block;font-size:16px}
+.slot span{font-size:13px;opacity:.85}
+.slot button{min-height:42px!important;padding:0 14px;font-size:15px!important;white-space:nowrap}
+.slot button:disabled{opacity:.45;cursor:default}
+#gMsg{font-size:14px;font-weight:700;min-height:1.4em}
 
 @keyframes blink{50%{opacity:.35}}
 @keyframes pop{from{transform:translateX(-50%) scale(.9)}to{transform:translateX(-50%) scale(1)}}
@@ -161,15 +218,17 @@ body.touch #money{font-size:30px}
   <div id="tp">
     <h1>晚霞湾</h1>
     <div class="en">Afterglow Bay</div>
-    <p>日落时分的海滨城市。走路、抢车、兜风，接快递和竞速的活赚钱；闯了祸，警察会按通缉星级追你。</p>
+    <p>日落时分的海滨城市。跟着白色光柱走主线，帮海伯守住旧港；也能抢车兜风、接活赚钱，开着车听电台。闯了祸，警察会按通缉星级追你。</p>
     <button id="startBtn" disabled>正在加载 3D 引擎…</button>
+    <button id="titleSet" class="ghost">设置（音量、画质、操作）</button>
     <dl class="keys dk">
       <dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>走路、开车（方向键也行）</dd>
       <dt><kbd>鼠标</kbd></dt><dd>转动视角（点一下画面锁定鼠标），滚轮拉近拉远</dd>
       <dt><kbd>Shift</kbd></dt><dd>奔跑</dd>
       <dt><kbd>空格</kbd></dt><dd>跳；开车时是手刹，可以漂移</dd>
       <dt><kbd>F</kbd></dt><dd>上车、下车、抢车</dd>
-      <dt><kbd>E</kbd></dt><dd>接任务、在车行喷漆</dd>
+      <dt><kbd>E</kbd></dt><dd>接任务、开车库、在车行喷漆、跳过对话</dd>
+      <dt><kbd>R</kbd></dt><dd>开车时换电台</dd>
       <dt><kbd>H</kbd> <kbd>C</kbd></dt><dd>按喇叭、切换镜头远近</dd>
       <dt><kbd>M</kbd> <kbd>Esc</kbd></dt><dd>地图、暂停</dd>
       <dt><kbd>按住 T</kbd></dt><dd>让时间快进</dd>
@@ -179,7 +238,8 @@ body.touch #money{font-size:30px}
       <dt><kbd>右半屏滑动</kbd></dt><dd>转动视角</dd>
       <dt><kbd>车</kbd></dt><dd>上车、下车、抢车</dd>
       <dt><kbd>跳</kbd></dt><dd>跳；开车时是手刹</dd>
-      <dt><kbd>互动</kbd></dt><dd>接任务、在车行喷漆</dd>
+      <dt><kbd>互动</kbd></dt><dd>接任务、开车库、喷漆、跳过对话</dd>
+      <dt><kbd>电台</kbd></dt><dd>开车时换电台</dd>
     </dl>
     <div class="note">进度只保存在这个浏览器里。</div>
   </div>
@@ -201,6 +261,7 @@ body.touch #money{font-size:30px}
   </div>
   <div id="br">
     <div id="area"></div>
+    <div id="radio"></div>
     <div id="speedo">
       <div class="row"><b id="spd">0</b><span class="u">km/h</span></div>
       <div id="carName"></div>
@@ -209,6 +270,7 @@ body.touch #money{font-size:30px}
   </div>
   <div id="banner"><div id="bTitle"></div><div id="bSub"></div></div>
   <div id="prompt"></div>
+  <div id="say"><b id="sayWho"></b><span id="sayText"></span><small id="sayHint"></small></div>
 </div>
 <div id="hurt"></div>
 
@@ -218,6 +280,7 @@ body.touch #money{font-size:30px}
   <button class="tb" id="btnEnter" data-act="enter">车</button>
   <button class="tb" id="btnAction" data-act="action">互动</button>
   <button class="tb s" id="btnHorn" data-act="horn">喇叭</button>
+  <button class="tb s" id="btnRadio" data-act="radio">电台</button>
   <button class="tb s" id="btnMap" data-act="map">地图</button>
   <button class="tb s" id="btnPause" data-act="pause">暂停</button>
 </div>
@@ -232,19 +295,65 @@ body.touch #money{font-size:30px}
 <section id="pause">
   <div class="panel">
     <h2>暂停</h2>
+    <div id="storyLine"></div>
     <button id="resumeBtn" class="main">继续游戏</button>
-    <button id="qualBtn">画质：高</button>
-    <button id="dmgBtn">车辆受损：正常</button>
-    <button id="soundBtn">声音：开</button>
-    <button id="fullBtn">全屏</button>
-    <button id="resetBtn">清除存档，重新开始</button>
+    <button id="setBtn">设置</button>
     <button id="quitBtn" hidden>退出游戏</button>
     <dl class="keys dk">
       <dt><kbd>F</kbd></dt><dd>上车、下车、抢车</dd>
       <dt><kbd>空格</kbd></dt><dd>跳 / 手刹</dd>
-      <dt><kbd>E</kbd></dt><dd>接任务、喷漆</dd>
+      <dt><kbd>E</kbd></dt><dd>接任务、车库、喷漆、跳过对话</dd>
+      <dt><kbd>R</kbd></dt><dd>换电台（开车时）</dd>
       <dt><kbd>M</kbd></dt><dd>地图</dd>
     </dl>
+  </div>
+</section>
+
+<section id="settings" aria-label="设置">
+  <div class="panel wide">
+    <h2>设置</h2>
+    <div class="scols">
+    <div class="scol">
+    <div class="sgrp">
+      <h3>声音</h3>
+      <label class="srow"><span>总音量</span><input type="range" min="0" max="100" step="1" data-vol="master"><output></output></label>
+      <label class="srow"><span>音效</span><input type="range" min="0" max="100" step="1" data-vol="sfx"><output></output></label>
+      <label class="srow"><span>电台音乐</span><input type="range" min="0" max="100" step="1" data-vol="radio"><output></output></label>
+      <label class="srow"><span>环境声</span><input type="range" min="0" max="100" step="1" data-vol="amb"><output></output><small>风声、雨声和雷声</small></label>
+    </div>
+    <div class="sgrp">
+      <h3>画面</h3>
+      <div class="srow two"><span>画质</span><div class="seg" data-set="quality"><button data-v="high">高</button><button data-v="low">低（更流畅）</button></div></div>
+      <div class="srow two"><span>全屏</span><button id="fullBtn">全屏</button></div>
+    </div>
+    </div>
+    <div class="scol">
+    <div class="sgrp">
+      <h3>操作</h3>
+      <label class="srow"><span>视角灵敏度</span><input type="range" min="30" max="250" step="5" id="sensR"><output></output></label>
+    </div>
+    <div class="sgrp">
+      <h3>游戏</h3>
+      <div class="srow two"><span>车辆受损</span><div class="seg" data-set="damage"><button data-v="normal">正常</button><button data-v="low">低</button></div></div>
+      <div class="srow two"><span>天气</span><div class="seg" data-set="weather"><button data-v="auto">自动变化</button><button data-v="clear">一直晴天</button><button data-v="rain">一直下雨</button></div></div>
+    </div>
+    <div class="sgrp">
+      <h3>存档</h3>
+      <button id="resetBtn">清除存档，重新开始</button>
+    </div>
+    </div>
+    </div>
+    <button id="setClose" class="main">返回</button>
+  </div>
+</section>
+
+<section id="garage" aria-label="车库">
+  <div class="panel">
+    <h2>车库</h2>
+    <div class="sub">三个车位，存进来的车会一直留着</div>
+    <div id="gSlots"></div>
+    <div id="gMsg"></div>
+    <button id="gClose" class="main">关闭</button>
   </div>
 </section>
 <div id="fade"></div>

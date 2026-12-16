@@ -278,7 +278,7 @@ export function layout() {
 
   // 任务联系人
   const blkAt = (bi, bj) => L.blocks.find(b => b.bi === bi && b.bj === bj);
-  const b55 = blkAt(5, 5), b77 = blkAt(7, 7), b94 = blkAt(9, 4), b23 = blkAt(2, 3);
+  const b55 = blkAt(5, 5), b77 = blkAt(7, 7), b94 = blkAt(9, 4), b23 = blkAt(2, 3), b62 = blkAt(6, 2), b37 = blkAt(3, 7);
   L.places.start = { x: b55.cx - 4, z: b55.bz1 - 2, h: -Math.PI / 2 };
   L.parking.push({ x: b55.cx - 12, z: (5 + 1) * P - PARK_LAT, h: -Math.PI / 2, start: true });
   L.places.givers.push(
@@ -286,7 +286,26 @@ export function layout() {
     { id: 'ride', name: '晚霞约车', x: b77.bx0 + 2, z: b77.cz + 7, h: -Math.PI / 2, color: 0x1aa6b7 },
     { id: 'race', name: '飙车党 · 小雷', x: b94.bx1 - 2, z: b94.cz - 6, h: Math.PI / 2, color: 0xff6a4d },
     { id: 'heist', name: '车贩子 · 老K', x: b23.bx0 + 2, z: b23.cz + 4, h: -Math.PI / 2, color: 0xb97cff },
+    { id: 'takedown', name: '保险调查员 · 阿梅', x: b62.bx1 - 2, z: b62.cz + 5, h: Math.PI / 2, color: 0xff5fa2 },
+    { id: 'food', name: '夜宵档 · 胖姐', x: b37.bx0 + 2, z: b37.cz - 4, h: -Math.PI / 2, color: 0x7bd84f },
   );
+
+  // 以下都在随机数用完之后才加，不会改变城市其余部分的布局
+  // 车库：快喷车行隔壁，卷帘门朝东开向马路
+  const b12 = blkAt(1, 2);
+  const gx = b12.x1 - 8, gz = b12.z0 + 7;
+  B('rib', gx, gz, 16, 12, 6, 0x6f7f8c);
+  L.signs.push({ text: '车库', sub: '存车 · 3 个车位', x: b12.x1 + 0.06, y: 5.1, z: gz, w: 6.4, h: 1.6, ry: Math.PI / 2, bg: '#10202b', fg: '#ffcf4a' });
+  L.places.lockup = { x: b12.bx1 + 0.5, z: gz, r: 5.5, door: { x: b12.x1, z: gz }, spawn: { x: b12.bx1 + 1.5, z: gz, h: 0 } };
+  // 车库门口不停别的车
+  L.parking = L.parking.filter(sp => !(Math.abs(sp.x - (b12.bx1 + 1.5)) < 6 && Math.abs(sp.z - gz) < 9));
+  // 海伯：快喷车行老板，站在车行门口的人行道上
+  L.places.haibo = { x: b12.bx1 - 2, z: b12.cz + 10, h: Math.PI / 2 };
+  // 晚霞日报社的报亭（主线第五章的目的地）
+  const b76 = blkAt(7, 6);
+  L.places.paper = { x: b76.bx0 - 1.5, z: b76.cz, kiosk: { x: b76.bx0 + 3.35, z: b76.cz } };
+  col(b76.bx0 + 2.7, b76.cz - 1.4, b76.bx0 + 4, b76.cz + 1.4, 2.6);
+  L.signs.push({ text: '晚霞日报', sub: 'AFTERGLOW DAILY', x: b76.bx0 + 2.64, y: 3.3, z: b76.cz, w: 3.4, h: 1.2, ry: -Math.PI / 2, bg: '#f4f1ea', fg: '#1d3f7a' });
   return L;
 }
 
@@ -533,7 +552,7 @@ export function buildWorld(scene, quality) {
   inst(scene, BOX0, W.lampHeadMat, L.lamps, (o, l) => { o.position.set(l.x + l.dx * 1.6, 6.36, l.z + l.dz * 1.6); o.scale.set(0.55, 0.16, 0.55); }, false, false);
   const plane = new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   const pools = L.lamps.map(l => ({ x: l.x + l.dx * 2.6, z: l.z + l.dz * 2.6, c: 0x8a6a3c }));
-  inst(scene, plane, glowMat(U.uNight), pools, (o, l) => { o.position.set(l.x, 0.18, l.z); o.scale.set(15, 1, 15); }, false, false);
+  inst(scene, plane, glowMat(U.uPool), pools, (o, l) => { o.position.set(l.x, 0.18, l.z); o.scale.set(15, 1, 15); }, false, false);
 
   // 遮阳伞
   inst(scene, new T.CylinderGeometry(0.05, 0.05, 2.4, 5).translate(0, 1.2, 0), new T.MeshLambertMaterial({ color: 0xeeeeee }), L.umbrellas.map(u => ({ x: u.x, z: u.z })), (o, u) => o.position.set(u.x, 0, u.z), false, false);
@@ -628,6 +647,22 @@ export function buildWorld(scene, quality) {
     S.box(gz.x - 9.88, 3.0, gz.z, 0.2, 5.4, 9, 0x2b2f36);
     S.box(gz.x, 0.17, gz.z, 12, 0.04, 12, 0xffcf4a, 0.3);
     S.box(gz.x, 0.19, gz.z, 10, 0.04, 10, 0x30353d);
+  }
+  // 车库卷帘门、门口的停车框
+  if (L.places.lockup) {
+    const lk = L.places.lockup, dx = lk.door.x, dz = lk.door.z;
+    S.box(dx + 0.06, 2.2, dz, 0.14, 4.1, 8, 0x4a525a);
+    for (let k = 0; k < 9; k++) S.box(dx + 0.14, 0.5 + k * 0.45, dz, 0.04, 0.05, 7.9, 0x2e343a);
+    for (const s of [-1, 1]) S.box(dx + 0.12, 2.2, dz + s * 4.1, 0.2, 4.3, 0.3, 0xffcf4a);
+    S.box(dx + 2.0, 0.165, dz, 3.7, 0.03, 9, 0xffcf4a, 0.25);
+    S.box(dx + 2.0, 0.175, dz, 3.2, 0.03, 8.4, 0x30353d);
+  }
+  // 报亭
+  if (L.places.paper) {
+    const k = L.places.paper.kiosk;
+    S.box(k.x, 1.25, k.z, 1.3, 2.5, 2.8, 0x1d3f7a);
+    S.box(k.x, 2.55, k.z, 1.7, 0.12, 3.2, 0xf4f1ea);
+    S.box(k.x - 0.66, 1.1, k.z, 0.04, 0.8, 2.2, 0xf4f1ea, 0.15);
   }
   if (L.places.hospital) {
     const hp = L.places.hospital;

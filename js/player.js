@@ -220,6 +220,7 @@ export class CamRig {
   constructor(G, camera) {
     this.G = G; this.cam = camera;
     this.yaw = 0; this.pitch = 0.3; this.zoom = 1; this.idle = 9;
+    this.sens = 1;   // 视角灵敏度（设置里调）
     this.cur = 6; this.fov = 62; this.blend = 1; this.from = new T.Vector3();
     this.look = new T.Vector3(); this.orbitA = 0;
   }
@@ -246,8 +247,8 @@ export class CamRig {
   update(dt, st, dead) {
     const G = this.G, cam = this.cam;
     if (st.lookX || st.lookY) {
-      this.yaw -= st.lookX * 0.0026;
-      this.pitch = clamp(this.pitch + st.lookY * 0.0022, -0.32, 1.25);
+      this.yaw -= st.lookX * 0.0026 * this.sens;
+      this.pitch = clamp(this.pitch + st.lookY * 0.0022 * this.sens, -0.32, 1.25);
       this.idle = 0;
     } else this.idle += dt;
     if (st.cam) this.zoom = this.zoom === 1 ? 1.45 : this.zoom === 1.45 ? 0.72 : 1;

@@ -1,11 +1,15 @@
-// 主程序：场景与灯光、各系统装配、游戏循环、昼夜、通缉、死亡与被捕、存档
+// 主程序：场景与灯光、各系统装配、游戏循环、昼夜与天气、通缉、死亡与被捕、设置、存档
 import { U, skyMat, glowMat } from './materials.js';
 import { buildWorld, districtAt, losBlocked } from './world.js';
 import { Car, Wheels, collideCars, flashPolice, VT, respray } from './vehicles.js';
 import { People, PedManager, updatePed, carCharCollisions, knockDown, flee } from './people.js';
 import { Traffic } from './ai.js';
 import { FX } from './fx.js';
-import { Sfx } from './audio.js';
+import { Sfx, VOL_DEFAULT } from './audio.js';
+import { Radio, STATIONS } from './radio.js';
+import { Weather } from './weather.js';
+import { Garage } from './garage.js';
+import { Story, CHAPTERS } from './story.js';
 import { Input } from './input.js';
 import { HUD } from './hud.js';
 import { Missions } from './missions.js';
@@ -28,10 +32,13 @@ const ACH = {
   five_star: '满城风雨：五星通缉',
   escape: '金蝉脱壳：甩掉三星以上的追捕',
   rich: '小有积蓄：存款一万',
+  food3: '夜宵准时达：三份外卖全部送到',
+  collector: '收藏家：车库三个车位都停满',
+  story: '旧港守护者：完成全部主线剧情',
 };
 const NEUTRAL = {
   mx: 0, my: 0, thr: 0, steer: 0, sprint: false, jump: false, hb: false, lookX: 0, lookY: 0,
-  jumpEdge: false, enter: false, action: false, horn: false, map: false, pause: false, cam: false, time: false,
+  jumpEdge: false, enter: false, action: false, horn: false, map: false, pause: false, cam: false, time: false, radio: false, zoom: 0,
 };
 const PARK_MIX = ['pebble', 'pebble', 'lumen', 'lumen', 'lumen', 'thunder', 'kestrel', 'mule', 'mule', 'hauler', 'taxi'];
 
@@ -50,7 +57,16 @@ const KF = [
   [24, 0x070b1d, 0x1b2244, 0x8090c0, 0.28, 0x34406a, 0x1a1814, 0.55, 1],
 ].map(k => ({ t: k[0], top: new T.Color(k[1]), hor: new T.Color(k[2]), sun: new T.Color(k[3]), sunI: k[4], hs: new T.Color(k[5]), hg: new T.Color(k[6]), hemiI: k[7], night: k[8] }));
 
-function defaultSave() { return { money: 500, done: {}, best: {}, ach: {}, quality: null, sound: true, damage: 'normal' }; }
+function defaultSave() {
+  return {
+    money: 500, done: {}, best: {}, ach: {}, quality: null, damage: 'normal',
+    vol: Object.assign({}, VOL_DEFAULT), weather: 'auto', sens: 1, radio: 0,
+    story: { ch: 1 }, garage: { owned: false, slots: [null, null, null] },
+  };
+}
+const SAVE_KEYS = ['money', 'done', 'best', 'ach', 'quality', 'damage', 'vol', 'weather', 'sens', 'radio', 'story', 'garage'];
+const okSlot = o => (o && typeof o === 'object' && VT[o.type] && Number.isFinite(o.paint) && Number.isFinite(o.hp)
+  ? { type: o.type, paint: o.paint, hp: clamp(o.hp, 1, VT[o.type].hp) } : null);
 function loadSave() {
   const s = defaultSave();
   try {
@@ -59,8 +75,17 @@ function loadSave() {
       if (Number.isFinite(raw.money)) s.money = Math.max(0, raw.money);
       for (const k of ['done', 'best', 'ach']) if (raw[k] && typeof raw[k] === 'object') s[k] = raw[k];
       if (raw.quality === 'high' || raw.quality === 'low') s.quality = raw.quality;
-      if (typeof raw.sound === 'boolean') s.sound = raw.sound;
       if (raw.damage === 'low' || raw.damage === 'normal') s.damage = raw.damage;
+      if (raw.vol && typeof raw.vol === 'object') { for (const k in VOL_DEFAULT) if (Number.isFinite(raw.vol[k])) s.vol[k] = clamp(raw.vol[k], 0, 1); }
+      else if (raw.sound === false) s.vol.master = 0;   // 旧版存档里关过声音
+      if (['auto', 'clear', 'rain'].includes(raw.weather)) s.weather = raw.weather;
+      if (Number.isFinite(raw.sens)) s.sens = clamp(raw.sens, 0.3, 2.5);
+      if (Number.isInteger(raw.radio) && raw.radio >= -1 && raw.radio < STATIONS.length) s.radio = raw.radio;
+      if (raw.story && Number.isInteger(raw.story.ch)) s.story.ch = clamp(raw.story.ch, 1, CHAPTERS.length + 1);
+      if (raw.garage && typeof raw.garage === 'object') {
+        s.garage.owned = !!raw.garage.owned;
+        if (Array.isArray(raw.garage.slots)) s.garage.slots = [0, 1, 2].map(i => okSlot(raw.garage.slots[i]));
+      }
     }
   } catch (e) { /* 无法读取存档时从头开始 */ }
   return s;
@@ -116,7 +141,7 @@ function boot(hot) {
   // ---------- 全局状态 ----------
   const G = {
     scene, camera, renderer, W, cars: [], chars: [],
-    state: 'title', paused: false, mapOpen: false,
+    state: 'title', paused: false, mapOpen: false, garageOpen: false, settingsOpen: false, claimed: false, wetGrip: 1,
     save, time: Number.isFinite(hot.time) ? hot.time : 17.33, clock: 0,
     wanted: 0, policeSeen: false, alertT: 0, seeT: 0, evade: 0, bustT: 0, maxStars: 0,
     lastKnown: { x: 0, z: 0 }, playerPos: { x: 0, y: 0, z: 0 }, playerVel: { x: 0, z: 0 }, focus: { x: 0, z: 0 },
@@ -125,7 +150,7 @@ function boot(hot) {
   };
   window.__game = G;
   G.sfx = new Sfx();
-  G.sfx.on = save.sound !== false;
+  G.sfx.setVolumes(save.vol);
   G.input = new Input(canvas, $('touch'));
   if (touch) G.input.touchMode = true;
   G.people = new People(scene, 170);
@@ -134,6 +159,7 @@ function boot(hot) {
   G.peds = new PedManager(G);
   G.traffic = new Traffic(G);
   G.cam = new CamRig(G, camera);
+  G.cam.sens = save.sens;
   G.pc = new Player(G);
   G.player = G.pc.ch;
 
@@ -151,10 +177,18 @@ function boot(hot) {
   G.missions = new Missions(G);
   G.nav = new Nav(G);
   G.hud = new HUD(G);
+  G.story = new Story(G);
+  G.garage = new Garage(G);
+  G.weather = new Weather(G, qName);
+  G.weather.setMode(save.weather);
+  if (save.weather !== 'auto') G.weather.force(save.weather);
+  G.radio = new Radio(G.sfx);
+  G.radio.station = save.radio;
+  G.radio.onSong = (i, title) => { if (G.playerCar && i >= 0) G.hud.radio(STATIONS[i].name, title); };
 
   // 夜里的车灯照地
   const HL_MAX = 44;
-  const headlights = new T.InstancedMesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), glowMat(U.uNight), HL_MAX);
+  const headlights = new T.InstancedMesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), glowMat(U.uHead), HL_MAX);
   headlights.frustumCulled = false;
   const hlC = new T.Color(0.62, 0.55, 0.42);
   for (let i = 0; i < HL_MAX; i++) headlights.setColorAt(i, hlC);
@@ -179,7 +213,9 @@ function boot(hot) {
   let saveT = 0;
   G.persist = () => {
     try {
-      localStorage.setItem(KEY, JSON.stringify({ money: G.save.money, done: G.save.done, best: G.save.best, ach: G.save.ach, quality: G.save.quality, sound: G.save.sound, damage: G.save.damage }));
+      const o = {};
+      for (const k of SAVE_KEYS) o[k] = G.save[k];
+      localStorage.setItem(KEY, JSON.stringify(o));
     } catch (e) { /* 存储不可用时不保存 */ }
   };
   G.addMoney = n => {
@@ -209,6 +245,12 @@ function boot(hot) {
     car.driver = null;
     G.fx.last.delete(car.id);
     if (G.lastCar === car) G.lastCar = null;
+  };
+  // 画面白光一闪（喷漆、比赛前把车摆到起跑线）
+  G.flash = () => {
+    const fd = $('fade');
+    fd.classList.add('flash');
+    setTimeout(() => fd.classList.remove('flash'), 350);
   };
 
   // ---------- 通缉 ----------
@@ -352,8 +394,11 @@ function boot(hot) {
   G.onCarCrash = (a, b, v, x, z) => {
     if (v < 2) return;
     if (v > 4) {
-      a.damage((v - 4) * 2.4 / Math.sqrt(a.t.mass), G);
-      b.damage((v - 4) * 2.4 / Math.sqrt(b.t.mass), G);
+      // 任务里要拦下的车（takeMul）被玩家撞时掉血更多
+      const pc0 = G.playerCar;
+      const ka = a.takeMul && b === pc0 ? a.takeMul : 1, kb = b.takeMul && a === pc0 ? b.takeMul : 1;
+      a.damage(((v - 4) * 2.4 / Math.sqrt(a.t.mass)) * ka, G);
+      b.damage(((v - 4) * 2.4 / Math.sqrt(b.t.mass)) * kb, G);
     }
     const dc = camDist(x, z);
     if (dc < 80 && v > 3) {
@@ -446,8 +491,8 @@ function boot(hot) {
     scene.traverse(o => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; });
     prMax = Math.min(DPR, q.prCap || q.pr); pr = Math.min(DPR, q.pr);
     scene.fog.far = q.fog; U.fogFar.value = q.fog;
+    G.weather.setQuality(name);
     resize();
-    $('qualBtn').textContent = '画质：' + (name === 'high' ? '高' : '低');
     G.persist();
   };
 
@@ -455,7 +500,9 @@ function boot(hot) {
   const sunDir = new T.Vector3(), lightDir = new T.Vector3();
   const cTop = new T.Color(), cHor = new T.Color(), cSun = new T.Color(), cHs = new T.Color(), cHg = new T.Color(), cFog = new T.Color();
   const lampOff = new T.Color(0x8a8a80), lampOn = new T.Color(0xfff1c8);
-  let night = 0;
+  const gTop = new T.Color(), gHor = new T.Color(), flashC = new T.Color(0.78, 0.82, 0.95);
+  // night：真正的夜晚程度；nightEff：算上阴雨天的昏暗（路灯、车灯、窗户按这个亮）
+  let night = 0, nightEff = 0;
   const applySky = () => {
     const t = ((G.time % 24) + 24) % 24;
     let i = 0;
@@ -467,14 +514,25 @@ function boot(hot) {
     cHs.copy(A.hs).lerp(B.hs, f); cHg.copy(A.hg).lerp(B.hg, f);
     const sunI = A.sunI + (B.sunI - A.sunI) * f, hemiI = A.hemiI + (B.hemiI - A.hemiI) * f;
     night = A.night + (B.night - A.night) * f;
+    // 阴天、下雨：天色和光线变灰变暗；闪电时整片天亮一下
+    const WX = G.weather, cl = WX.cloud, fl = WX.flash;
+    if (cl > 0.001) {
+      const lum = 0.2 + 0.8 * (1 - night);
+      gTop.setRGB(0.56, 0.6, 0.66).multiplyScalar(lum);
+      gHor.setRGB(0.7, 0.72, 0.75).multiplyScalar(lum);
+      cTop.lerp(gTop, cl * 0.8); cHor.lerp(gHor, cl * 0.7);
+      cSun.lerp(gHor, cl * 0.45); cHs.lerp(gHor, cl * 0.4);
+    }
+    if (fl > 0) { cTop.lerp(flashC, fl * 0.55); cHor.lerp(flashC, fl * 0.45); }
+    nightEff = Math.max(night, cl * 0.5);
     const a = ((t - 5.6) / 13) * Math.PI;
     sunDir.set(Math.cos(a), Math.sin(a), 0.3).normalize();
     lightDir.copy(sunDir);
     if (lightDir.y < 0) lightDir.negate();
     const li = sunI * smoothstep(0, 0.12, Math.abs(sunDir.y));
     if (lightDir.y < 0.35) { const h = Math.hypot(lightDir.x, lightDir.z) || 1; lightDir.x *= 0.936 / h; lightDir.z *= 0.936 / h; lightDir.y = 0.35; }
-    sun.color.copy(cSun); sun.intensity = li;
-    hemi.color.copy(cHs); hemi.groundColor.copy(cHg); hemi.intensity = hemiI;
+    sun.color.copy(cSun); sun.intensity = li * (1 - 0.78 * cl);
+    hemi.color.copy(cHs); hemi.groundColor.copy(cHg); hemi.intensity = hemiI * (1 - 0.18 * cl) + fl * 1.3;
     const f0 = G.focus;
     sun.position.set(f0.x + lightDir.x * 200, lightDir.y * 200, f0.z + lightDir.z * 200);
     sun.target.position.set(f0.x, 0, f0.z);
@@ -487,10 +545,19 @@ function boot(hot) {
     su.uSun.value.copy(sunDir); su.uSunCol.value.copy(cSun);
     const wu = W.water.uniforms;
     wu.uSky.value.copy(cHor); wu.uSun.value.copy(sunDir); wu.uSunCol.value.copy(cSun); wu.uFog.value.copy(cFog);
-    U.uNight.value = night;
-    U.uLights.value = 0.25 + night;
-    W.lampHeadMat.color.copy(lampOff).lerp(lampOn, night);
-    for (const s of W.signMats) s.mat.emissiveIntensity = s.neon ? 0.3 + night * 1.1 : 0.12 + night * 0.75;
+    U.uNight.value = nightEff;
+    U.uLights.value = 0.25 + nightEff;
+    W.lampHeadMat.color.copy(lampOff).lerp(lampOn, nightEff);
+    for (const s of W.signMats) s.mat.emissiveIntensity = s.neon ? 0.3 + nightEff * 1.1 : 0.12 + nightEff * 0.75;
+    // 湿路面反光、路灯光池和车灯照地（湿的时候更亮）、雨里看得没那么远
+    U.uSkyH.value.copy(cHor);
+    U.uWet.value = WX.wet;
+    U.uCloud.value = cl;
+    U.uPool.value = nightEff * (1 + 0.7 * WX.wet);
+    U.uHead.value = nightEff * (1 + 0.5 * WX.wet);
+    scene.fog.near = U.fogNear.value = 70 - 30 * WX.rain;
+    scene.fog.far = U.fogFar.value = q.fog * (1 - 0.35 * WX.rain);
+    WX.render(nightEff);
   };
   const advanceTime = (dt, fast) => {
     const t = G.time % 24, isNight = t >= 20 || t < 5;
@@ -508,8 +575,11 @@ function boot(hot) {
     G.clock += dt;
     U.uTime.value = G.clock;
     G.prompt = '';
+    G.claimed = false;
     const play = G.state === 'play';
-    const ctl = play ? st : NEUTRAL;
+    let ctl = play ? st : NEUTRAL;
+    // 对话字幕：按 E 跳到下一句，这次按键就不再用来接任务、开车库
+    if (G.hud.sayTick(dt, ctl.action)) ctl = Object.assign({}, ctl, { action: false });
     G.inp = ctl;
     if (G.state !== 'title') G.pc.update(dt, ctl);
     syncPlayer();
@@ -531,12 +601,14 @@ function boot(hot) {
     }
     carCharCollisions(G.cars, G.chars, G);
     G.missions.update(dt);
+    G.story.update(dt);
     G.nav.update(dt);
     if (G.state === 'play') {
       updateWanted(dt);
-      // 快喷车行：喷漆、修车、清通缉
+      G.garage.update(dt, ctl);
+      // 快喷车行：喷漆、修车、清通缉（接任务的提示优先）
       const gz = W.places.garage, p = G.playerPos;
-      if (G.playerCar && d2(p.x, p.z, gz.x, gz.z) < gz.r * gz.r) {
+      if (G.playerCar && !G.claimed && !G.hud.talking && d2(p.x, p.z, gz.x, gz.z) < gz.r * gz.r) {
         G.prompt = `${G.touchHint('E')}喷漆换色、修好车、甩掉通缉（$300）`;
         if (ctl.action) {
           const car = G.playerCar;
@@ -549,7 +621,7 @@ function boot(hot) {
             G.setWanted(0); G.maxStars = 0;
             G.sfx.cash();
             G.hud.toast('焕然一新！警察认不出这辆车了');
-            const fd = $('fade'); fd.classList.add('flash'); setTimeout(() => fd.classList.remove('flash'), 350);
+            G.flash();
           }
         }
       }
@@ -559,12 +631,14 @@ function boot(hot) {
       areaT -= dt;
       if (areaT <= 0) { areaT = 0.5; G.hud.area(districtAt(p.x, p.z)); }
     }
+    G.weather.update(dt);
+    G.wetGrip = 1 - 0.22 * G.weather.wet;
     G.ramCool -= dt;
     G.shake = damp(G.shake, 0, 5, dt);
     G.hurtFlash = damp(G.hurtFlash, 0, 2.5, dt);
     G.focus.x = G.state === 'title' ? S.x : G.playerPos.x;
     G.focus.z = G.state === 'title' ? S.z : G.playerPos.z;
-    G.peds.update(dt, Math.round(q.peds * (1 - night * 0.4)));
+    G.peds.update(dt, Math.round(q.peds * (1 - night * 0.4) * (1 - 0.45 * G.weather.rain)));
     G.traffic.update(dt, q.traffic);
     saveT -= dt;
     if (saveT < 0 && saveT > -1) { saveT = -2; G.persist(); }
@@ -595,7 +669,7 @@ function boot(hot) {
           if (sk && c === G.playerCar && Math.random() < dt * 20) G.fx.dust(c.x - s * hood, c.y, c.z - co * hood, 0.85, 0.85, 0.85, 1);
         }
       }
-      if (night > 0.05 && hl < HL_MAX && !c.dead && (c.driver || c === G.playerCar) && dd < 160 * 160) {
+      if (nightEff > 0.05 && hl < HL_MAX && !c.dead && (c.driver || c === G.playerCar) && dd < 160 * 160) {
         const L = c.t.len / 2 + 5;
         hlObj.position.set(c.x + s * L, c.y + 0.06, c.z + co * L);
         hlObj.rotation.set(0, c.h, 0);
@@ -634,10 +708,14 @@ function boot(hot) {
       if (pc.grounded) skid = clamp((Math.abs(pc.slip) - 2.5) / 6, 0, 1) + (pc.ctl.hb && pc.speed > 4 ? 0.5 : 0);
       wind = clamp(pc.speed / 55, 0, 1);
     }
-    G.sfx.frame({ inCar: !!pc && G.state !== 'title', throttle: thr, rpm, siren: G.state === 'title' ? siren * 0.3 : siren, yelp, skid: Math.min(1, skid), wind });
+    G.sfx.frame({ inCar: !!pc && G.state !== 'title', throttle: thr, rpm, siren: G.state === 'title' ? siren * 0.3 : siren, yelp, skid: Math.min(1, skid), wind, rain: G.weather.rain });
+    // 电台只在车里放；暂停时也接着放，方便在设置里试音量
+    G.radio.update(!!pc && G.state === 'play');
   };
 
-  // ---------- 界面：开始、暂停、地图 ----------
+  // ---------- 界面：开始、暂停、地图、设置 ----------
+  // 菜单开着时，方向键、空格、Tab 留给菜单（调滑块、切换按钮）
+  const menuSync = () => { G.input.menu = G.paused || G.garageOpen || G.settingsOpen; };
   // 打开地图时放开鼠标，方便在地图上点导航点；关上再锁回去
   const toggleMap = on => {
     G.mapOpen = on;
@@ -648,27 +726,32 @@ function boot(hot) {
   const pause = on => {
     if (on) {
       if (G.paused || G.state === 'title') return;
+      G.garage.show(false);
       G.paused = true;
       toggleMap(false);
+      $('storyLine').textContent = G.story.status();
       $('pause').classList.add('show');
       G.input.unlock();
+      menuSync();
       G.persist();
     } else {
+      openSettings(false);
       G.paused = false;
       $('pause').classList.remove('show');
-      $('resetBtn').textContent = '清除存档，重新开始';
-      $('resetBtn').dataset.armed = '';
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      menuSync();
       G.input.tryLock();
       G.sfx.resume();
     }
   };
-  G.input.onUnlock = () => { if (G.state !== 'title' && !G.paused && !G.mapOpen) pause(true); };
+  G.input.onUnlock = () => { if (G.state !== 'title' && !G.paused && !G.mapOpen && !G.garageOpen && !G.settingsOpen) pause(true); };
   document.addEventListener('visibilitychange', () => { if (document.hidden && G.state !== 'title') pause(true); });
   const startBtn = $('startBtn');
   startBtn.addEventListener('click', () => {
     if (G.state !== 'title') return;
+    openSettings(false);
     G.sfx.init();
-    G.sfx.setOn(G.save.sound !== false);
+    startBtn.blur();
     document.body.classList.add('playing');
     $('title').classList.add('gone');
     G.state = 'play';
@@ -676,32 +759,10 @@ function boot(hot) {
     G.input.tryLock();
     G.cam.yaw = G.player.h; G.cam.pitch = 0.3;
     G.cam.startBlend();
-    G.hud.banner('晚霞湾', '地图上的彩色光柱是任务联系人。也可以随便找辆车兜风。', '#ff6a4d', 4.5);
+    G.hud.banner('晚霞湾', G.story.done ? '彩色光柱是接活的联系人，开车时可以换电台听歌。' : '白色光柱是主线剧情，彩色光柱是接活的联系人。', '#ff6a4d', 4.5);
     areaT = 0;
   });
   $('resumeBtn').addEventListener('click', () => pause(false));
-  $('qualBtn').addEventListener('click', () => applyQuality(qName === 'high' ? 'low' : 'high'));
-  $('soundBtn').addEventListener('click', () => {
-    G.save.sound = !(G.save.sound !== false);
-    G.sfx.init(); G.sfx.setOn(G.save.sound);
-    $('soundBtn').textContent = '声音：' + (G.save.sound ? '开' : '关');
-    G.persist();
-  });
-  $('resetBtn').addEventListener('click', e => {
-    const b = e.currentTarget;
-    if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = '再点一次确认清除'; return; }
-    const keepQ = G.save.quality, keepS = G.save.sound, keepD = G.save.damage;
-    Object.assign(G.save, defaultSave(), { quality: keepQ, sound: keepS, damage: keepD });
-    G.missions.cancel();
-    G.nav.waypoint = null;
-    if (G.playerCar) G.pc.exit(true);
-    G.pc.spawn(S.x, S.z, S.h);
-    G.setWanted(0); G.playerHP = 100;
-    G.cam.yaw = S.h;
-    G.persist();
-    G.hud.toast('存档已清除');
-    pause(false);
-  });
   $('mapClose').addEventListener('click', () => toggleMap(false));
   // 大地图：点一下设导航点，点在导航点上取消
   $('bigc').addEventListener('click', e => {
@@ -712,26 +773,122 @@ function boot(hot) {
     G.sfx.blip();
     G.hud.toast(on ? '导航点已设好，跟着路线走' : '已取消导航点');
   });
+
+  // ---------- 设置 ----------
   // 车辆受损：正常 / 低（只影响玩家正在开的车）
   const DMG = { normal: 0.55, low: 0.25 };
-  const dmgText = () => { $('dmgBtn').textContent = '车辆受损：' + (G.save.damage === 'low' ? '低' : '正常'); };
   G.dmgMul = DMG[G.save.damage] || DMG.normal;
-  dmgText();
-  $('dmgBtn').addEventListener('click', () => {
-    G.save.damage = G.save.damage === 'low' ? 'normal' : 'low';
-    G.dmgMul = DMG[G.save.damage];
-    dmgText();
+  const setPanel = $('settings'), setBox = setPanel.querySelector('.panel');
+  setBox.tabIndex = -1;
+  const segs = Array.from(setPanel.querySelectorAll('.seg'));
+  const volRanges = Array.from(setPanel.querySelectorAll('input[data-vol]'));
+  const sensR = $('sensR');
+  const showRange = r => {
+    r.style.setProperty('--p', (((r.value - r.min) / (r.max - r.min)) * 100).toFixed(1) + '%');
+    const out = r.parentElement.querySelector('output');
+    if (out) out.textContent = r === sensR ? r.value + '%' : r.value;
+  };
+  const armReset = on => {
+    const rb = $('resetBtn');
+    rb.dataset.armed = on ? '1' : '';
+    rb.textContent = on ? '再点一次确认清除' : '清除存档，重新开始';
+  };
+  const syncSettings = () => {
+    for (const r of volRanges) { r.value = Math.round(G.save.vol[r.dataset.vol] * 100); showRange(r); }
+    sensR.value = Math.round(G.save.sens * 100); showRange(sensR);
+    const cur = { quality: qName, damage: G.save.damage, weather: G.save.weather };
+    for (const sg of segs) for (const btn of sg.querySelectorAll('button')) btn.setAttribute('aria-pressed', String(btn.dataset.v === cur[sg.dataset.set]));
+    fullText();
+    armReset(false);
+  };
+  function openSettings(on) {
+    if (on === G.settingsOpen) return;
+    G.settingsOpen = on;
+    setPanel.classList.toggle('show', on);
+    menuSync();
+    if (on) {
+      syncSettings();
+      G.input.unlock();
+      setBox.scrollTop = 0;
+      setBox.focus({ preventScroll: true });
+    } else {
+      armReset(false);
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      const back = G.paused ? $('setBtn') : G.state === 'title' ? $('titleSet') : null;
+      if (back) back.focus({ preventScroll: true });
+    }
+  }
+  $('setBtn').addEventListener('click', () => openSettings(true));
+  $('titleSet').addEventListener('click', () => openSettings(true));
+  $('setClose').addEventListener('click', () => openSettings(false));
+  setPanel.addEventListener('click', e => { if (e.target === setPanel) openSettings(false); });
+  // 音量：拖动时马上生效，松手时放一下声音试听
+  const preview = k => {
+    const x = G.sfx;
+    if (!x.ready) return;
+    if (k === 'radio') [523, 659, 784].forEach((f, i) => x.tone(f, 0.3, 0.12, 'triangle', i * 0.1, 0, x.radioBus));
+    else if (k === 'amb') x.burst(650, 1.2, 0.6, 'lowpass', x.ambBus);
+    else x.cash();
+  };
+  for (const r of volRanges) {
+    r.addEventListener('input', () => {
+      G.save.vol[r.dataset.vol] = r.value / 100;
+      showRange(r);
+      G.sfx.init();
+      G.sfx.setVolumes(G.save.vol);
+    });
+    r.addEventListener('change', () => { preview(r.dataset.vol); G.persist(); });
+  }
+  sensR.addEventListener('input', () => { G.save.sens = sensR.value / 100; G.cam.sens = G.save.sens; showRange(sensR); });
+  sensR.addEventListener('change', () => G.persist());
+  for (const sg of segs) {
+    sg.addEventListener('click', e => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      const v = btn.dataset.v, k = sg.dataset.set;
+      if (k === 'quality') { if (v !== qName) applyQuality(v); }
+      else if (k === 'damage') { G.save.damage = v; G.dmgMul = DMG[v]; }
+      else if (k === 'weather' && v !== G.save.weather) {
+        G.save.weather = v;
+        G.weather.setMode(v);
+        // 固定晴天、雨天时立刻换过去，不用等云慢慢聚起来
+        if (v !== 'auto') G.weather.force(v);
+      }
+      for (const x of sg.querySelectorAll('button')) x.setAttribute('aria-pressed', String(x === btn));
+      G.sfx.blip();
+      G.persist();
+    });
+  }
+  // 清除存档：音量、画质这些设置保留；主线、车库、钱从头开始
+  $('resetBtn').addEventListener('click', () => {
+    if (!$('resetBtn').dataset.armed) { armReset(true); return; }
+    const keep = {};
+    for (const k of ['quality', 'damage', 'vol', 'weather', 'sens', 'radio']) keep[k] = G.save[k];
+    Object.assign(G.save, defaultSave(), keep);
+    G.missions.cancel();
+    G.nav.waypoint = null;
+    G.garage.show(false);
+    for (const c of G.cars) if (c.kind === 'owned') c.kind = 'stolen';
+    if (G.state !== 'title') {
+      if (G.playerCar) G.pc.exit(true);
+      G.pc.spawn(S.x, S.z, S.h);
+      G.setWanted(0); G.playerHP = 100;
+      G.cam.yaw = S.h;
+    }
     G.persist();
+    G.hud.toast('存档已清除');
+    openSettings(false);
+    if (G.paused) pause(false);
   });
   // 全屏：只能在点击里请求，页面框架不允许时隐藏按钮或提示
   const fullBtn = $('fullBtn');
-  const fullText = () => { fullBtn.textContent = document.fullscreenElement ? '退出全屏' : '全屏'; };
-  if (!document.fullscreenEnabled) fullBtn.style.display = 'none';
+  const fullText = () => { fullBtn.textContent = document.fullscreenElement ? '退出全屏' : '进入全屏'; };
+  if (!document.fullscreenEnabled) fullBtn.closest('.srow').style.display = 'none';
   fullBtn.addEventListener('click', () => {
     const fail = () => { fullBtn.textContent = '这里不能全屏，可以按 F11'; };
     try {
-      if (document.fullscreenElement) { const p = document.exitFullscreen(); if (p && p.catch) p.catch(() => {}); }
-      else { const p = document.documentElement.requestFullscreen(); if (p && p.catch) p.catch(fail); }
+      if (document.fullscreenElement) { const pr0 = document.exitFullscreen(); if (pr0 && pr0.catch) pr0.catch(() => {}); }
+      else { const pr0 = document.documentElement.requestFullscreen(); if (pr0 && pr0.catch) pr0.catch(fail); }
     } catch (e) { fail(); }
   });
   document.addEventListener('fullscreenchange', fullText);
@@ -741,8 +898,6 @@ function boot(hot) {
     qb.hidden = false;
     qb.addEventListener('click', () => { G.persist(); window.desktop.quit(); });
   }
-  $('qualBtn').textContent = '画质：' + (qName === 'high' ? '高' : '低');
-  $('soundBtn').textContent = '声音：' + (G.save.sound !== false ? '开' : '关');
   window.addEventListener('pointerdown', e => {
     if (e.pointerType === 'touch' && !document.body.classList.contains('touch')) { document.body.classList.add('touch'); G.input.touchMode = true; }
   }, { passive: true });
@@ -782,18 +937,29 @@ function boot(hot) {
     if (Math.abs(voX) + Math.abs(voY) > 0.5) camera.setViewOffset(W, H, voX, voY, W, H);
     else if (camera.view && camera.view.enabled) camera.clearViewOffset();
   };
-  let jumpLabel = '';
+  let jumpLabel = '', inCarUI = false;
   let last = performance.now(), ftAcc = 0, ftN = 0;
   const frame = now => {
     requestAnimationFrame(frame);
     const rdt = Math.min(0.05, Math.max(0, (now - last) / 1000));
     last = now;
     const st = G.input.read();
-    if (G.state === 'play' || G.paused) {
-      if (st.pause) { if (G.mapOpen) toggleMap(false); else pause(!G.paused); }
-      else if (st.map && !G.paused) toggleMap(!G.mapOpen);
+    // Esc 先关最上面的一层：设置 → 车库 → 地图 → 暂停
+    if (st.pause) {
+      if (G.settingsOpen) openSettings(false);
+      else if (G.garageOpen) G.garage.show(false);
+      else if (G.mapOpen) toggleMap(false);
+      else if (G.state === 'play' || G.paused) pause(!G.paused);
+    } else if (st.map && G.state === 'play' && !G.paused && !G.garageOpen) toggleMap(!G.mapOpen);
+    const running = !G.paused && !G.mapOpen && !G.garageOpen;
+    // 换电台（只在车里）
+    if (st.radio && running && G.state === 'play' && G.playerCar) {
+      G.sfx.init();
+      const i = G.radio.next();
+      G.save.radio = i;
+      if (i < 0) G.hud.radio('', '');
+      G.persist();
     }
-    const running = !G.paused && !G.mapOpen;
     const dying = G.state === 'busted' || G.state === 'wasted';
     if (running) {
       const dt = rdt * (dying ? 0.45 : 1);
@@ -814,12 +980,12 @@ function boot(hot) {
     visuals(running ? rdt : 0);
     G.hud.update(rdt);
     audio();
+    if (!!G.playerCar !== inCarUI) { inCarUI = !!G.playerCar; document.body.classList.toggle('incar', inCarUI); }
     if (isTouchUI()) {
       const lbl = G.playerCar ? '手刹' : '跳';
       if (lbl !== jumpLabel) { jumpLabel = lbl; $('btnJump').textContent = lbl; }
     }
-    renderer.render(scene, camera);
-    // 帧率低时自动降低分辨率
+    // 帧率低时自动降低分辨率。要在画这一帧之前改：改画布大小会清空画面，画完再改就会黑一帧
     ftAcc += rdt; ftN++;
     if (ftAcc > 2.5) {
       const avg = ftAcc / ftN;
@@ -827,6 +993,7 @@ function boot(hot) {
       else if (avg < 1 / 56 && pr < prMax) { pr = Math.min(prMax, pr + 0.1); resize(); }
       ftAcc = 0; ftN = 0;
     }
+    renderer.render(scene, camera);
   };
   requestAnimationFrame(frame);
   startBtn.disabled = false;

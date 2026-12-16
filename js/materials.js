@@ -11,11 +11,20 @@ export const U = {
   fogFar: { value: 420 },
   // r128 不会把 cameraPosition 传给 Lambert 材质，所以自己传
   uCam: { value: new T.Vector3() },
+  // 天气：路面湿度（0 干 – 1 全湿）、地平线天色（湿路面反光用）、云量
+  uWet: { value: 0 },
+  uSkyH: { value: new T.Color(0.8, 0.7, 0.6) },
+  uCloud: { value: 0 },
+  // 地面光晕亮度：路灯光池、车灯照地（夜里和雨天更亮）
+  uPool: { value: 0 },
+  uHead: { value: 0 },
 };
 
 const HASH = `
 float h21(vec2 p){ p = fract(p * vec2(234.34, 435.345)); p += dot(p, p + 34.23); return fract(p.x * p.y); }
 float lineAA(float d, float w, float aa){ return 1.0 - smoothstep(w - aa, w + aa, d); }
+float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y); }
 `;
 
 // 给 Lambert 材质注入世界坐标、世界法线、实例顶部高度
@@ -23,6 +32,8 @@ function injectWorld(sh, extraFrag) {
   sh.uniforms.uNight = U.uNight;
   sh.uniforms.uTime = U.uTime;
   sh.uniforms.uCam = U.uCam;
+  sh.uniforms.uWet = U.uWet;
+  sh.uniforms.uSkyH = U.uSkyH;
   sh.vertexShader = sh.vertexShader
     .replace('#include <common>', `#include <common>
 varying vec3 vWP; varying vec3 vWN; varying float vTop; varying float vSeed;`)
@@ -44,7 +55,7 @@ varying vec3 vWP; varying vec3 vWN; varying float vTop; varying float vSeed;`)
 }`);
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', `#include <common>
-uniform float uNight; uniform float uTime; uniform vec3 uCam;
+uniform float uNight; uniform float uTime; uniform vec3 uCam; uniform float uWet; uniform vec3 uSkyH;
 varying vec3 vWP; varying vec3 vWN; varying float vTop; varying float vSeed;
 ${HASH}`)
     .replace('#include <color_fragment>', `#include <color_fragment>
@@ -135,6 +146,7 @@ float dcam = distance(vWP, uCam);
 float aa = 0.03 + dcam * 0.0028;
 float fade = 1.0 - smoothstep(170.0, 330.0, dcam);
 vec3 col;
+float hard = 1.0;
 if (p.x < -${R}) {
   if (p.y < 300.0) {
     vec2 g = abs(fract(p / 6.0) - 0.5) * 2.0;
@@ -146,9 +158,11 @@ if (p.x < -${R}) {
     float wet = smoothstep(-56.0, -69.0, p.x);
     col = mix(vec3(0.9, 0.8, 0.61), vec3(0.66, 0.58, 0.45), wet);
     col *= 0.95 + 0.05 * h21(floor(p * 2.0));
+    hard = 0.3;
   }
 } else if (p.x > ${S} + ${R} || p.y < -${R} || p.y > ${S} + ${R}) {
   col = vec3(0.42, 0.55, 0.3) * (0.88 + 0.12 * h21(floor(p / 2.5)));
+  hard = 0.0;
 } else {
   vec2 l = mod(p, ${Pf});
   vec2 lc = l - step(${H}, l) * ${Pf};
@@ -170,7 +184,14 @@ if (p.x < -${R}) {
     col = mix(col, vec3(0.88), clamp(max(max(wl, tick), max(cw, stp)), 0.0, 1.0) * fade * 0.92);
   }
 }
-diffuseColor.rgb = col;`);
+// 下雨：路面变深，积水的地方映出天色
+float pud = smoothstep(0.42, 0.66, vn(p * 0.11));
+float wk = uWet * hard * (0.45 + 0.55 * pud);
+col *= 1.0 - uWet * 0.12 - wk * 0.32;
+diffuseColor.rgb = col;
+vec3 vv = normalize(uCam - vWP);
+float fr = pow(1.0 - clamp(vv.y, 0.0, 1.0), 4.0);
+glow += uSkyH * fr * wk * 0.6;`);
 }
 
 // 人行道：方砖缝 + 路缘石
@@ -187,7 +208,7 @@ diffuseColor.rgb *= 1.0 - seam * 0.14 * top;
 vec2 l = mod(p, ${Pf}); vec2 lc = l - step(${H}, l) * ${Pf}; vec2 d = abs(lc);
 float curb = 1.0 - step(0.4, min(d.x, d.y) - ${R});
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.73, 0.7), curb * top * 0.7);
-diffuseColor.rgb *= mix(0.78, 1.0, top);`);
+diffuseColor.rgb *= mix(0.78, 1.0, top) * (1.0 - uWet * 0.24 * top);`);
 }
 
 export function grassMat() {
@@ -292,11 +313,11 @@ export function skyMat() {
     uniforms: {
       uTop: { value: new T.Color() }, uHor: { value: new T.Color() }, uBot: { value: new T.Color() },
       uSun: { value: new T.Vector3(0, 1, 0) }, uSunCol: { value: new T.Color() },
-      uNight: U.uNight, uTime: U.uTime,
+      uNight: U.uNight, uTime: U.uTime, uCloud: U.uCloud,
     },
     vertexShader: `varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `
-uniform vec3 uTop, uHor, uBot, uSun, uSunCol; uniform float uNight, uTime;
+uniform vec3 uTop, uHor, uBot, uSun, uSunCol; uniform float uNight, uTime, uCloud;
 varying vec3 vDir;
 float h3(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float hh(vec2 p){ p = fract(p * vec2(234.34, 435.345)); p += dot(p, p + 34.23); return fract(p.x * p.y); }
@@ -310,21 +331,26 @@ void main(){
   col = mix(col, uBot, smoothstep(0.02, -0.25, y));
   float sd = max(dot(d, uSun), 0.0);
   float day = 1.0 - uNight;
-  col += uSunCol * (pow(sd, 5.0) * 0.28 + pow(sd, 40.0) * 0.45) * (0.35 + 0.65 * day);
-  col += vec3(1.0, 0.95, 0.85) * smoothstep(0.9986, 0.9994, sd) * 1.6 * step(-0.02, y);
+  float sv = 1.0 - uCloud * 0.9;
+  col += uSunCol * (pow(sd, 5.0) * 0.28 + pow(sd, 40.0) * 0.45) * (0.35 + 0.65 * day) * sv;
+  col += vec3(1.0, 0.95, 0.85) * smoothstep(0.9986, 0.9994, sd) * 1.6 * step(-0.02, y) * (1.0 - uCloud);
+  float c = 0.0;
   if (y > 0.0) {
-    vec2 cp = d.xz / (y + 0.14) * 1.8 + vec2(uTime * 0.008, uTime * 0.003);
-    float c = smoothstep(0.52, 0.8, fbm(cp)) * smoothstep(0.0, 0.2, y);
-    vec3 cc = mix(vec3(1.0), uSunCol, 0.6) * (0.65 + 0.7 * pow(sd, 2.5));
-    cc = mix(cc, uHor, 0.3);
+    vec2 cp = d.xz / (y + 0.14) * 1.8 + vec2(uTime * 0.008, uTime * 0.003) * (1.0 + uCloud * 2.0);
+    // 云量越大，云越多越厚，颜色越暗
+    float cv = mix(0.52, 0.16, uCloud);
+    c = smoothstep(cv, cv + 0.28, fbm(cp)) * smoothstep(0.0, 0.2, y);
+    vec3 cc = mix(vec3(1.0), uSunCol, 0.6) * (0.65 + 0.7 * pow(sd, 2.5) * sv);
+    cc = mix(cc, uHor, 0.3 + uCloud * 0.3);
     cc = mix(cc, vec3(0.1, 0.12, 0.2), uNight * 0.88);
-    col = mix(col, cc, c * 0.85);
-    float st = step(0.9965, h3(floor(d * 240.0))) * uNight * smoothstep(0.05, 0.35, y) * (1.0 - c);
+    cc *= 1.0 - uCloud * 0.42;
+    col = mix(col, cc, c * mix(0.85, 0.97, uCloud));
+    float st = step(0.9965, h3(floor(d * 240.0))) * uNight * smoothstep(0.05, 0.35, y) * (1.0 - c) * (1.0 - uCloud);
     col += st * 0.85;
   }
   float md = max(dot(d, -uSun), 0.0);
-  col += vec3(0.92, 0.94, 1.0) * smoothstep(0.9993, 0.9997, md) * uNight;
-  col += vec3(0.25, 0.3, 0.45) * pow(md, 30.0) * 0.35 * uNight;
+  col += vec3(0.92, 0.94, 1.0) * smoothstep(0.9993, 0.9997, md) * uNight * (1.0 - uCloud);
+  col += vec3(0.25, 0.3, 0.45) * pow(md, 30.0) * 0.35 * uNight * (1.0 - uCloud);
   gl_FragColor = vec4(col, 1.0);
 }`,
     side: T.BackSide,
@@ -385,5 +411,37 @@ void main(){ vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) dis
     transparent: true,
     depthWrite: false,
     blending: additive ? T.AdditiveBlending : T.NormalBlending,
+  });
+}
+
+// 雨丝：每根雨丝两个顶点，在相机周围的一个盒子里循环下落（GPU 里算位置，不占 CPU）
+// position 存随机种子（0–1），aD.x 决定这根雨丝在多大雨量时出现，aD.y 区分雨丝的头和尾
+export function rainMat() {
+  return new T.ShaderMaterial({
+    uniforms: {
+      uCam: U.uCam, uT: { value: 0 }, uRain: { value: 0 }, uWind: { value: new T.Vector2() },
+      uCol: { value: new T.Color(0.75, 0.8, 0.86) }, uA: { value: 0.32 },
+    },
+    vertexShader: `
+uniform vec3 uCam; uniform float uT, uRain; uniform vec2 uWind;
+attribute vec2 aD;
+varying float vA;
+void main(){
+  vec3 B = vec3(56.0, 34.0, 56.0);
+  float sp = 21.0 + position.y * 9.0;
+  vec3 v = vec3(uWind.x, -sp, uWind.y);
+  vec3 o = uCam - B * 0.5;
+  vec3 p = mod(position * B + v * uT - o, B) + o;
+  p -= v * (aD.y * 0.042);
+  float dc = distance(p, uCam);
+  vA = step(aD.x, uRain) * (1.0 - smoothstep(12.0, 27.0, dc)) * smoothstep(0.8, 2.6, dc);
+  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+}`,
+    fragmentShader: `
+uniform vec3 uCol; uniform float uA; varying float vA;
+void main(){ if (vA < 0.01) discard; gl_FragColor = vec4(uCol, uA * vA); }`,
+    transparent: true,
+    depthWrite: false,
+    fog: false,
   });
 }

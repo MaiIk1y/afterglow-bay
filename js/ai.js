@@ -45,7 +45,26 @@ function planNext(car) {
   }
   let nd;
   if (!opts.length) nd = (d + 2) % 4;
-  else if (ai.target) {
+  else if (ai.route) {
+    // 按给定路线走（一串相邻路口，比赛对手用）
+    while (ai.ri < ai.route.length && ai.route[ai.ri].i === ai.ni && ai.route[ai.ri].j === ai.nj) ai.ri++;
+    const r = ai.route[ai.ri];
+    nd = -1;
+    if (r) for (const [o] of opts) if (ai.ni + DIRS[o][0] === r.i && ai.nj + DIRS[o][1] === r.j) nd = o;
+    if (nd < 0) nd = weighted(opts);
+  } else if (ai.flee) {
+    // 逃跑：挑离追兵最远的方向，带点随机；有终点（goal）时同时往终点跑
+    const fi = ai.flee.x / P, fj = ai.flee.z / P, g = ai.goal;
+    let best = -1e9;
+    nd = opts[0][0];
+    for (const [o] of opts) {
+      const ni = ai.ni + DIRS[o][0], nj = ai.nj + DIRS[o][1];
+      let sc = Math.hypot(ni - fi, nj - fj) * (g ? 0.35 : 1) + Math.random() * 1.5 + (o === d ? 0.4 : 0);
+      if (g) sc -= Math.abs(ni - g.i) + Math.abs(nj - g.j);
+      else sc += Math.min(ni, nj, N - ni, N - nj, 2) * 0.6;
+      if (sc > best) { best = sc; nd = o; }
+    }
+  } else if (ai.target) {
     const ti = Math.round(ai.target.x / P), tj = Math.round(ai.target.z / P);
     let best = 1e9;
     nd = opts[0][0];
@@ -81,14 +100,21 @@ export function resetRoute(car) {
   planNext(car);
 }
 
+// opts.mode：null 普通车流；'flee' 逃跑（opts.flee 是追兵位置）；'race' 按路线比赛；'hunt' 追着玩家撞
 export function makeAI(car, opts = {}) {
   car.ai = {
     d: 0, ni: 0, nj: 0, path: [], prev: { x: car.x, z: car.z }, target: null,
     lane: LANE + rand(-0.25, 0.25), cruise: opts.cruise ?? rand(10, 13.5), turnMul: 1,
-    off: 0, offT: 0, blocked: 0, stuck: 0, rev: 0, honk: 0, police: !!opts.police, direct: false,
+    off: 0, offT: 0, blocked: 0, stuck: 0, push: 0, rev: 0, honk: 0, police: !!opts.police, direct: false,
+    mode: opts.mode || null, fast: opts.fast || 20, rubber: 1, hold: !!opts.hold,
+    flee: opts.flee || null, goal: opts.goal || null, route: opts.route || null, ri: 0,
   };
   resetRoute(car);
   return car.ai;
+}
+// 任务结束后把车交还给普通车流
+export function calmAI(ai) {
+  Object.assign(ai, { mode: null, flee: null, goal: null, route: null, hold: false, target: null, direct: false, cruise: rand(10, 13.5), turnMul: 1, lane: LANE, rubber: 1 });
 }
 
 // 前方障碍检测
@@ -191,12 +217,10 @@ function driveTraffic(car, dt, G) {
   } else ai.stuck = Math.max(0, ai.stuck - dt);
 }
 
-function drivePolice(car, dt, G) {
+// 追车：看得见目标就直接冲过去（带提前量），看不见就沿路网往目标方向开
+// hot：开得更猛；ram：目标停下时也不减速（撞上去）
+function pursuitDrive(car, dt, G, tgt, seen, hot, ram) {
   const ai = car.ai;
-  if (G.wanted < 1 || car.dead) { ai.target = null; ai.cruise = 11; ai.turnMul = 1; ai.lane = LANE; car.siren = false; driveTraffic(car, dt, G); return; }
-  car.siren = true;
-  const seen = G.policeSeen;
-  const tgt = seen ? G.playerPos : G.lastKnown;
   const dx = tgt.x - car.x, dz = tgt.z - car.z, dist = Math.hypot(dx, dz);
   ai.target = tgt;
   if (ai.rev > 0) { ai.rev -= dt; car.ctl.thr = -0.8; car.ctl.steer = -ai.revSteer; car.ctl.hb = false; if (ai.rev <= 0) { ai.direct = false; resetRoute(car); } return; }
@@ -213,14 +237,20 @@ function drivePolice(car, dt, G) {
     }
     car.ctl.steer = steerTo(car, tx, tz);
     const psp = Math.hypot(pv.x, pv.z);
-    let ts = clamp(dist * 0.7 + psp * 0.98, 4, car.t.max * (G.wanted >= 3 ? 0.95 : 0.85));
-    if (dist < 9 && psp < 2.5) ts = Math.max(0, (dist - 5.5) * 1.5);
+    let ts = clamp(dist * 0.7 + psp * 0.98, 4, car.t.max * (hot ? 0.95 : 0.85));
     const ang = Math.abs(wrapAngle(Math.atan2(dx, dz) - car.h));
+    if (ram) {
+      // 打手：对准了就加速冲；贴着推不动时先倒出一段，再冲上去撞
+      if (dist < 22 && ang < 0.5) ts = Math.max(ts, Math.min(psp + (psp < 6 ? 16 : 10), car.t.max * 0.9));
+      if (dist < 7.5 && car.speed < 4.5) ai.push += dt;
+      else ai.push = Math.max(0, ai.push - dt);
+      if (ai.push > 0.6) { ai.push = 0; ai.stuck = 0; ai.rev = rand(1.1, 1.6); ai.revSteer = rand(-0.4, 0.4); return; }
+    } else if (dist < 9 && psp < 2.5) ts = Math.max(0, (dist - 5.5) * 1.5);
     if (ang > 1.6 && dist < 25) ts = Math.min(ts, 8);
     applySpeed(car, ts, dt);
   } else {
     if (ai.direct) { ai.direct = false; resetRoute(car); }
-    ai.cruise = G.wanted >= 3 ? 26 : 21; ai.turnMul = 1.45; ai.lane = 1.6;
+    ai.cruise = hot ? 26 : 21; ai.turnMul = 1.45; ai.lane = 1.6;
     let [tx, tz, ts] = pursue(car, dt, G);
     car.ctl.steer = steerTo(car, tx, tz);
     const ob = obstacle(car, G, 18, 2.2);
@@ -230,12 +260,64 @@ function drivePolice(car, dt, G) {
     }
     if (ai.offT > 0) ai.offT -= dt; else ai.off = damp(ai.off, 0, 2, dt);
     if (!seen && dist < 20) ts = Math.min(ts, 9);
+    // 目标在路网外面（码头、沙滩）又看不见：在附近路上守着，不在城里乱转
+    if (ram && dist < 60 && (tgt.x < -6 || tgt.x > SIZE + 6 || tgt.z < -6 || tgt.z > SIZE + 6)) ts = 0;
     applySpeed(car, ts, dt);
   }
+  unstick(car, dt, 1.6, 1.1);
+}
+// 油门踩着却不动：倒一下车再走
+function unstick(car, dt, after, back) {
+  const ai = car.ai;
   if (car.ctl.thr > 0.3 && Math.abs(car.vf) < 0.6) {
     ai.stuck += dt;
-    if (ai.stuck > 1.6) { ai.stuck = 0; ai.rev = 1.1; ai.revSteer = car.ctl.steer || 1; }
+    if (ai.stuck > after) { ai.stuck = 0; ai.rev = back; ai.revSteer = car.ctl.steer || 1; }
   } else ai.stuck = Math.max(0, ai.stuck - dt);
+}
+
+function drivePolice(car, dt, G) {
+  const ai = car.ai;
+  if (G.wanted < 1 || car.dead) { ai.target = null; ai.cruise = 11; ai.turnMul = 1; ai.lane = LANE; car.siren = false; driveTraffic(car, dt, G); return; }
+  car.siren = true;
+  const seen = G.policeSeen;
+  pursuitDrive(car, dt, G, seen ? G.playerPos : G.lastKnown, seen, G.wanted >= 3, false);
+}
+
+// 打手的车：一直追着玩家撞
+function driveHunter(car, dt, G) {
+  if (G.state !== 'play' || car.ai.hold) { car.ctl.thr = 0; car.ctl.hb = true; return; }
+  pursuitDrive(car, dt, G, G.playerPos, true, true, true);
+}
+
+// 逃跑的车、比赛对手：开得快，遇到车就绕过去，不停下来等
+function driveRun(car, dt, G) {
+  const ai = car.ai;
+  if (ai.hold) { car.ctl.thr = 0; car.ctl.hb = true; car.ctl.steer = 0; return; }
+  if (ai.rev > 0) {
+    ai.rev -= dt;
+    car.ctl.thr = -0.8; car.ctl.hb = false; car.ctl.steer = -ai.revSteer;
+    if (ai.rev <= 0) resetRoute(car);
+    return;
+  }
+  const race = ai.mode === 'race';
+  if (!race) ai.flee = G.playerPos;
+  ai.turnMul = race ? 1.75 : 1.4; ai.lane = 1.7;
+  let near = 1;
+  if (!race) {
+    const dp = Math.hypot(G.playerPos.x - car.x, G.playerPos.z - car.z);
+    if (dp < 40) near = 1.1;
+  }
+  ai.cruise = ai.fast * ai.rubber * near;
+  let [tx, tz, ts] = pursue(car, dt, G);
+  car.ctl.steer = steerTo(car, tx, tz);
+  const ob = obstacle(car, G, 22, 2.2);
+  if (ob.who && ob.dist < 20 && ob.who !== G.playerCar && ob.who !== G.player) {
+    ai.off = ob.ld > 0 ? 3.2 : -3.2; ai.offT = 1.0;
+    if (ob.dist < 6 && ob.slow) ts = Math.min(ts, 5);
+  }
+  if (ai.offT > 0) ai.offT -= dt; else ai.off = damp(ai.off, 0, 2, dt);
+  applySpeed(car, ts, dt);
+  unstick(car, dt, 1.4, 1.1);
 }
 
 // ---------- 交通管理 ----------
@@ -246,7 +328,11 @@ export class Traffic {
     for (const car of G.cars) {
       if (!car.ai || !car.active || car === G.playerCar) continue;
       if (car.dead) { car.ctl.thr = 0; car.ctl.hb = true; continue; }
-      if (car.ai.police) drivePolice(car, dt, G); else driveTraffic(car, dt, G);
+      const m = car.ai.mode;
+      if (car.ai.police) drivePolice(car, dt, G);
+      else if (m === 'hunt') driveHunter(car, dt, G);
+      else if (m === 'flee' || m === 'race') driveRun(car, dt, G);
+      else driveTraffic(car, dt, G);
       car.wake();
     }
   }

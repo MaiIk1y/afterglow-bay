@@ -70,7 +70,8 @@ export function route(sx, sz, tx, tz) {
 }
 
 // 导航状态：当前目标（自己标的点优先，其次是任务目标）和路线
-export const WP_COLOR = 0xff5fa2;
+// 自己标的导航点用青色（粉色留给任务联系人阿梅）
+export const WP_COLOR = 0x38d6ff;
 const hex = c => '#' + c.toString(16).padStart(6, '0');
 export class Nav {
   constructor(G) {

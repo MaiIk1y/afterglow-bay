@@ -1,10 +1,12 @@
-// 任务：快递、约车、街头竞速、偷车订单
-import { N, P, DIRS, nodeOk } from './const.js';
+// 任务：快递、约车、街头竞速、偷车订单、追车拦截、外卖连送；主线剧情也借用这里的光柱和目标显示
+import { N, P, SIZE, LANE, DIRS, rightOf, nodeOk } from './const.js';
 import { rand, pick, chance, d2, dist, clamp } from './util.js';
 import { randomAddress, districtAt } from './world.js';
 import { beamMat } from './materials.js';
 import { Car } from './vehicles.js';
 import { Char, randomLook, resumeWalk } from './people.js';
+import { makeAI, calmAI } from './ai.js';
+import { ejectChar } from './player.js';
 const T = window.THREE;
 
 const manhattan = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.z - b.z);
@@ -14,7 +16,84 @@ const INFO = {
   ride: { title: '晚霞约车', brief: '开车接上乘客，平稳送到目的地。' },
   race: { title: '街头竞速', brief: '按顺序冲过所有检查点。需要开车来。' },
   heist: { title: '偷车订单', brief: '偷走跑车开去码头，警察会立刻盯上你。' },
+  takedown: { title: '追车拦截', brief: '有人开车骗保逃跑。追上去把车撞坏，或者把它堵停。需要开车来。' },
+  food: { title: '外卖连送', brief: '三份夜宵，送到三个地方，顺序随你，限时送完有额外奖励。' },
 };
+export const DOCK_POS = DOCK;
+
+// ---------- 追车类任务的公用工具 ----------
+// 在离 (x,z) minD–maxD 米的路上找个车道位置；away 给定时车头朝远离它的方向
+export function roadSpot(G, x, z, minD, maxD, away, ok) {
+  for (let t = 0; t < 80; t++) {
+    const a = Math.random() * Math.PI * 2, r = rand(minD, maxD);
+    let px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r, d;
+    if (chance(0.5)) {
+      px = clamp(Math.round(px / P), 0, N) * P; pz = clamp(pz, 4, SIZE - 4);
+      const l = pz - Math.floor(pz / P) * P;
+      if (l < 18 || l > P - 18) continue;
+      d = chance(0.5) ? 1 : 3;
+    } else {
+      pz = clamp(Math.round(pz / P), 0, N) * P; px = clamp(px, 4, SIZE - 4);
+      const l = px - Math.floor(px / P) * P;
+      if (l < 18 || l > P - 18) continue;
+      d = chance(0.5) ? 0 : 2;
+    }
+    if (away && (px - away.x) * DIRS[d][0] + (pz - away.z) * DIRS[d][1] < 0) d = (d + 2) % 4;
+    const [dx, dz] = DIRS[d], [rx, rz] = rightOf(dx, dz);
+    px += rx * LANE; pz += rz * LANE;
+    const dd = dist(px, pz, x, z);
+    if (dd < minD * 0.8 || dd > maxD * 1.15) continue;
+    if (ok && !ok(px, pz)) continue;
+    let clear = true;
+    for (const c of G.cars) if (d2(c.x, c.z, px, pz) < 81) { clear = false; break; }
+    if (!clear) continue;
+    return { x: px, z: pz, h: Math.atan2(dx, dz), d };
+  }
+  return null;
+}
+// 放一辆带司机、由 AI 开的任务车（逃跑、比赛、追撞）
+export function spawnRunner(G, spot, type, paint, look, opts = {}) {
+  const car = new Car(G.scene, type, paint);
+  car.reset(spot.x, spot.z, spot.h);
+  car.kind = 'mission'; car.mission = true; car.sleep = false;
+  makeAI(car, opts);
+  const drv = new Char(look || randomLook(), 'driver');
+  drv.state = 'seated'; drv.car = car;
+  if (G.peds.add(drv)) car.driver = drv;
+  const sp = opts.hold ? 0 : Math.min(opts.fast || 10, 12);
+  car.vx = Math.sin(spot.h) * sp; car.vz = Math.cos(spot.h) * sp;
+  G.cars.push(car);
+  return car;
+}
+// 再塞一个乘客进去
+export function addRider(G, car, look) {
+  const ch = new Char(look, 'passenger');
+  ch.state = 'seated'; ch.car = car; ch.seatSide = -1;
+  return G.peds.add(ch) ? ch : null;
+}
+// 车被拦下：车上的人全跑掉，车停住
+export function bail(G, car) {
+  for (const ch of G.chars.slice()) if (ch.car === car && ch !== G.player) ejectChar(ch, car, false);
+  car.driver = null; car.ai = null;
+  car.ctl.thr = 0; car.ctl.hb = true; car.ctl.steer = 0;
+}
+// 任务结束：把车还给普通车流（没人开的车留在原地，远了自动清掉）
+export function releaseCar(car) {
+  if (!car || !car.active) return;
+  car.mission = false; car.takeMul = 0;
+  if (car.ai) calmAI(car.ai);
+  car.kind = car.dead ? 'wreck' : car.ai && car.driver ? 'traffic' : 'stolen';
+}
+// 追车判定：车况低于三成，或者被玩家开车堵住 2.5 秒，算拦下；离太远算跟丢
+export function chaseCheck(G, car, st, dt, lose = 350) {
+  if (car.dead || car.hp < car.t.hp * 0.3) return 'stopped';
+  const p = G.playerPos, dd = dist(p.x, p.z, car.x, car.z);
+  st.box = G.playerCar && dd < 10 && car.speed < 1.5 ? (st.box || 0) + dt : Math.max(0, (st.box || 0) - dt);
+  if (st.box > 2.5) return 'stopped';
+  if (dd > lose) return 'lost';
+  return null;
+}
+export const hpPct = car => Math.max(0, Math.round((car.hp / car.t.hp) * 100));
 
 export class Beam {
   constructor(scene, color, r, h) {
@@ -53,54 +132,82 @@ export class Missions {
       g.beam = new Beam(G.scene, g.color, 1.3, 26);
     }
     this.beam = new Beam(G.scene, 0xffcf4a, 4.5, 70);
-    this.beam2 = new Beam(G.scene, 0xffcf4a, 4.5, 30);
+    this.smalls = [0, 1, 2].map(() => new Beam(G.scene, 0xffcf4a, 4.5, 30));
+    this.storyBeam = new Beam(G.scene, 0xfff1c0, 1.8, 48);
   }
   objective() { return this.active ? { text: this.active.text, timer: this.active.timer } : null; }
   targets() { return this.active ? this.active.targets() : []; }
+  hideBeams() {
+    this.beam.show(0, 0, 0, false);
+    for (const b of this.smalls) b.show(0, 0, 0, false);
+  }
   update(dt) {
     const G = this.G, p = G.playerPos;
     this.cool -= dt;
+    // 主线标记（白金色光柱）；落在某个联系人身上时，那人的普通任务先不接
+    const mk = !this.active && G.story ? G.story.marker() : null;
     for (const g of this.givers) {
-      g.beam.show(g.x, 0.15, g.z, !this.active, false);
+      const host = !!mk && mk.giver === g.id;
+      g.beam.show(g.x, 0.15, g.z, !this.active && !host, false);
       const ch = g.char;
       ch.h = g.h;
       if (!this.active && d2(p.x, p.z, g.x, g.z) < 400) ch.h = Math.atan2(p.x - g.x, p.z - g.z);
     }
+    this.storyBeam.show(mk ? mk.x : 0, 0.15, mk ? mk.z : 0, !!mk && G.state !== 'title', true);
     if (!this.active) {
-      if (G.state !== 'play' || this.cool > 0) { this.beam.show(0, 0, 0, false); this.beam2.show(0, 0, 0, false); return; }
+      this.hideBeams();
+      if (G.state !== 'play' || this.cool > 0 || G.hud.talking) return;
+      const r = G.playerCar ? 8.5 : 3.2;
+      if (mk && d2(p.x, p.z, mk.x, mk.z) < r * r) {
+        G.prompt = `${G.touchHint('E')}主线 · 第 ${mk.n} 章「${mk.title}」`;
+        G.claimed = true;
+        if (G.inp.action) G.story.start(this, mk);
+        return;
+      }
       for (const g of this.givers) {
-        const r = G.playerCar ? 7 : 3.2;
+        if (mk && mk.giver === g.id) continue;
         if (d2(p.x, p.z, g.x, g.z) < r * r) {
           G.prompt = `${G.touchHint('E')}接活：${g.name} · ${INFO[g.id].title}`;
+          G.claimed = true;
           if (G.inp.action) this.start(g);
           break;
         }
       }
-      this.beam.show(0, 0, 0, false); this.beam2.show(0, 0, 0, false);
       return;
     }
     const a = this.active;
     a.update(dt);
     if (!this.active) return;
     const t = a.targets();
-    const main = t.find(x => !x.small), next = t.find(x => x.small);
+    const main = t.find(x => !x.small);
     if (main) { this.beam.color(main.color || 0xffcf4a); this.beam.mesh.scale.set(main.r / 4.5, 1, main.r / 4.5); this.beam.show(main.x, main.y ?? 0.1, main.z); }
     else this.beam.show(0, 0, 0, false);
-    if (next) { this.beam2.mesh.scale.set(next.r / 4.5, 1, next.r / 4.5); this.beam2.show(next.x, 0.1, next.z, true, false); this.beam2.mat.uniforms.uA.value = 0.4; }
-    else this.beam2.show(0, 0, 0, false);
+    let k = 0;
+    for (const s of t) {
+      if (!s.small || k >= this.smalls.length) continue;
+      const b = this.smalls[k++];
+      b.color(s.color || 0xffcf4a);
+      b.mesh.scale.set(s.r / 4.5, 1, s.r / 4.5);
+      b.show(s.x, 0.1, s.z, true, false);
+      b.mat.uniforms.uA.value = 0.4;
+    }
+    for (; k < this.smalls.length; k++) this.smalls[k].show(0, 0, 0, false);
   }
   start(g) {
     const G = this.G;
-    const K = { courier: Courier, ride: Ride, race: Race, heist: Heist }[g.id];
+    const K = { courier: Courier, ride: Ride, race: Race, heist: Heist, takedown: Takedown, food: Food }[g.id];
     if (g.id === 'race' && !G.playerCar) { G.hud.toast('小雷：开着车来找我！', 'warn'); this.cool = 2; return; }
+    if (g.id === 'takedown' && !G.playerCar) { G.hud.toast('阿梅：你得开辆车来，才追得上他。', 'warn'); this.cool = 2; return; }
     this.giver = g;
     this.active = new K(this, g);
+    if (this.active.bad) { this.active = null; G.hud.toast('现在附近没法开始，换个地方再试', 'warn'); this.cool = 2; return; }
     G.hud.banner(INFO[g.id].title, INFO[g.id].brief, '#' + g.color.toString(16).padStart(6, '0'), 3.2);
     G.sfx.blip();
   }
   win(reward, msg) {
     const G = this.G, id = this.giver.id;
     this.cleanup();
+    if (id === 'story') { G.story.complete(reward, msg); this.cool = 4; return; }
     G.save.done[id] = (G.save.done[id] || 0) + 1;
     G.addMoney(reward);
     G.hud.banner('任务完成', `${msg}  +$${reward.toLocaleString('en-US')}`, '#ffcf4a', 3.6);
@@ -110,9 +217,9 @@ export class Missions {
     this.cool = 3;
   }
   fail(msg) {
-    const G = this.G;
+    const G = this.G, story = this.giver && this.giver.id === 'story';
     this.cleanup();
-    G.hud.banner('任务失败', msg, '#ff6a4d', 3.2);
+    G.hud.banner('任务失败', story ? `${msg} · 回到白色光柱那里可以重来` : msg, '#ff6a4d', 3.6);
     G.sfx.fail();
     this.cool = 3;
   }
@@ -121,7 +228,8 @@ export class Missions {
     if (this.active && this.active.cleanup) this.active.cleanup();
     this.active = null;
     this.G.raceHold = false;
-    this.beam.show(0, 0, 0, false); this.beam2.show(0, 0, 0, false);
+    this.G.hud.stopSay();
+    this.hideBeams();
   }
 }
 
@@ -325,4 +433,91 @@ class Heist {
     }
   }
   cleanup() { if (this.car) { this.car.mission = false; this.car.kind = 'stolen'; } }
+}
+
+// 追车拦截：一辆车撞了别人还想骗保，开车逃跑。撞坏它或者把它堵停
+class Takedown {
+  constructor(M, g) {
+    this.M = M; this.G = M.G;
+    const G = this.G;
+    const spot = roadSpot(G, G.playerPos.x, G.playerPos.z, 80, 150, G.playerPos) || roadSpot(G, G.playerPos.x, G.playerPos.z, 60, 220);
+    if (!spot) { this.bad = true; return; }
+    const type = pick(['lumen', 'thunder', 'pebble', 'mule', 'taxi']);
+    this.car = spawnRunner(G, spot, type, undefined, randomLook(), { mode: 'flee', fast: rand(17.5, 20.5), flee: G.playerPos });
+    this.car.takeMul = 2;
+    this.st = {};
+    this.timer = 120;
+    this.text = `撞停那辆${this.car.t.cn}`;
+  }
+  targets() {
+    const c = this.car;
+    return [{ x: c.x, z: c.z, y: c.y, r: 3, color: 0xff5fa2, label: '骗保车' }];
+  }
+  update(dt) {
+    const G = this.G, car = this.car;
+    this.timer -= dt;
+    const r = chaseCheck(G, car, this.st, dt, 340);
+    this.text = `撞停那辆${car.t.cn}（车况 ${hpPct(car)}%）`;
+    if (r === 'stopped') {
+      bail(G, car);
+      return this.M.win(Math.round(650 + this.timer * 9), '骗保的人跑了，车和证据都留下了');
+    }
+    if (r === 'lost') return this.M.fail('跟丢了');
+    if (this.timer <= 0) return this.M.fail('让他跑掉了');
+    if (!G.playerCar) this.text = `上车追！那辆${car.t.cn}要跑了`;
+  }
+  cleanup() { releaseCar(this.car); }
+}
+
+// 外卖连送：三份夜宵送三个地方，顺序随意；每送一份结一份钱，全部按时送到再给奖励
+class Food {
+  constructor(M, g) {
+    this.M = M; this.G = M.G;
+    const G = this.G;
+    this.drops = [];
+    for (let k = 0, tries = 0; k < 3 && tries < 60; tries++) {
+      const a = randomAddress(G.W.blocks, g.x, g.z, 140, 430);
+      if (this.drops.some(o => Math.abs(o.x - a.x) + Math.abs(o.z - a.z) < 130)) continue;
+      this.drops.push(a); k++;
+    }
+    // 按“每次去最近的一家”估算路程，给足时间
+    let x = g.x, z = g.z, total = 0;
+    const left = this.drops.slice();
+    while (left.length) {
+      let bi = 0, bd = 1e9;
+      left.forEach((o, i) => { const d = Math.abs(o.x - x) + Math.abs(o.z - z); if (d < bd) { bd = d; bi = i; } });
+      total += bd; x = left[bi].x; z = left[bi].z; left.splice(bi, 1);
+    }
+    this.timer = Math.round(total / 11.5 + 35);
+    this.got = 0;
+    this.text = '';
+    this.label();
+  }
+  label() { this.text = `把夜宵送到 ${3 - this.got} 个地方（送到 ${this.got}/3）`; }
+  targets() {
+    const p = this.G.playerPos;
+    let best = null, bd = 1e18;
+    for (const o of this.drops) { const d = d2(o.x, o.z, p.x, p.z); if (d < bd) { bd = d; best = o; } }
+    return this.drops.map(o => ({ x: o.x, z: o.z, r: 3.5, color: 0x7bd84f, label: '外卖 · ' + o.district, small: o !== best }));
+  }
+  update(dt) {
+    const G = this.G, p = G.playerPos, r = G.playerCar ? 7.5 : 3.6;
+    this.timer -= dt;
+    for (let i = this.drops.length - 1; i >= 0; i--) {
+      const o = this.drops[i];
+      if (!near(p, o, r)) continue;
+      this.drops.splice(i, 1);
+      this.got++;
+      const pay = Math.round(120 + rand(0, 40) + Math.max(0, this.timer) * 1.5);
+      G.addMoney(pay);
+      G.sfx.cash();
+      G.hud.toast(`送到一份 +$${pay}` + (this.drops.length ? `（还剩 ${this.drops.length} 份）` : ''));
+      this.label();
+    }
+    if (!this.drops.length) {
+      G.achieve('food3');
+      return this.M.win(Math.round(300 + this.timer * 4), '三份夜宵全部按时送到');
+    }
+    if (this.timer <= 0) return this.M.fail(this.got ? `超时了，送到了 ${this.got} 份` : '超时了，夜宵都凉了');
+  }
 }
