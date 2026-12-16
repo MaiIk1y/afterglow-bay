@@ -279,10 +279,10 @@ export function layout() {
   // 任务联系人
   const blkAt = (bi, bj) => L.blocks.find(b => b.bi === bi && b.bj === bj);
   const b55 = blkAt(5, 5), b77 = blkAt(7, 7), b94 = blkAt(9, 4), b23 = blkAt(2, 3);
-  L.places.start = { x: b55.cx - 8, z: b55.bz1 - 2, h: 0 };
-  L.parking.push({ x: b55.cx - 1, z: (5 + 1) * P - PARK_LAT, h: -Math.PI / 2, start: true });
+  L.places.start = { x: b55.cx - 4, z: b55.bz1 - 2, h: -Math.PI / 2 };
+  L.parking.push({ x: b55.cx - 12, z: (5 + 1) * P - PARK_LAT, h: -Math.PI / 2, start: true });
   L.places.givers.push(
-    { id: 'courier', name: '阿强快递', x: b55.cx + 7, z: b55.bz1 - 2, h: 0, color: 0xffcf4a },
+    { id: 'courier', name: '阿强快递', x: b55.bx0 + 4, z: b55.bz1 - 2, h: Math.PI / 2, color: 0xffcf4a },
     { id: 'ride', name: '晚霞约车', x: b77.bx0 + 2, z: b77.cz + 7, h: -Math.PI / 2, color: 0x1aa6b7 },
     { id: 'race', name: '飙车党 · 小雷', x: b94.bx1 - 2, z: b94.cz - 6, h: Math.PI / 2, color: 0xff6a4d },
     { id: 'heist', name: '车贩子 · 老K', x: b23.bx0 + 2, z: b23.cz + 4, h: -Math.PI / 2, color: 0xb97cff },
@@ -369,7 +369,7 @@ export function rayHit(ox, oy, oz, dx, dy, dz, maxT) {
   const list = grid.query(Math.min(ox, ex), Math.min(oz, ez), Math.max(ox, ex), Math.max(oz, ez), tmpList);
   let best = maxT;
   for (const b of list) {
-    if (b.x1 - b.x0 < 1.2 && b.z1 - b.z0 < 1.2) continue;
+    if ((b.x1 - b.x0 < 1.2 && b.z1 - b.z0 < 1.2) || b.h >= 199) continue;
     let t0 = 0, t1 = best;
     const sl = (o, d, lo, hi) => {
       if (Math.abs(d) < 1e-9) return o >= lo && o <= hi;
@@ -485,9 +485,9 @@ export function buildWorld(scene, quality) {
   W.water = wm;
 
   // 人行道、草地、广场
-  inst(scene, BOX0, slabMat(), L.slabs.map(s => Object.assign({ c: 0xc9c3b8 }, s)), (o, s) => { o.position.set(s.x, 0, s.z); o.scale.set(s.w, 0.15, s.d); }, false, true);
+  inst(scene, BOX0, slabMat(), L.slabs.map(s => Object.assign({ c: 0xaea89e }, s)), (o, s) => { o.position.set(s.x, 0, s.z); o.scale.set(s.w, 0.15, s.d); }, false, true);
   inst(scene, BOX0, grassMat(), L.grass.map(s => Object.assign({ c: 0x6a9a4a }, s)), (o, s) => { o.position.set(s.x, 0, s.z); o.scale.set(s.w, 0.19, s.d); }, false, true);
-  inst(scene, BOX0, pavingMat(), L.paving.map(s => Object.assign({ c: 0xdcc8a6 }, s)), (o, s) => { o.position.set(s.x, 0, s.z); o.scale.set(s.w, 0.19, s.d); }, false, true);
+  inst(scene, BOX0, pavingMat(), L.paving.map(s => Object.assign({ c: 0xcdb894 }, s)), (o, s) => { o.position.set(s.x, 0, s.z); o.scale.set(s.w, 0.19, s.d); }, false, true);
 
   // 建筑
   for (const kind of ['tower', 'normal', 'house', 'rib']) {

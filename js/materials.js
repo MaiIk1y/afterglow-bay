@@ -9,6 +9,8 @@ export const U = {
   uLights: { value: 0.3 },
   fogNear: { value: 80 },
   fogFar: { value: 420 },
+  // r128 不会把 cameraPosition 传给 Lambert 材质，所以自己传
+  uCam: { value: new T.Vector3() },
 };
 
 const HASH = `
@@ -20,6 +22,7 @@ float lineAA(float d, float w, float aa){ return 1.0 - smoothstep(w - aa, w + aa
 function injectWorld(sh, extraFrag) {
   sh.uniforms.uNight = U.uNight;
   sh.uniforms.uTime = U.uTime;
+  sh.uniforms.uCam = U.uCam;
   sh.vertexShader = sh.vertexShader
     .replace('#include <common>', `#include <common>
 varying vec3 vWP; varying vec3 vWN; varying float vTop; varying float vSeed;`)
@@ -41,7 +44,7 @@ varying vec3 vWP; varying vec3 vWN; varying float vTop; varying float vSeed;`)
 }`);
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', `#include <common>
-uniform float uNight; uniform float uTime;
+uniform float uNight; uniform float uTime; uniform vec3 uCam;
 varying vec3 vWP; varying vec3 vWN; varying float vTop; varying float vSeed;
 ${HASH}`)
     .replace('#include <color_fragment>', `#include <color_fragment>
@@ -63,7 +66,7 @@ vec3 n = normalize(vWN);
 float wall = 1.0 - step(0.6, abs(n.y));
 float along = abs(n.x) > 0.5 ? vWP.z : vWP.x;
 float y = vWP.y;
-float dcam = distance(vWP, cameraPosition);
+float dcam = distance(vWP, uCam);
 float far = smoothstep(160.0, 420.0, dcam);
 `;
 
@@ -128,12 +131,12 @@ export function groundMat() {
   const S = SIZE.toFixed(1), Pf = P.toFixed(1), H = (P / 2).toFixed(1), R = RH.toFixed(1);
   return patched('ground', `
 vec2 p = vWP.xz;
-float dcam = distance(vWP, cameraPosition);
+float dcam = distance(vWP, uCam);
 float aa = 0.03 + dcam * 0.0028;
 float fade = 1.0 - smoothstep(170.0, 330.0, dcam);
 vec3 col;
 if (p.x < -${R}) {
-  if (p.z < 300.0) {
+  if (p.y < 300.0) {
     vec2 g = abs(fract(p / 6.0) - 0.5) * 2.0;
     col = vec3(0.55, 0.55, 0.53) * (0.93 + 0.07 * h21(floor(p / 6.0)));
     col *= 1.0 - smoothstep(0.93, 0.99, max(g.x, g.y)) * 0.18 * fade;
@@ -144,7 +147,7 @@ if (p.x < -${R}) {
     col = mix(vec3(0.9, 0.8, 0.61), vec3(0.66, 0.58, 0.45), wet);
     col *= 0.95 + 0.05 * h21(floor(p * 2.0));
   }
-} else if (p.x > ${S} + ${R} || p.z < -${R} || p.z > ${S} + ${R}) {
+} else if (p.x > ${S} + ${R} || p.y < -${R} || p.y > ${S} + ${R}) {
   col = vec3(0.42, 0.55, 0.3) * (0.88 + 0.12 * h21(floor(p / 2.5)));
 } else {
   vec2 l = mod(p, ${Pf});
@@ -177,13 +180,13 @@ export function slabMat() {
 vec3 n = normalize(vWN);
 float top = step(0.6, n.y);
 vec2 p = vWP.xz;
-float dcam = distance(vWP, cameraPosition);
+float dcam = distance(vWP, uCam);
 vec2 g = abs(fract(p / 2.0) - 0.5) * 2.0;
 float seam = smoothstep(0.9, 0.97, max(g.x, g.y)) * (1.0 - smoothstep(50.0, 140.0, dcam));
 diffuseColor.rgb *= 1.0 - seam * 0.14 * top;
 vec2 l = mod(p, ${Pf}); vec2 lc = l - step(${H}, l) * ${Pf}; vec2 d = abs(lc);
 float curb = 1.0 - step(0.4, min(d.x, d.y) - ${R});
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.79, 0.76), curb * top * 0.7);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.73, 0.7), curb * top * 0.7);
 diffuseColor.rgb *= mix(0.78, 1.0, top);`);
 }
 
@@ -260,12 +263,21 @@ void main(){
 export function beamMat(color) {
   return new T.ShaderMaterial({
     uniforms: { uC: { value: new T.Color(color) }, uTime: U.uTime, uA: { value: 1 } },
-    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `
-uniform vec3 uC; uniform float uTime; uniform float uA; varying vec2 vUv;
+    // 光柱：边缘亮、中间透（像玻璃管），镜头靠近时变淡，免得糊满屏幕
+    vertexShader: `varying vec2 vUv; varying float vF; varying float vD;
 void main(){
-  float a = pow(1.0 - vUv.y, 1.6) * (0.8 + 0.2 * sin(uTime * 5.0 - vUv.y * 18.0)) * uA;
-  a += smoothstep(0.08, 0.0, vUv.y) * 0.6 * uA;
+  vUv = uv;
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  vF = abs(dot(normalize(normalMatrix * normal), normalize(-mv.xyz)));
+  vD = -mv.z;
+  gl_Position = projectionMatrix * mv;
+}`,
+    fragmentShader: `
+uniform vec3 uC; uniform float uTime; uniform float uA; varying vec2 vUv; varying float vF; varying float vD;
+void main(){
+  float a = pow(1.0 - vUv.y, 1.6) * (0.8 + 0.2 * sin(uTime * 5.0 - vUv.y * 18.0));
+  a += smoothstep(0.08, 0.0, vUv.y) * 0.6;
+  a *= mix(1.0, 0.3, vF) * uA * mix(0.3, 1.0, smoothstep(5.0, 28.0, vD));
   gl_FragColor = vec4(uC * a, 1.0);
 }`,
     transparent: true,

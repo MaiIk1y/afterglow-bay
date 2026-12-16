@@ -313,7 +313,7 @@ export class Wheels {
       this.e.set(c.tpitch, c.h, 0, 'YXZ');
       B.makeRotationFromEuler(this.e);
       B.setPosition(c.x, c.y, c.z);
-      const ax = t.wid / 2 - 0.16, az = t.len / 2 - 0.78 * (t.len / 4.6);
+      const ax = t.wid / 2 - 0.12, az = t.len / 2 - 0.78 * (t.len / 4.6);
       for (let w = 0; w < 4; w++) {
         const sx = w & 1 ? -1 : 1, front = w < 2;
         M.makeTranslation(sx * ax, wr, front ? az : -az);

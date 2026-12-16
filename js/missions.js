@@ -316,7 +316,7 @@ class Heist {
       this.text = G.playerCar === car ? `把车开到${DOCK.district}` : '回到红隼 GT 上';
       if (G.playerCar === car && near(car, DOCK, 9) && car.speed < 4) {
         const bonus = Math.round((car.hp / car.t.hp) * 800);
-        G.playerExit(true);
+        G.pc.exit(true);
         car.kind = 'wreck'; car.mission = false;
         G.removeCar(car);
         this.car = null;

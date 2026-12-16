@@ -369,7 +369,8 @@ export class PedManager {
   remove(p) {
     const G = this.G;
     G.people.release(p);
-    this.peds.splice(this.peds.indexOf(p), 1);
+    const k = this.peds.indexOf(p);
+    if (k >= 0) this.peds.splice(k, 1);
     const i = G.chars.indexOf(p);
     if (i >= 0) G.chars.splice(i, 1);
   }
@@ -380,7 +381,7 @@ export class PedManager {
     G.chars.push(p);
     return true;
   }
-  spawn() {
+  spawn(force = false) {
     const G = this.G, f = G.focus, blocks = G.W.blocks;
     for (let t = 0; t < 10; t++) {
       const a = Math.random() * Math.PI * 2, r = rand(40, 150);
@@ -388,7 +389,7 @@ export class PedManager {
       const bi = Math.floor(x / P), bj = Math.floor(z / P);
       if (bi < 0 || bj < 0 || bi >= N || bj >= N) continue;
       const b = blocks[bi * N + bj];
-      if (r < 80 && G.inView(x, z)) continue;
+      if (!force && r < 80 && G.inView(x, z)) continue;
       const ch = new Char(randomLook());
       const k = Math.floor(Math.random() * 4);
       const c0 = corner(b, k), c1 = corner(b, (k + 1) % 4), u = Math.random();

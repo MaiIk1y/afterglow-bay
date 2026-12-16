@@ -2,6 +2,7 @@
 import { Char, PLAYER_LOOK, knockDown, flee, updatePed } from './people.js';
 import { collideCircle, groundAt, rayHit } from './world.js';
 import { clamp, damp, dampAngle, lerp, d2, rand } from './util.js';
+import { P } from './const.js';
 const T = window.THREE;
 
 const WALK = 3.9, RUN = 7.4, JUMP = 6.2, GRAV = 20;
@@ -220,18 +221,22 @@ export class CamRig {
     this.G = G; this.cam = camera;
     this.yaw = 0; this.pitch = 0.3; this.zoom = 1; this.idle = 9;
     this.cur = 6; this.fov = 62; this.blend = 1; this.from = new T.Vector3();
-    this.look = new T.Vector3(); this.orbitA = 0.6;
+    this.look = new T.Vector3(); this.orbitA = 0;
   }
-  // 标题画面：绕着起点慢慢转
+  // 标题画面：沿着起点所在的东西向大街来回慢慢移动，一直朝西看海上的晚霞（街道里不会被高楼挡住）
   orbit(dt, cx, cz) {
-    this.orbitA += dt * 0.045;
-    const cam = this.cam, r = 74;
-    cam.position.set(cx + Math.sin(this.orbitA) * r, 30 + Math.sin(this.orbitA * 0.7) * 6, cz + Math.cos(this.orbitA) * r);
-    cam.lookAt(cx, 8, cz);
-    this.yaw = this.orbitA + Math.PI;
+    this.orbitA += dt;
+    const t = this.orbitA, cam = this.cam;
+    const rz = Math.round(cz / P) * P;
+    const x = cx + 130 + 115 * Math.cos(t * 0.055);
+    cam.position.set(x, 21 + 3 * Math.sin(t * 0.09), rz + 2.5 * Math.sin(t * 0.07));
+    cam.lookAt(x - 80, 7, rz - 4 * Math.sin(t * 0.05));
+    this.yaw = -Math.PI / 2;
     this.pitch = 0.3;
-    this.setFov(58, 1);
+    this.setFov(58 + this.port() * 30, 1);
   }
+  // 竖屏时画面很窄：0（横屏）到约 0.5（手机竖屏）
+  port() { const a = this.cam.aspect; return a < 1 ? 1 - a : 0; }
   // 从当前画面平滑过渡到跟随视角
   startBlend() { this.from.copy(this.cam.position); this.blend = 0; }
   setFov(f, k) {
@@ -262,6 +267,9 @@ export class CamRig {
       tx = p.x; ty = p.y + 1.5; tz = p.z;
       want = 4.4 * this.zoom;
     }
+    const pk = this.port();
+    want *= 1 + pk * 0.7;
+    fov += pk * 26;
     if (dead) { want *= 1.7; this.pitch = damp(this.pitch, 0.85, 1.2, dt); this.yaw += dt * 0.25; }
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
     const dx = -Math.sin(this.yaw) * cp, dy = sp, dz = -Math.cos(this.yaw) * cp;

@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>晚霞湾</title>
+<meta name="claude:search" content="晚霞湾是一个在浏览器里玩的 3D 开放世界城市沙盒游戏，GTA 式的街头动作玩法。玩家在日落时分的海滨城市里步行、抢车驾驶，接快递、约车、街头竞速和偷车任务赚钱，犯了事会被警察按通缉星级追捕。低多边形画面，有昼夜循环、车流和行人、小地图与成就。">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;700;900&family=Oswald:wght@500;700&family=ZCOOL+QingKe+HuangYou&display=swap">
+<style>
+:root{color-scheme:dark;--coral:#ff6a4d;--sun:#ffcf4a;--deep:#0b3a44;--ink:#14232b;--paper:#fff6ea;--pill:rgba(8,38,46,.78);
+  --st:max(14px,env(safe-area-inset-top));--sr:max(14px,env(safe-area-inset-right));--sb:max(14px,env(safe-area-inset-bottom));--sl:max(14px,env(safe-area-inset-left));
+  --disp:"ZCOOL QingKe HuangYou","Noto Sans SC",system-ui,sans-serif;--num:Oswald,"Noto Sans SC",system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;overflow:hidden}
+body{background:var(--deep);color:var(--paper);font:16px/1.5 "Noto Sans SC",system-ui,sans-serif;-webkit-user-select:none;user-select:none;touch-action:none;-webkit-tap-highlight-color:transparent}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none}
+button{font:inherit;cursor:pointer}
+button:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+
+/* 开始画面 */
+#title{position:fixed;inset:0;z-index:20;display:grid;grid-template-columns:minmax(0,500px) minmax(0,1fr);transition:opacity .7s,visibility .7s}
+#title.gone{opacity:0;visibility:hidden;pointer-events:none}
+#tp{background:var(--coral);color:var(--ink);padding:max(30px,env(safe-area-inset-top)) 34px max(26px,env(safe-area-inset-bottom)) max(34px,env(safe-area-inset-left));display:flex;flex-direction:column;gap:16px;overflow-y:auto;touch-action:pan-y}
+#tp h1{font:400 clamp(64px,10vw,96px)/1 var(--disp);margin:0;letter-spacing:.02em}
+#tp .en{font:500 22px/1 var(--num);color:var(--deep);margin-top:-6px}
+#tp p{margin:0;font-size:16px;max-width:34em}
+#startBtn{min-height:58px;border:0;border-radius:14px;background:var(--deep);color:var(--paper);font-weight:900;font-size:20px;box-shadow:0 5px 0 #052027;transition:transform .1s}
+#startBtn:active{transform:translateY(3px);box-shadow:0 2px 0 #052027}
+#startBtn:disabled{opacity:.75;cursor:progress}
+.keys{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:7px 14px;font-size:14px;align-items:center;margin:0}
+.keys dt{display:flex;gap:4px;flex-wrap:wrap}
+.keys dd{margin:0}
+kbd{font:600 13px/1 var(--num);background:var(--paper);color:var(--ink);border-radius:6px;padding:5px 8px;box-shadow:0 2px 0 rgba(20,35,43,.35);white-space:nowrap}
+.note{font-size:13px;color:#4a1f14}
+.tk{display:none}
+body.touch .dk{display:none}
+body.touch .tk{display:grid}
+@media (max-width:760px){
+  #title{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
+  #tp{grid-row:2;max-height:74vh;padding:22px max(22px,env(safe-area-inset-right)) max(22px,env(safe-area-inset-bottom)) max(22px,env(safe-area-inset-left));border-radius:22px 22px 0 0;gap:12px}
+  #tp h1{font-size:60px}
+}
+
+/* 游戏界面 */
+#hud{position:fixed;inset:0;pointer-events:none;z-index:5;transition:opacity .6s}
+body:not(.playing) #hud{opacity:0}
+#tl{position:absolute;top:var(--st);left:var(--sl);display:flex;flex-direction:column;gap:8px;width:min(360px,58vw)}
+#obj{background:var(--pill);border-radius:12px;padding:10px 14px;font-weight:700;font-size:15px;display:flex;gap:12px;align-items:center;justify-content:space-between}
+#obj[hidden]{display:none}
+#objTimer{font:700 22px/1 var(--num);color:var(--sun)}
+#objTimer.warn{color:var(--coral);animation:blink .5s steps(2) infinite}
+#toasts{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.toast{background:var(--pill);padding:8px 12px;border-radius:10px;font-size:14px;transition:opacity .5s,transform .5s;animation:slide .3s}
+.toast.warn{color:#ffc4b6}
+.toast.ach{color:var(--sun);font-weight:700}
+.toast.out{opacity:0;transform:translateX(-14px)}
+#tr{position:absolute;top:var(--st);right:var(--sr);display:flex;flex-direction:column;align-items:flex-end;gap:4px;text-shadow:0 2px 0 rgba(0,0,0,.5),0 0 12px rgba(0,0,0,.35)}
+#clock{font:500 18px/1 var(--num)}
+#money{font:700 38px/1.05 var(--num);color:var(--paper)}
+#stars{display:flex;gap:4px;opacity:0;transition:opacity .3s;filter:drop-shadow(0 2px 0 rgba(0,0,0,.5))}
+#stars.hot{opacity:1}
+#stars i{width:27px;height:27px;background:rgba(255,246,234,.3);clip-path:polygon(50% 0,61.8% 35%,98% 35%,68.5% 57%,79.5% 91%,50% 70%,20.5% 91%,31.5% 57%,2% 35%,38.2% 35%)}
+#stars i.on{background:var(--sun)}
+#stars i.dim{background:rgba(255,207,74,.45)}
+#bl{position:absolute;left:var(--sl);bottom:var(--sb);display:flex;flex-direction:column;gap:9px;width:clamp(124px,22vmin,178px)}
+#mini{width:100%;aspect-ratio:1/1;border-radius:50%;background:#2d4033;box-shadow:0 0 0 3px rgba(255,246,234,.9),0 8px 20px rgba(0,0,0,.35)}
+.bar{height:9px;border-radius:6px;background:rgba(8,38,46,.75);overflow:hidden;box-shadow:0 0 0 2px rgba(255,246,234,.5)}
+.bar i{display:block;height:100%;width:100%;background:var(--coral);transition:width .25s}
+.bar.low i{background:#ff3b30;animation:blink .6s steps(2) infinite}
+#br{position:absolute;right:var(--sr);bottom:var(--sb);display:flex;flex-direction:column;align-items:flex-end;gap:10px}
+#area{font:400 34px/1.1 var(--disp);opacity:0;transform:translateY(8px);transition:opacity .6s,transform .6s;text-shadow:0 2px 0 rgba(0,0,0,.45),0 0 18px rgba(0,0,0,.4)}
+#area.show{opacity:1;transform:none}
+#speedo{background:var(--pill);border-radius:14px;padding:10px 16px 12px;min-width:160px;opacity:0;transform:translateY(10px);transition:opacity .3s,transform .3s}
+#speedo.show{opacity:1;transform:none}
+#speedo .row{display:flex;align-items:baseline;gap:6px;justify-content:flex-end}
+#spd{font:700 46px/1 var(--num)}
+#speedo .u{font:500 14px var(--num);opacity:.8}
+#carName{font-size:13px;font-weight:700;text-align:right;margin:2px 0 6px;opacity:.9}
+#carHp i{background:var(--sun)}
+#banner{position:absolute;left:50%;top:20%;transform:translateX(-50%);width:min(92vw,760px);text-align:center;opacity:0;transition:opacity .5s;--bc:var(--sun)}
+#banner.show{opacity:1;animation:pop .5s}
+#bTitle{font:400 clamp(44px,8vw,74px)/1.05 var(--disp);color:var(--bc);text-shadow:0 3px 0 rgba(0,0,0,.5),0 0 28px rgba(0,0,0,.4)}
+#bSub{font-weight:700;font-size:17px;margin-top:8px;text-shadow:0 2px 8px rgba(0,0,0,.75)}
+#prompt{position:absolute;left:50%;bottom:24%;transform:translateX(-50%);max-width:min(90vw,560px);text-align:center;padding:10px 18px;border-radius:999px;background:var(--pill);font-weight:700;font-size:15px;opacity:0;transition:opacity .2s}
+#prompt.show{opacity:1}
+#hurt{position:fixed;inset:0;pointer-events:none;z-index:6;opacity:0;background:radial-gradient(ellipse at center,transparent 50%,rgba(210,24,18,.6) 100%)}
+#fade{position:fixed;inset:0;pointer-events:none;z-index:30;background:#04090c;opacity:0;transition:opacity .6s}
+#fade.on{opacity:1}
+#fade.flash{background:#fff6ea;opacity:.8;transition:opacity .05s}
+
+/* 暂停、地图 */
+#pause,#bigmap{position:fixed;inset:0;display:none}
+#pause{z-index:25;place-items:center;background:rgba(4,22,28,.6);padding:16px}
+#pause.show{display:grid}
+.panel{background:var(--coral);color:var(--ink);border-radius:20px;padding:24px;width:min(100%,440px);display:flex;flex-direction:column;gap:10px;box-shadow:0 20px 60px rgba(0,0,0,.45);max-height:100%;overflow-y:auto}
+.panel h2{font:400 42px/1.05 var(--disp);margin:0 0 4px}
+.panel button{min-height:50px;border:0;border-radius:12px;font-weight:700;font-size:17px;background:var(--paper);color:var(--ink)}
+.panel button.main{background:var(--deep);color:var(--paper)}
+.panel .keys{margin-top:8px}
+#bigmap{z-index:24;background:#10202b}
+#bigmap.show{display:block}
+#bigc{position:absolute;inset:0;width:100%;height:100%}
+#mapClose{position:absolute;top:var(--st);right:var(--sr);min-height:46px;padding:0 18px;border:0;border-radius:999px;background:var(--coral);color:var(--ink);font-weight:700}
+#mapTitle{position:absolute;top:var(--st);left:var(--sl);font:400 32px/1.2 var(--disp);color:var(--paper)}
+
+/* 触屏 */
+#touch{position:fixed;inset:0;z-index:8;display:none;touch-action:none}
+body.touch.playing #touch{display:block}
+#joyBase{position:absolute;left:max(34px,env(safe-area-inset-left));bottom:max(40px,env(safe-area-inset-bottom));width:124px;height:124px;border-radius:50%;background:rgba(255,246,234,.12);box-shadow:inset 0 0 0 2px rgba(255,246,234,.45);opacity:.45;pointer-events:none}
+#joyBase.live{bottom:auto;transform:translate(-50%,-50%)}
+#joyKnob{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;background:rgba(255,246,234,.8)}
+.tb{position:absolute;border:0;border-radius:50%;width:66px;height:66px;background:rgba(8,38,46,.66);color:var(--paper);font-weight:700;font-size:16px;box-shadow:inset 0 0 0 2px rgba(255,246,234,.5)}
+.tb.on{background:var(--coral);color:var(--ink)}
+.tb.s{width:48px;height:48px;font-size:13px}
+#btnJump{right:max(22px,env(safe-area-inset-right));bottom:max(30px,env(safe-area-inset-bottom));width:78px;height:78px}
+#btnEnter{right:calc(max(22px,env(safe-area-inset-right)) + 92px);bottom:max(36px,env(safe-area-inset-bottom))}
+#btnAction{right:calc(max(22px,env(safe-area-inset-right)) + 14px);bottom:calc(max(30px,env(safe-area-inset-bottom)) + 92px)}
+#btnHorn{right:calc(max(22px,env(safe-area-inset-right)) + 100px);bottom:calc(max(36px,env(safe-area-inset-bottom)) + 92px)}
+#btnMap{right:calc(var(--sr) + 56px);top:calc(var(--st) + 106px)}
+#btnPause{right:var(--sr);top:calc(var(--st) + 106px)}
+body.touch #bl{top:var(--st);bottom:auto;width:clamp(96px,26vmin,128px)}
+body.touch #tl{top:calc(var(--st) + clamp(96px,26vmin,128px) + 26px)}
+body.touch #br{bottom:calc(max(30px,env(safe-area-inset-bottom)) + 178px)}
+body.touch #prompt{bottom:44%}
+body.touch #money{font-size:30px}
+
+@keyframes blink{50%{opacity:.35}}
+@keyframes pop{from{transform:translateX(-50%) scale(.9)}to{transform:translateX(-50%) scale(1)}}
+@keyframes slide{from{opacity:0;transform:translateX(-14px)}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="gl" tabindex="-1"></canvas>
+
+<section id="title">
+  <div id="tp">
+    <h1>晚霞湾</h1>
+    <div class="en">Afterglow Bay</div>
+    <p>日落时分的海滨城市。走路、抢车、兜风，接快递和竞速的活赚钱；闯了祸，警察会按通缉星级追你。</p>
+    <button id="startBtn" disabled>正在加载 3D 引擎…</button>
+    <dl class="keys dk">
+      <dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>走路、开车（方向键也行）</dd>
+      <dt><kbd>鼠标</kbd></dt><dd>转动视角，点一下画面锁定鼠标</dd>
+      <dt><kbd>Shift</kbd></dt><dd>奔跑</dd>
+      <dt><kbd>空格</kbd></dt><dd>跳；开车时是手刹，可以漂移</dd>
+      <dt><kbd>F</kbd></dt><dd>上车、下车、抢车</dd>
+      <dt><kbd>E</kbd></dt><dd>接任务、在车行喷漆</dd>
+      <dt><kbd>H</kbd> <kbd>C</kbd></dt><dd>按喇叭、切换镜头远近</dd>
+      <dt><kbd>M</kbd> <kbd>Esc</kbd></dt><dd>地图、暂停</dd>
+      <dt><kbd>按住 T</kbd></dt><dd>让时间快进</dd>
+    </dl>
+    <dl class="keys tk">
+      <dt><kbd>左半屏拖动</kbd></dt><dd>走路、开车，推到底是奔跑或全速</dd>
+      <dt><kbd>右半屏滑动</kbd></dt><dd>转动视角</dd>
+      <dt><kbd>车</kbd></dt><dd>上车、下车、抢车</dd>
+      <dt><kbd>跳</kbd></dt><dd>跳；开车时是手刹</dd>
+      <dt><kbd>互动</kbd></dt><dd>接任务、在车行喷漆</dd>
+    </dl>
+    <div class="note">进度只保存在这个浏览器里。</div>
+  </div>
+</section>
+
+<div id="hud">
+  <div id="tl">
+    <div id="obj" hidden><span id="objText"></span><b id="objTimer" hidden></b></div>
+    <div id="toasts"></div>
+  </div>
+  <div id="tr">
+    <div id="clock">17:20</div>
+    <div id="money">$0</div>
+    <div id="stars"><i></i><i></i><i></i><i></i><i></i></div>
+  </div>
+  <div id="bl">
+    <canvas id="mini"></canvas>
+    <div id="hpbar" class="bar"><i></i></div>
+  </div>
+  <div id="br">
+    <div id="area"></div>
+    <div id="speedo">
+      <div class="row"><b id="spd">0</b><span class="u">km/h</span></div>
+      <div id="carName"></div>
+      <div id="carHp" class="bar"><i></i></div>
+    </div>
+  </div>
+  <div id="banner"><div id="bTitle"></div><div id="bSub"></div></div>
+  <div id="prompt"></div>
+</div>
+<div id="hurt"></div>
+
+<div id="touch">
+  <div id="joyBase"><div id="joyKnob"></div></div>
+  <button class="tb" id="btnJump" data-act="jump">跳</button>
+  <button class="tb" id="btnEnter" data-act="enter">车</button>
+  <button class="tb" id="btnAction" data-act="action">互动</button>
+  <button class="tb s" id="btnHorn" data-act="horn">喇叭</button>
+  <button class="tb s" id="btnMap" data-act="map">地图</button>
+  <button class="tb s" id="btnPause" data-act="pause">暂停</button>
+</div>
+
+<section id="bigmap">
+  <canvas id="bigc"></canvas>
+  <div id="mapTitle">晚霞湾地图</div>
+  <button id="mapClose">关闭地图</button>
+</section>
+
+<section id="pause">
+  <div class="panel">
+    <h2>暂停</h2>
+    <button id="resumeBtn" class="main">继续游戏</button>
+    <button id="qualBtn">画质：高</button>
+    <button id="soundBtn">声音：开</button>
+    <button id="resetBtn">清除存档，重新开始</button>
+    <dl class="keys dk">
+      <dt><kbd>F</kbd></dt><dd>上车、下车、抢车</dd>
+      <dt><kbd>空格</kbd></dt><dd>跳 / 手刹</dd>
+      <dt><kbd>E</kbd></dt><dd>接任务、喷漆</dd>
+      <dt><kbd>M</kbd></dt><dd>地图</dd>
+    </dl>
+  </div>
+</section>
+<div id="fade"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{ if (!window.THREE) { const b = document.getElementById('startBtn'); b.textContent = '3D 引擎没能加载，请检查网络后刷新页面'; } }
+</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

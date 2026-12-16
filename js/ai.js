@@ -268,6 +268,8 @@ export class Traffic {
         else if (!c.dead && c.ai) traffic++;
       } else if (c.kind === 'wreck' || (c.dead && c.kind !== 'parked')) {
         if (far > 200 * 200 && !G.inView(c.x, c.z, 6)) G.removeCar(c);
+      } else if (c.kind === 'stolen' && c !== G.lastCar) {
+        if (far > 260 * 260 && !G.inView(c.x, c.z, 6)) G.removeCar(c);
       }
     }
     for (let i = 0; i < 2 && traffic < target; i++) if (this.spawn(false)) traffic++;
@@ -292,7 +294,7 @@ export class Traffic {
     ch.state = 'chase';
     if (G.peds.add(ch)) this.officers.push(ch);
   }
-  spawn(police) {
+  spawn(police, force = false) {
     const G = this.G, f = G.focus;
     for (let t = 0; t < 14; t++) {
       const a = Math.random() * Math.PI * 2, r = police ? rand(95, 150) : rand(55, 185);
@@ -315,7 +317,7 @@ export class Traffic {
       const [dx, dz] = DIRS[d], [rx, rz] = rightOf(dx, dz);
       px += rx * LANE; pz += rz * LANE;
       if (d2(px, pz, f.x, f.z) < 45 * 45) continue;
-      if (G.inView(px, pz, 8) && d2(px, pz, G.camera.position.x, G.camera.position.z) < 160 * 160) continue;
+      if (!force && G.inView(px, pz, 8) && d2(px, pz, G.camera.position.x, G.camera.position.z) < 160 * 160) continue;
       let clear = true;
       for (const c of G.cars) if (d2(c.x, c.z, px, pz) < 144) { clear = false; break; }
       if (!clear) continue;

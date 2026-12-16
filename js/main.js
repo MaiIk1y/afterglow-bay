@@ -18,7 +18,7 @@ const KEY = 'afterglow-bay-v1';
 
 const Q = {
   high: { shadows: true, map: 2048, pr: 1.5, traffic: 24, peds: 40, fog: 430 },
-  low: { shadows: false, map: 1024, pr: 1, traffic: 14, peds: 22, fog: 300 },
+  low: { shadows: false, map: 1024, pr: 1, prCap: 1.5, traffic: 14, peds: 22, fog: 300 },
 };
 const ACH = {
   first_job: '开张大吉：完成第一单任务',
@@ -39,9 +39,9 @@ const KF = [
   [0, 0x070b1d, 0x1b2244, 0x8090c0, 0.28, 0x34406a, 0x1a1814, 0.55, 1],
   [4.8, 0x0b1230, 0x2a3058, 0x8a92c4, 0.3, 0x3a4470, 0x1c1a18, 0.55, 0.9],
   [5.8, 0x2b3f7a, 0xf0a383, 0xffb38a, 0.55, 0x8a8fb0, 0x4a3a30, 0.6, 0.45],
-  [7, 0x4f93d8, 0xd5e6ef, 0xffe2c0, 0.95, 0xbfd8f0, 0x6a5a48, 0.7, 0],
-  [12, 0x3a86e0, 0xc2e1f4, 0xfff6e8, 1.05, 0xc8e0f4, 0x707060, 0.72, 0],
-  [16.3, 0x4b88cf, 0xf1d8b2, 0xffdfae, 1.0, 0xc8d8e8, 0x7a6450, 0.7, 0],
+  [7, 0x4f93d8, 0xd5e6ef, 0xffe2c0, 0.88, 0xbfd8f0, 0x6a5a48, 0.7, 0],
+  [12, 0x3a86e0, 0xc2e1f4, 0xfff6e8, 0.95, 0xc8e0f4, 0x707060, 0.68, 0],
+  [16.3, 0x4b88cf, 0xf1d8b2, 0xffdfae, 0.92, 0xc8d8e8, 0x7a6450, 0.7, 0],
   [17.4, 0x5677b5, 0xffb780, 0xffb46e, 0.95, 0xb8b8d0, 0x7a5a44, 0.66, 0],
   [18.2, 0x3e4a8c, 0xff8a5c, 0xff8f55, 0.7, 0x9a8fb8, 0x6a4a3c, 0.6, 0.2],
   [19, 0x1d2458, 0xb85a78, 0xd07080, 0.4, 0x5a5a8a, 0x3a2a30, 0.56, 0.65],
@@ -84,7 +84,8 @@ function boot(hot) {
   // ---------- 渲染器、场景、灯光 ----------
   const canvas = $('gl');
   const renderer = new T.WebGLRenderer({ canvas, antialias: !touch, powerPreference: 'high-performance' });
-  let prMax = Math.min(window.devicePixelRatio || 1, q.pr), pr = prMax;
+  const DPR = window.devicePixelRatio || 1;
+  let prMax = Math.min(DPR, q.prCap || q.pr), pr = Math.min(DPR, q.pr);
   renderer.setPixelRatio(pr);
   renderer.setSize(innerWidth, innerHeight, false);
   renderer.shadowMap.enabled = q.shadows;
@@ -436,7 +437,7 @@ function boot(hot) {
     sun.shadow.mapSize.set(q.map, q.map);
     if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
     scene.traverse(o => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; });
-    prMax = Math.min(window.devicePixelRatio || 1, q.pr); pr = prMax;
+    prMax = Math.min(DPR, q.prCap || q.pr); pr = Math.min(DPR, q.pr);
     scene.fog.far = q.fog; U.fogFar.value = q.fog;
     resize();
     $('qualBtn').textContent = '画质：' + (name === 'high' ? '高' : '低');
@@ -717,6 +718,22 @@ function boot(hot) {
   applySky();
 
   const isTouchUI = () => document.body.classList.contains('touch');
+  // 标题画面：用镜头平移把起点放到面板以外的可见区域中央，开始游戏后慢慢回正
+  const titlePanel = $('tp');
+  let voX = 0, voY = 0;
+  const viewOffset = dt => {
+    const W = innerWidth, H = innerHeight;
+    let tx = 0, ty = 0;
+    if (G.state === 'title' && titlePanel) {
+      const r = titlePanel.getBoundingClientRect();
+      if (r.width < W * 0.8) tx = W / 2 - (r.right + W) / 2;
+      else ty = H / 2 - Math.max(80, r.top) / 2;
+    }
+    const k = dt > 0 ? 1 - Math.exp(-2.5 * dt) : 1;
+    voX += (tx - voX) * k; voY += (ty - voY) * k;
+    if (Math.abs(voX) + Math.abs(voY) > 0.5) camera.setViewOffset(W, H, voX, voY, W, H);
+    else if (camera.view && camera.view.enabled) camera.clearViewOffset();
+  };
   let jumpLabel = '';
   let last = performance.now(), ftAcc = 0, ftN = 0;
   const frame = now => {
@@ -743,7 +760,9 @@ function boot(hot) {
     applySky();
     if (G.state === 'title') G.cam.orbit(rdt, S.x, S.z);
     else if (running) G.cam.update(rdt, G.state === 'play' ? st : NEUTRAL, dying);
+    viewOffset(rdt);
     updateFrustum();
+    U.uCam.value.copy(camera.position);
     visuals(running ? rdt : 0);
     G.hud.update(rdt);
     audio();
