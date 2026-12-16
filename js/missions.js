@@ -16,7 +16,7 @@ const INFO = {
   heist: { title: '偷车订单', brief: '偷走跑车开去码头，警察会立刻盯上你。' },
 };
 
-class Beam {
+export class Beam {
   constructor(scene, color, r, h) {
     this.mat = beamMat(color);
     this.mesh = new T.Mesh(new T.CylinderGeometry(r, r, h, 28, 1, true).translate(0, h / 2, 0), this.mat);

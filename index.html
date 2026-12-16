@@ -65,7 +65,10 @@ body:not(.playing) #hud{opacity:0}
 #stars i.on{background:var(--sun)}
 #stars i.dim{background:rgba(255,207,74,.45)}
 #bl{position:absolute;left:var(--sl);bottom:var(--sb);display:flex;flex-direction:column;gap:9px;width:clamp(124px,22vmin,236px)}
-#mini{width:100%;aspect-ratio:1/1;border-radius:50%;background:#2d4033;box-shadow:0 0 0 3px rgba(255,246,234,.9),0 8px 20px rgba(0,0,0,.35)}
+#miniw{position:relative}
+#mini{display:block;width:100%;aspect-ratio:1/1;border-radius:50%;background:#2d4033;box-shadow:0 0 0 3px rgba(255,246,234,.9),0 8px 20px rgba(0,0,0,.35)}
+#navd{position:absolute;left:50%;bottom:-4px;transform:translateX(-50%);white-space:nowrap;background:#10202b;color:var(--nc,var(--sun));border:2px solid var(--nc,var(--sun));border-radius:999px;padding:1px 9px;font:700 12px/1.4 var(--num)}
+#navd[hidden]{display:none}
 .bar{height:9px;border-radius:6px;background:rgba(8,38,46,.75);overflow:hidden;box-shadow:0 0 0 2px rgba(255,246,234,.5)}
 .bar i{display:block;height:100%;width:100%;background:var(--coral);transition:width .25s}
 .bar.low i{background:#ff3b30;animation:blink .6s steps(2) infinite}
@@ -103,7 +106,9 @@ body:not(.playing) #hud{opacity:0}
 #bigmap.show{display:block}
 #bigc{position:absolute;inset:0;width:100%;height:100%}
 #mapClose{position:absolute;top:var(--st);right:var(--sr);min-height:46px;padding:0 18px;border:0;border-radius:999px;background:var(--coral);color:var(--ink);font-weight:700}
-#mapTitle{position:absolute;top:var(--st);left:var(--sl);font:400 32px/1.2 var(--disp);color:var(--paper)}
+#mapTitle{position:absolute;top:var(--st);left:var(--sl);font:400 32px/1.2 var(--disp);color:var(--paper);pointer-events:none}
+#mapHint{position:absolute;left:50%;bottom:var(--sb);transform:translateX(-50%);max-width:calc(100vw - 28px);background:var(--pill);padding:8px 16px;border-radius:999px;font-weight:700;font-size:14px;text-align:center;pointer-events:none}
+#bigc{cursor:crosshair}
 
 /* 触屏 */
 #touch{position:fixed;inset:0;z-index:8;display:none;touch-action:none}
@@ -191,7 +196,7 @@ body.touch #money{font-size:30px}
     <div id="stars"><i></i><i></i><i></i><i></i><i></i></div>
   </div>
   <div id="bl">
-    <canvas id="mini"></canvas>
+    <div id="miniw"><canvas id="mini"></canvas><b id="navd" hidden></b></div>
     <div id="hpbar" class="bar"><i></i></div>
   </div>
   <div id="br">
@@ -220,6 +225,7 @@ body.touch #money{font-size:30px}
 <section id="bigmap">
   <canvas id="bigc"></canvas>
   <div id="mapTitle">晚霞湾地图</div>
+  <div id="mapHint">点一下地图设导航点，再点它取消</div>
   <button id="mapClose">关闭地图</button>
 </section>
 

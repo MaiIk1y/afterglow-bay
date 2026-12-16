@@ -1,6 +1,7 @@
 // 界面：金钱、通缉星、时间、任务目标、提示、速度表、小地图与大地图
 import { SIZE, PIER, PLAT, RAMPS, WHEEL } from './const.js';
 import { fmtMoney, fmtTime, clamp } from './util.js';
+import { WP_COLOR } from './nav.js';
 
 const $ = id => document.getElementById(id);
 const MAPC = {
@@ -29,6 +30,17 @@ function buildMap(W) {
   R(PLAT.x0, PLAT.z0, PLAT.x1, PLAT.z1, MAPC.pier);
   for (const r of RAMPS) R(r.x - r.wid / 2, Math.min(r.z, r.z + r.dz * r.len), r.x + r.wid / 2, Math.max(r.z, r.z + r.dz * r.len), '#f2b632');
   return { cv, S, X0, Z0 };
+}
+
+const hex = c => '#' + c.toString(16).padStart(6, '0');
+const WPC = hex(WP_COLOR);
+// 导航路线：深色描边 + 目标颜色
+function strokeRoute(g, path, to, w0, w1, col) {
+  g.beginPath();
+  path.forEach(([x, z], i) => { const [sx, sy] = to(x, z); if (i) g.lineTo(sx, sy); else g.moveTo(sx, sy); });
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  g.lineWidth = w0; g.strokeStyle = 'rgba(16,32,43,0.85)'; g.stroke();
+  g.lineWidth = w1; g.strokeStyle = col; g.stroke();
 }
 
 const LABELS = [
@@ -119,6 +131,11 @@ export class HUD {
     }
     if (this.bannerT > 0) { this.bannerT -= dt; if (this.bannerT <= 0) $('banner').classList.remove('show'); }
     if (this.areaT > 0) { this.areaT -= dt; if (this.areaT <= 0) $('area').classList.remove('show'); }
+    // 导航距离
+    const nav = G.nav;
+    const nd = nav && nav.path ? (nav.len >= 1000 ? (nav.len / 1000).toFixed(1) + ' 公里' : Math.max(10, Math.round(nav.len / 10) * 10) + ' 米') : '';
+    this.set('navd', 'navd', nd, (e, v) => { e.textContent = v; e.hidden = !v; });
+    this.set('navd', 'navc', nav ? nav.color : '', (e, v) => e.style.setProperty('--nc', v));
     this.drawMini();
     if (G.mapOpen) this.drawBig();
   }
@@ -143,6 +160,14 @@ export class HUD {
     g.drawImage(this.map.cv, -(p.x - this.map.X0) * this.map.S, -(p.z - this.map.Z0) * this.map.S);
     g.restore();
     const to = (x, z) => { const dx = (x - p.x) * k, dz = (z - p.z) * k; return [c + dx * ca - dz * sa, c + dx * sa + dz * ca]; };
+    const s = W / 180;
+    const nav = G.nav;
+    if (nav && nav.path) {
+      g.save();
+      g.beginPath(); g.arc(c, c, c - 1, 0, Math.PI * 2); g.clip();
+      strokeRoute(g, nav.path, to, 7 * s, 3.8 * s, nav.color);
+      g.restore();
+    }
     const dot = (x, z, r, fill, edge = false, ring = null) => {
       let [sx, sy] = to(x, z);
       const dx = sx - c, dy = sy - c, L = Math.hypot(dx, dy), lim = c - r - 3;
@@ -150,7 +175,6 @@ export class HUD {
       g.beginPath(); g.arc(sx, sy, r, 0, Math.PI * 2); g.fillStyle = fill; g.fill();
       if (ring) { g.lineWidth = r * 0.35; g.strokeStyle = ring; g.stroke(); }
     };
-    const s = W / 180;
     const M = G.missions;
     if (!M.active) for (const gv of M.givers) dot(gv.x, gv.z, 5 * s, '#' + gv.color.toString(16).padStart(6, '0'), true, '#10202b');
     const gz = G.W.places.garage;
@@ -159,6 +183,7 @@ export class HUD {
     for (const car of G.cars) if (car.kind === 'police' && car.active && !car.dead && car.ai) dot(car.x, car.z, 3.6 * s, G.wanted >= 1 ? (blink ? '#ff3b3b' : '#3b6bff') : '#7fa0ff', false, '#10202b');
     for (const o of G.traffic.officers) dot(o.x, o.z, 2.6 * s, '#3b6bff');
     for (const t of M.targets()) dot(t.x, t.z, (t.small ? 4 : 6) * s, t.small ? 'rgba(255,207,74,0.45)' : '#' + (t.color || 0xffcf4a).toString(16).padStart(6, '0'), !t.small, '#10202b');
+    if (nav && nav.waypoint) dot(nav.waypoint.x, nav.waypoint.z, 5.5 * s, WPC, true, '#10202b');
     // 玩家箭头
     const h = G.playerCar ? G.playerCar.h : G.player.h;
     const hx = Math.sin(h), hz = Math.cos(h);
@@ -184,7 +209,10 @@ export class HUD {
     g.fillStyle = '#10202b'; g.fillRect(0, 0, cv.width, cv.height);
     g.drawImage(m.cv, ox, oy, m.cv.width * sc, m.cv.height * sc);
     const to = (x, z) => [ox + (x - m.X0) * m.S * sc, oy + (z - m.Z0) * m.S * sc];
+    this.bt = { ox, oy, sc, dpr };
     const fs = Math.max(11, Math.min(16, cv.width / 70)) * (dpr > 1 ? 1.4 : 1);
+    const nav = G.nav;
+    if (nav && nav.path) strokeRoute(g, nav.path, to, fs * 0.62, fs * 0.34, nav.color);
     g.textAlign = 'center'; g.textBaseline = 'middle';
     const label = (t, x, z, size, col, bold = 700) => {
       const [sx, sy] = to(x, z);
@@ -207,6 +235,7 @@ export class HUD {
     pin(WHEEL.x, WHEEL.z, '#ff6a4d', '摩天轮');
     if (!G.missions.active) for (const gv of G.missions.givers) pin(gv.x, gv.z, '#' + gv.color.toString(16).padStart(6, '0'), gv.name);
     for (const t of G.missions.targets()) if (!t.small) pin(t.x, t.z, '#' + (t.color || 0xffcf4a).toString(16).padStart(6, '0'), t.label || '目标');
+    if (nav && nav.waypoint) pin(nav.waypoint.x, nav.waypoint.z, WPC, '导航点');
     const p = G.playerPos, [px, py] = to(p.x, p.z);
     const hh = G.playerCar ? G.playerCar.h : G.player.h;
     g.save(); g.translate(px, py); g.rotate(Math.atan2(Math.cos(hh), Math.sin(hh)));
@@ -214,5 +243,13 @@ export class HUD {
     g.beginPath(); g.moveTo(s, 0); g.lineTo(-s * 0.7, s * 0.7); g.lineTo(-s * 0.35, 0); g.lineTo(-s * 0.7, -s * 0.7); g.closePath();
     g.fillStyle = '#fff6ea'; g.fill(); g.lineWidth = s * 0.25; g.strokeStyle = '#ff6a4d'; g.stroke();
     g.restore();
+  }
+  // 大地图上的点击位置换算成世界坐标；tol 是“点在已有导航点上”的判定半径（米）
+  bigToWorld(clientX, clientY) {
+    const t = this.bt;
+    if (!t) return null;
+    const r = this.big.getBoundingClientRect(), k = this.map.S * t.sc;
+    const px = (clientX - r.left) * t.dpr, py = (clientY - r.top) * t.dpr;
+    return { x: (px - t.ox) / k + this.map.X0, z: (py - t.oy) / k + this.map.Z0, tol: (26 * t.dpr) / k };
   }
 }

@@ -9,6 +9,7 @@ import { Sfx } from './audio.js';
 import { Input } from './input.js';
 import { HUD } from './hud.js';
 import { Missions } from './missions.js';
+import { Nav } from './nav.js';
 import { Player, CamRig, ejectChar } from './player.js';
 import { clamp, damp, smoothstep, d2, dist, rand, pick, fmtMoney } from './util.js';
 
@@ -148,6 +149,7 @@ function boot(hot) {
     G.cars.push(car);
   }
   G.missions = new Missions(G);
+  G.nav = new Nav(G);
   G.hud = new HUD(G);
 
   // 夜里的车灯照地
@@ -529,6 +531,7 @@ function boot(hot) {
     }
     carCharCollisions(G.cars, G.chars, G);
     G.missions.update(dt);
+    G.nav.update(dt);
     if (G.state === 'play') {
       updateWanted(dt);
       // 快喷车行：喷漆、修车、清通缉
@@ -635,9 +638,12 @@ function boot(hot) {
   };
 
   // ---------- 界面：开始、暂停、地图 ----------
+  // 打开地图时放开鼠标，方便在地图上点导航点；关上再锁回去
   const toggleMap = on => {
     G.mapOpen = on;
     $('bigmap').classList.toggle('show', on);
+    if (on) G.input.unlock();
+    else if (!G.paused) G.input.tryLock();
   };
   const pause = on => {
     if (on) {
@@ -656,7 +662,7 @@ function boot(hot) {
       G.sfx.resume();
     }
   };
-  G.input.onUnlock = () => { if (G.state !== 'title' && !G.paused) pause(true); };
+  G.input.onUnlock = () => { if (G.state !== 'title' && !G.paused && !G.mapOpen) pause(true); };
   document.addEventListener('visibilitychange', () => { if (document.hidden && G.state !== 'title') pause(true); });
   const startBtn = $('startBtn');
   startBtn.addEventListener('click', () => {
@@ -687,6 +693,7 @@ function boot(hot) {
     const keepQ = G.save.quality, keepS = G.save.sound, keepD = G.save.damage;
     Object.assign(G.save, defaultSave(), { quality: keepQ, sound: keepS, damage: keepD });
     G.missions.cancel();
+    G.nav.waypoint = null;
     if (G.playerCar) G.pc.exit(true);
     G.pc.spawn(S.x, S.z, S.h);
     G.setWanted(0); G.playerHP = 100;
@@ -696,6 +703,15 @@ function boot(hot) {
     pause(false);
   });
   $('mapClose').addEventListener('click', () => toggleMap(false));
+  // 大地图：点一下设导航点，点在导航点上取消
+  $('bigc').addEventListener('click', e => {
+    if (!G.mapOpen || G.state !== 'play') return;
+    const w = G.hud.bigToWorld(e.clientX, e.clientY);
+    if (!w) return;
+    const on = G.nav.setWaypoint(w.x, w.z, w.tol);
+    G.sfx.blip();
+    G.hud.toast(on ? '导航点已设好，跟着路线走' : '已取消导航点');
+  });
   // 车辆受损：正常 / 低（只影响玩家正在开的车）
   const DMG = { normal: 0.55, low: 0.25 };
   const dmgText = () => { $('dmgBtn').textContent = '车辆受损：' + (G.save.damage === 'low' ? '低' : '正常'); };
