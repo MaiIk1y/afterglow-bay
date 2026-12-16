@@ -1,7 +1,7 @@
 // 主程序：场景与灯光、各系统装配、游戏循环、昼夜与天气、通缉、死亡与被捕、设置、存档
 import { U, skyMat, glowMat } from './materials.js';
 import { buildWorld, districtAt, losBlocked } from './world.js';
-import { Car, Wheels, collideCars, flashPolice, VT, respray } from './vehicles.js';
+import { Car, Wheels, collideCars, flashPolice, VT, respray, PARK_MIX, CAR_LIGHT } from './vehicles.js';
 import { People, PedManager, updatePed, carCharCollisions, knockDown, flee } from './people.js';
 import { Traffic } from './ai.js';
 import { FX } from './fx.js';
@@ -16,6 +16,7 @@ import { Missions } from './missions.js';
 import { Nav } from './nav.js';
 import { Player, CamRig, ejectChar } from './player.js';
 import { clamp, damp, smoothstep, d2, dist, rand, pick, fmtMoney } from './util.js';
+import { cullChunks } from './geo.js';
 
 const T = window.THREE;
 const $ = id => document.getElementById(id);
@@ -40,7 +41,6 @@ const NEUTRAL = {
   mx: 0, my: 0, thr: 0, steer: 0, sprint: false, jump: false, hb: false, lookX: 0, lookY: 0,
   jumpEdge: false, enter: false, action: false, horn: false, map: false, pause: false, cam: false, time: false, radio: false, zoom: 0,
 };
-const PARK_MIX = ['pebble', 'pebble', 'lumen', 'lumen', 'lumen', 'thunder', 'kestrel', 'mule', 'mule', 'hauler', 'taxi'];
 
 // 一天的关键帧：时刻、天顶、地平线、日光色、日光强度、天光、地面反光、天光强度、夜晚程度
 const KF = [
@@ -55,7 +55,7 @@ const KF = [
   [19, 0x1d2458, 0xb85a78, 0xd07080, 0.4, 0x5a5a8a, 0x3a2a30, 0.56, 0.65],
   [20, 0x0b1030, 0x2b2a55, 0x8090c0, 0.28, 0x3a4470, 0x1c1a18, 0.55, 1],
   [24, 0x070b1d, 0x1b2244, 0x8090c0, 0.28, 0x34406a, 0x1a1814, 0.55, 1],
-].map(k => ({ t: k[0], top: new T.Color(k[1]), hor: new T.Color(k[2]), sun: new T.Color(k[3]), sunI: k[4], hs: new T.Color(k[5]), hg: new T.Color(k[6]), hemiI: k[7], night: k[8] }));
+].map(k => { const c = h => new T.Color(h).convertSRGBToLinear(); return { t: k[0], top: c(k[1]), hor: c(k[2]), sun: c(k[3]), sunI: k[4], hs: c(k[5]), hg: c(k[6]), hemiI: k[7], night: k[8] }; });
 
 function defaultSave() {
   return {
@@ -107,6 +107,7 @@ function boot(hot) {
   if (touch) document.body.classList.add('touch');
   let qName = save.quality || (touch || Math.min(innerWidth, innerHeight) < 560 ? 'low' : 'high');
   let q = Q[qName];
+  U.uQ.value = qName === 'high' ? 1 : 0;
 
   // ---------- 渲染器、场景、灯光 ----------
   const canvas = $('gl');
@@ -117,6 +118,10 @@ function boot(hot) {
   renderer.setSize(innerWidth, innerHeight, false);
   renderer.shadowMap.enabled = q.shadows;
   renderer.shadowMap.type = T.PCFSoftShadowMap;
+  // 写实的色彩管线：线性光照、ACES 电影感色调映射、sRGB 输出
+  renderer.outputEncoding = T.sRGBEncoding;
+  renderer.toneMapping = T.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.9;
 
   const scene = new T.Scene();
   scene.fog = new T.Fog(0x9fb0c0, 70, q.fog);
@@ -129,12 +134,30 @@ function boot(hot) {
   sun.shadow.mapSize.set(q.map, q.map);
   Object.assign(sun.shadow.camera, { left: -75, right: 75, top: 75, bottom: -75, near: 10, far: 420 });
   sun.shadow.bias = -0.0006;
-  sun.shadow.normalBias = 0.03;
+  // 法线偏移取一个阴影贴图像素那么大，避免玻璃幕墙上出现斑点状的自阴影
+  sun.shadow.normalBias = 150 / q.map;
   scene.add(sun, sun.target);
   const skyM = skyMat();
   const sky = new T.Mesh(new T.SphereGeometry(1500, 32, 16), skyM);
   sky.frustumCulled = false; sky.renderOrder = -10;
   scene.add(sky);
+  // 环境反射：把当前天空渲染成预滤波的环境贴图，车漆、玻璃、湿路面都反射它；天色变了就重新生成
+  const pmrem = new T.PMREMGenerator(renderer);
+  // 环境图用的天空：和真天空共用颜色参数，但不做色调映射（环境图要存线性的高动态范围颜色），也不画日轮和星星
+  const envSkyM = skyMat();
+  for (const k in skyM.uniforms) if (k !== 'uEnv') envSkyM.uniforms[k] = skyM.uniforms[k];
+  envSkyM.uniforms.uEnv.value = 1;
+  envSkyM.toneMapped = false;
+  const envScene = new T.Scene();
+  envScene.add(new T.Mesh(new T.SphereGeometry(50, 32, 16), envSkyM));
+  let envRT = null, envAt = -1e9, envSig = 0;
+  const updateEnv = () => {
+    const rt = pmrem.fromScene(envScene, 0, 0.1, 200);
+    scene.environment = rt.texture;
+    if (envRT) envRT.dispose();
+    envRT = rt;
+    envAt = performance.now();
+  };
 
   const W = buildWorld(scene, qName);
 
@@ -149,6 +172,7 @@ function boot(hot) {
     playerCar: null, lastCar: null, prompt: '', raceHold: false, inp: NEUTRAL, deathT: 0, fee: 0,
   };
   window.__game = G;
+  G.U = U; G.scene = scene; G.renderer = renderer;
   G.sfx = new Sfx();
   G.sfx.setVolumes(save.vol);
   G.input = new Input(canvas, $('touch'));
@@ -471,7 +495,15 @@ function boot(hot) {
       if (air > 2) G.achieve('stunt');
     }
   };
-  G.onHonk = car => { if (camDist(car.x, car.z) < 35) G.sfx.horn(); };
+  // 喇叭：按车型分音色（货车低沉、跑车尖），按远近和左右放
+  G.onHonk = car => {
+    const d = camDist(car.x, car.z);
+    if (d > 45) return;
+    const cp = camera.position, me = camera.matrixWorld.elements, rl = Math.hypot(me[0], me[2]) || 1;
+    const pan = d < 0.5 ? 0 : clamp(((car.x - cp.x) * me[0] + (car.z - cp.z) * me[2]) / (rl * d), -1, 1) * 0.8;
+    const kind = car.t.style === 'van' || car.t.style === 'pickup' ? 'truck' : car.t.sporty ? 'sport' : 'car';
+    G.sfx.horn(Math.min(1, 7 / Math.max(1, d)), pan, kind);
+  };
   G.onScream = () => {};
 
   // ---------- 画质 ----------
@@ -484,9 +516,11 @@ function boot(hot) {
   window.addEventListener('resize', resize);
   const applyQuality = name => {
     qName = name; q = Q[name]; G.save.quality = name;
+    U.uQ.value = name === 'high' ? 1 : 0;
     renderer.shadowMap.enabled = q.shadows;
     sun.castShadow = q.shadows;
     sun.shadow.mapSize.set(q.map, q.map);
+    sun.shadow.normalBias = 150 / q.map;
     if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
     scene.traverse(o => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; });
     prMax = Math.min(DPR, q.prCap || q.pr); pr = Math.min(DPR, q.pr);
@@ -499,8 +533,8 @@ function boot(hot) {
   // ---------- 昼夜 ----------
   const sunDir = new T.Vector3(), lightDir = new T.Vector3();
   const cTop = new T.Color(), cHor = new T.Color(), cSun = new T.Color(), cHs = new T.Color(), cHg = new T.Color(), cFog = new T.Color();
-  const lampOff = new T.Color(0x8a8a80), lampOn = new T.Color(0xfff1c8);
-  const gTop = new T.Color(), gHor = new T.Color(), flashC = new T.Color(0.78, 0.82, 0.95);
+  const lampOff = new T.Color(0x8a8a80).convertSRGBToLinear(), lampOn = new T.Color(0xfff1c8).convertSRGBToLinear().multiplyScalar(3);
+  const gTop = new T.Color(), gHor = new T.Color(), flashC = new T.Color(0.58, 0.65, 0.89);
   // night：真正的夜晚程度；nightEff：算上阴雨天的昏暗（路灯、车灯、窗户按这个亮）
   let night = 0, nightEff = 0;
   const applySky = () => {
@@ -518,8 +552,8 @@ function boot(hot) {
     const WX = G.weather, cl = WX.cloud, fl = WX.flash;
     if (cl > 0.001) {
       const lum = 0.2 + 0.8 * (1 - night);
-      gTop.setRGB(0.56, 0.6, 0.66).multiplyScalar(lum);
-      gHor.setRGB(0.7, 0.72, 0.75).multiplyScalar(lum);
+      gTop.setRGB(0.28, 0.325, 0.4).multiplyScalar(lum);
+      gHor.setRGB(0.456, 0.486, 0.531).multiplyScalar(lum);
       cTop.lerp(gTop, cl * 0.8); cHor.lerp(gHor, cl * 0.7);
       cSun.lerp(gHor, cl * 0.45); cHs.lerp(gHor, cl * 0.4);
     }
@@ -531,8 +565,12 @@ function boot(hot) {
     if (lightDir.y < 0) lightDir.negate();
     const li = sunI * smoothstep(0, 0.12, Math.abs(sunDir.y));
     if (lightDir.y < 0.35) { const h = Math.hypot(lightDir.x, lightDir.z) || 1; lightDir.x *= 0.936 / h; lightDir.z *= 0.936 / h; lightDir.y = 0.35; }
-    sun.color.copy(cSun); sun.intensity = li * (1 - 0.78 * cl);
-    hemi.color.copy(cHs); hemi.groundColor.copy(cHg); hemi.intensity = hemiI * (1 - 0.18 * cl) + fl * 1.3;
+    // 白天阳光比天光强得多（影子才清楚）；夜里只剩一点月光，主要靠路灯、车灯和窗户
+    sun.color.copy(cSun); sun.intensity = li * (2.7 - 2.4 * night) * (1 - 0.8 * cl);
+    U.uSunDir.value.copy(lightDir); U.uSunC.value.copy(cSun).multiplyScalar(sun.intensity);
+    // 眼睛适应暗处：夜里曝光调高一些
+    renderer.toneMappingExposure = 0.8 + 0.55 * nightEff;
+    hemi.color.copy(cHs); hemi.groundColor.copy(cHg); hemi.intensity = hemiI * (0.32 - 0.1 * night) * (1 - 0.18 * cl) + fl * 1.6;
     const f0 = G.focus;
     sun.position.set(f0.x + lightDir.x * 200, lightDir.y * 200, f0.z + lightDir.z * 200);
     sun.target.position.set(f0.x, 0, f0.z);
@@ -544,9 +582,10 @@ function boot(hot) {
     su.uTop.value.copy(cTop); su.uHor.value.copy(cHor); su.uBot.value.copy(cHor).multiplyScalar(0.55);
     su.uSun.value.copy(sunDir); su.uSunCol.value.copy(cSun);
     const wu = W.water.uniforms;
-    wu.uSky.value.copy(cHor); wu.uSun.value.copy(sunDir); wu.uSunCol.value.copy(cSun); wu.uFog.value.copy(cFog);
+    wu.uSky.value.copy(cHor); wu.uTop.value.copy(cTop); wu.uSun.value.copy(sunDir); wu.uSunCol.value.copy(cSun); wu.uFog.value.copy(cFog);
     U.uNight.value = nightEff;
     U.uLights.value = 0.25 + nightEff;
+    CAR_LIGHT.night = nightEff;
     W.lampHeadMat.color.copy(lampOff).lerp(lampOn, nightEff);
     for (const s of W.signMats) s.mat.emissiveIntensity = s.neon ? 0.3 + nightEff * 1.1 : 0.12 + nightEff * 0.75;
     // 湿路面反光、路灯光池和车灯照地（湿的时候更亮）、雨里看得没那么远
@@ -681,8 +720,8 @@ function boot(hot) {
     headlights.count = hl;
     headlights.instanceMatrix.needsUpdate = true;
     flashPolice(G.clock, siren);
-    G.wheels.update(G.cars, dt);
-    G.people.render(G.chars);
+    G.wheels.update(G.cars, dt, camera);
+    G.people.render(G.chars, camera);
     G.fx.update(dt);
     W.animate(dt, G.clock);
     sky.position.copy(cp);
@@ -691,24 +730,39 @@ function boot(hot) {
     $('hurt').style.opacity = hurt.toFixed(3);
   };
 
-  const audio = () => {
-    const pc = G.playerCar, cp = camera.position;
-    let siren = 0, yelp = false;
+  // 声音：玩家的车、附近三辆车的发动机（远近、左右、多普勒）、警笛、轮胎、风雨
+  const audio = (dt, live) => {
+    const pc = G.playerCar, cp = camera.position, me = camera.matrixWorld.elements;
+    const rx = me[0], rz = me[2], rl = Math.hypot(rx, rz) || 1;
+    const panOf = (x, z, d) => (d < 0.5 ? 0 : clamp(((x - cp.x) * rx + (z - cp.z) * rz) / (rl * d), -1, 1) * 0.8);
+    const vrOf = (c, d) => (d < 0.5 ? 0 : (c.vx * (cp.x - c.x) + c.vz * (cp.z - c.z)) / d);
+    let siren = 0, yelp = false, sirenPan = 0, sirenPitch = 1;
     for (const c of G.cars) {
       if (!c.siren || c.dead) continue;
-      const d = dist(c.x, c.z, cp.x, cp.z);
-      siren = Math.max(siren, 1 - d / 160);
+      const d = dist(c.x, c.z, cp.x, cp.z), k = 1 - d / 160;
+      if (k > siren) { siren = k; sirenPan = panOf(c.x, c.z, d); sirenPitch = 343 / (343 - clamp(vrOf(c, d), -60, 60)); }
       if (d < 24) yelp = true;
     }
-    let rpm = 0, thr = 0, skid = 0, wind = 0;
-    if (pc) {
-      const r = Math.abs(pc.vf) / pc.t.max, gr = Math.min(4.99, r * 5);
-      thr = Math.abs(pc.ctl.thr);
-      rpm = 0.12 + (gr - Math.floor(gr)) * 0.62 + Math.min(1, gr) * 0.12 + (pc.speed < 1 ? thr * 0.35 : 0);
+    let skid = 0, wind = 0, player = null;
+    if (pc && !pc.dead && G.state !== 'title') {
       if (pc.grounded) skid = clamp((Math.abs(pc.slip) - 2.5) / 6, 0, 1) + (pc.ctl.hb && pc.speed > 4 ? 0.5 : 0);
       wind = clamp(pc.speed / 55, 0, 1);
+      player = { id: pc.id, eng: pc.t.eng, vf: pc.vf, max: pc.t.max, thr: pc.ctl.thr, hb: pc.ctl.hb, grounded: pc.grounded, warm: !!pc.engineWarm };
     }
-    G.sfx.frame({ inCar: !!pc && G.state !== 'title', throttle: thr, rpm, siren: G.state === 'title' ? siren * 0.3 : siren, yelp, skid: Math.min(1, skid), wind, rain: G.weather.rain });
+    // 附近有人开的车（最近三辆，70 米内）
+    const near = [];
+    for (const c of G.cars) {
+      if (c === pc || c.dead || !c.driver || c.active === false) continue;
+      const d = Math.hypot(c.x - cp.x, (c.y || 0) - cp.y, c.z - cp.z);
+      if (d < 70) near.push({ c, d });
+    }
+    near.sort((a, b) => a.d - b.d);
+    const traffic = near.slice(0, 3).map(({ c, d }) => ({ id: c.id, eng: c.t.eng, vf: c.vf, max: c.t.max, thr: c.ctl.thr, hb: c.ctl.hb, grounded: c.grounded, d, pan: panOf(c.x, c.z, d), vr: vrOf(c, d) }));
+    G.sfx.frame({
+      dt: live ? dt : 0, paused: !live, player, traffic,
+      siren: G.state === 'title' ? siren * 0.3 : siren, sirenPan, sirenPitch, yelp,
+      skid: Math.min(1, skid), wind, rain: G.weather.rain, wet: G.weather.wet,
+    });
     // 电台只在车里放；暂停时也接着放，方便在设置里试音量
     G.radio.update(!!pc && G.state === 'play');
   };
@@ -919,6 +973,7 @@ function boot(hot) {
   for (let i = 0; i < 2; i++) G.traffic.spawn(true, true);
   for (let i = 0; i < q.peds; i++) G.peds.spawn(true);
   applySky();
+  updateEnv();
 
   const isTouchUI = () => document.body.classList.contains('touch');
   // 标题画面：用镜头平移把起点放到面板以外的可见区域中央，开始游戏后慢慢回正
@@ -972,6 +1027,11 @@ function boot(hot) {
       }
     }
     applySky();
+    // 天色变化明显（或者过了 2.5 秒）就重画环境图
+    {
+      const su = skyM.uniforms, sig = su.uTop.value.r + su.uTop.value.g * 3 + su.uHor.value.b * 2 + su.uSunCol.value.r + U.uCloud.value + U.uNight.value * 2;
+      if (now - envAt > 2500 || Math.abs(sig - envSig) > 0.06) { envSig = sig; updateEnv(); }
+    }
     if (G.state === 'title') G.cam.orbit(rdt, S.x, S.z);
     else if (running) G.cam.update(rdt, G.state === 'play' ? st : NEUTRAL, dying);
     viewOffset(rdt);
@@ -979,7 +1039,7 @@ function boot(hot) {
     U.uCam.value.copy(camera.position);
     visuals(running ? rdt : 0);
     G.hud.update(rdt);
-    audio();
+    audio(rdt, running || G.state === 'title');
     if (!!G.playerCar !== inCarUI) { inCarUI = !!G.playerCar; document.body.classList.toggle('incar', inCarUI); }
     if (isTouchUI()) {
       const lbl = G.playerCar ? '手刹' : '跳';
@@ -993,6 +1053,7 @@ function boot(hot) {
       else if (avg < 1 / 56 && pr < prMax) { pr = Math.min(prMax, pr + 0.1); resize(); }
       ftAcc = 0; ftN = 0;
     }
+    cullChunks(camera.position, scene.fog.far + 40);
     renderer.render(scene, camera);
   };
   requestAnimationFrame(frame);

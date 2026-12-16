@@ -1,5 +1,5 @@
 // 玩家：步行、跳跃、上下车与抢车、驾驶输入；第三人称相机
-import { Char, PLAYER_LOOK, knockDown, flee, updatePed } from './people.js';
+import { Char, PLAYER_LOOK, knockDown, flee, updatePed, gaitStep } from './people.js';
 import { collideCircle, groundAt, rayHit } from './world.js';
 import { clamp, damp, dampAngle, lerp, d2, rand } from './util.js';
 import { P } from './const.js';
@@ -110,7 +110,7 @@ export class Player {
       ch.y += ch.vy * dt;
       if (ch.y <= g2) { ch.y = g2; ch.vy = 0; ch.grounded = true; G.sfx.step(); }
     }
-    ch.phase += ch.speed * dt * 2.3;
+    gaitStep(ch, dt);
     if (ch.grounded && ch.speed > 1) {
       const n = Math.floor(ch.phase / Math.PI);
       if (n !== this.stepPh) { this.stepPh = n; G.sfx.step(); }
@@ -157,6 +157,8 @@ export class Player {
     if (car.ai) car.ai = null;
     car.siren = false;
     if (car.kind === 'traffic' || car.kind === 'police') car.kind = 'stolen';
+    // 抢来的车发动机本来就在转；停着的车要先打火
+    car.engineWarm = !!(drv && drv !== ch) || car.speed > 1;
     car.driver = ch;
     car.wake();
     car.ctl.thr = 0; car.ctl.steer = 0; car.ctl.hb = false;
@@ -208,7 +210,7 @@ export class Player {
     ch.x = car.x; ch.y = car.y; ch.z = car.z; ch.h = car.h;
     if (car.dead && !car.exploded) G.prompt = `车着火了！${G.touchHint('F')}下车`;
     if (st.horn) {
-      G.sfx.horn();
+      G.sfx.horn(1, 0, car.t.style === 'van' || car.t.style === 'pickup' ? 'truck' : car.t.sporty ? 'sport' : 'car');
       for (const p of G.chars) if (p.kind === 'ped' && d2(p.x, p.z, car.x, car.z) < 144) flee(p, car.x, car.z, 3);
     }
     if (st.enter) this.exit(false);

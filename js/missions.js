@@ -102,7 +102,7 @@ export class Beam {
     this.mesh.renderOrder = 4;
     this.mesh.visible = false;
     scene.add(this.mesh);
-    this.arrow = new T.Mesh(new T.ConeGeometry(0.7, 1.4, 4).rotateX(Math.PI), new T.MeshBasicMaterial({ color }));
+    this.arrow = new T.Mesh(new T.ConeGeometry(0.7, 1.4, 4).rotateX(Math.PI), new T.MeshBasicMaterial({ color: new T.Color(color).convertSRGBToLinear(), toneMapped: false }));
     this.arrow.visible = false;
     scene.add(this.arrow);
   }
@@ -123,7 +123,7 @@ export class Missions {
     this.cool = 0;
     this.givers = G.W.places.givers.map(g => Object.assign({}, g));
     for (const g of this.givers) {
-      const ch = new Char({ skin: pick([0xe0ac86, 0xc68a62, 0xf1c9a5]), shirt: g.color, pants: 0x2a2f3a, hair: 0x1b1410 }, 'giver');
+      const ch = new Char({ skin: pick([0xd4a888, 0xb07c58, 0xe0bca0]), shirt: g.color, pants: 0x2a2f3a, hair: 0x1b1410, sleeves: 'long' }, 'giver');
       ch.place(g.x, g.z, g.h);
       ch.state = 'idle';
       G.people.alloc(ch);

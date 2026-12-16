@@ -1,53 +1,157 @@
-// 材质与着色器：建筑窗户、道路标线、海面、天空、夜间光晕
+// 材质与着色器：建筑立面、路面与标线、海面、天空、夜间光晕（全部程序化生成，写实风格）
+// 颜色约定：代码里的十六进制颜色按 sRGB 写，进材质前用 lin() 转成线性；
+// 着色器里的颜色常量直接按线性写（大约是 sRGB 数值的 2.2 次方）。
 import { N, P, RH, SIZE } from './const.js';
 const T = window.THREE;
 
-// 所有材质共享的全局 uniform（昼夜、时间）
+export const lin = hex => new T.Color(hex).convertSRGBToLinear();
+
+// 所有材质共享的全局 uniform（昼夜、时间、天气、路灯光照图）
 export const U = {
   uNight: { value: 0 },
   uTime: { value: 0 },
   uLights: { value: 0.3 },
   fogNear: { value: 80 },
   fogFar: { value: 420 },
-  // r128 不会把 cameraPosition 传给 Lambert 材质，所以自己传
   uCam: { value: new T.Vector3() },
-  // 天气：路面湿度（0 干 – 1 全湿）、地平线天色（湿路面反光用）、云量
+  // 天气：路面湿度（0 干 – 1 全湿）、地平线天色、云量
   uWet: { value: 0 },
-  uSkyH: { value: new T.Color(0.8, 0.7, 0.6) },
+  uSkyH: { value: new T.Color(0.6, 0.5, 0.4) },
   uCloud: { value: 0 },
   // 地面光晕亮度：路灯光池、车灯照地（夜里和雨天更亮）
   uPool: { value: 0 },
   uHead: { value: 0 },
+  // 路灯光照图：俯视的一张图，记录每处地面被路灯照亮多少；uLampBox = (x0, z0, 宽, 深)
+  uLampMap: { value: null },
+  uLampBox: { value: new T.Vector4(0, 0, 1, 1) },
+  // 阳光：照过来的方向（指向太阳）和颜色×强度（树叶逆光透亮用）
+  uSunDir: { value: new T.Vector3(0, 1, 0) },
+  uSunC: { value: new T.Color(1, 1, 1) },
+  // 画质：1 高（窗后画出房间），0 低（窗户只用平均色，GPU 负担小很多）
+  uQ: { value: 1 },
 };
 
 const HASH = `
 float h21(vec2 p){ p = fract(p * vec2(234.34, 435.345)); p += dot(p, p + 34.23); return fract(p.x * p.y); }
-float lineAA(float d, float w, float aa){ return 1.0 - smoothstep(w - aa, w + aa, d); }
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y); }
+float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++){ s += a * vn(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; } return s; }
+// 抗锯齿的矩形遮罩：f 是格子里的坐标，a、b 是矩形两个角，aa 是这个像素的坐标变化量
+float rect(vec2 f, vec2 a, vec2 b, vec2 aa){
+  vec2 s = smoothstep(a - aa, a + aa, f) * (1.0 - smoothstep(b - aa, b + aa, f));
+  return s.x * s.y;
+}
+// 抗锯齿的线：d 到线中心的距离，w 半宽
+float aline(float d, float w){ d = abs(d); float aa = fwidth(d) + 1e-4; return 1.0 - smoothstep(w - aa, w + aa, d); }
+// 简单的色板（余弦调色），给招牌、遮阳篷挑颜色
+vec3 pal(float t){ return pow(0.5 + 0.5 * cos(6.2831 * (t + vec3(0.0, 0.33, 0.67))), vec3(2.2)); }
+// 真实街面常见的遮阳篷颜色：墨绿、酒红、藏青、炭灰、米色、陶土
+vec3 awnPal(float t){
+  float k = floor(fract(t) * 6.0);
+  return k < 1.0 ? vec3(0.03, 0.07, 0.04) : k < 2.0 ? vec3(0.12, 0.022, 0.028) : k < 3.0 ? vec3(0.022, 0.032, 0.075)
+       : k < 4.0 ? vec3(0.03, 0.03, 0.033) : k < 5.0 ? vec3(0.4, 0.34, 0.25) : vec3(0.22, 0.08, 0.04);
+}
 `;
 
-// 给 Lambert 材质注入世界坐标、世界法线、实例顶部高度
-function injectWorld(sh, extraFrag) {
-  sh.uniforms.uNight = U.uNight;
-  sh.uniforms.uTime = U.uTime;
-  sh.uniforms.uCam = U.uCam;
-  sh.uniforms.uWet = U.uWet;
-  sh.uniforms.uSkyH = U.uSkyH;
+// 室内贴图：窗玻璃后面"有"一间盒子形的房间（天花板、地板、两侧墙、后墙）。
+// 顺着视线算出看到的是房间哪一面，白天按从窗户进来的天光上色，夜里按屋里的灯上色，换个角度看会有纵深。
+// p：这点在房间正面上的位置（米，左下角为原点）；sz：房间正面的宽和高；D：进深
+// V：视线方向；aT：墙面上 along 增大的方向；wn：墙面朝外的法线；amb：白天的天光
+// kind：0 住宅，1 办公室，2 商店
+const INTERIOR = `
+vec3 interior(vec2 p, vec2 sz, float D, vec3 V, vec3 aT, vec3 wn, float seed, vec3 lc, float lit, vec3 amb, float kind){
+  vec3 d = vec3(dot(V, aT), V.y, dot(V, -wn));
+  d.z = max(d.z, 0.05);
+  d.x = (d.x >= 0.0 ? 1.0 : -1.0) * max(abs(d.x), 1e-4);
+  d.y = (d.y >= 0.0 ? 1.0 : -1.0) * max(abs(d.y), 1e-4);
+  vec3 q = vec3(clamp(p, vec2(0.01), sz - 0.01), 0.0);
+  vec3 b = vec3(d.x > 0.0 ? sz.x : 0.0, d.y > 0.0 ? sz.y : 0.0, D);
+  vec3 tt = (b - q) / d;
+  float t = min(min(tt.x, tt.y), tt.z);
+  vec3 h = q + d * t;
+  float isZ = step(tt.z, min(tt.x, tt.y));
+  float isY = (1.0 - isZ) * step(tt.y, tt.x);
+  float isX = 1.0 - isZ - isY;
+  float up = step(0.0, d.y);
+  float ceilM = isY * up, floorM = isY * (1.0 - up);
+  float r1 = fract(seed * 13.71), r2 = fract(seed * 7.37), r3 = fract(seed * 3.91);
+  vec3 wallA = mix(vec3(0.5, 0.46, 0.4), vec3(0.33, 0.37, 0.42), r1);
+  vec3 floorA = mix(vec3(0.16, 0.09, 0.05), vec3(0.3, 0.27, 0.22), r2);
+  if (kind > 0.5) floorA = vec3(0.2, 0.21, 0.23);
+  if (kind > 1.5) wallA = vec3(0.62);
+  vec3 alb = wallA * (isX + isZ) + floorA * floorM + vec3(0.72) * ceilM;
+  float hx = h.x;
+  if (kind < 0.5) {
+    // 住宅：靠墙的柜子、沙发，墙上一幅画
+    float fu = isZ * step(h.y, 0.55 + 0.55 * h21(vec2(floor(hx / 1.1), seed * 9.0))) * step(0.35, h21(vec2(floor(hx / 1.7), seed)));
+    alb = mix(alb, pal(r3) * 0.12 + 0.03, fu);
+    float pic = isZ * step(0.5, r3) * step(sz.x * 0.36, hx) * step(hx, sz.x * 0.64) * step(1.45, h.y) * step(h.y, 2.05);
+    alb = mix(alb, pal(r3 + 0.2) * 0.35 + 0.05, pic);
+  } else if (kind < 1.5) {
+    // 办公室：齐腰高的隔断和桌子
+    float part = (isZ + isX) * step(h.y, 1.15) * step(0.25, h21(vec2(floor((hx + h.z) / 1.6), seed * 3.0)));
+    alb = mix(alb, vec3(0.1, 0.11, 0.12), part);
+  } else {
+    // 商店：金属货架一层层摆着商品，一半是白色、米色、牛皮纸色的包装，一半是带颜色的包装，商品之间有缝、高低不一
+    float shelf = (isZ + isX * 0.7) * step(0.25, h.y) * step(h.y, 2.3);
+    float fy = fract(h.y / 0.45), gx = fract((hx + h.z) / 0.3);
+    float gid = h21(vec2(floor((hx + h.z) / 0.3), floor(h.y / 0.45)) + seed);
+    vec3 goods = mix(pal(gid) * 0.32, mix(vec3(0.62, 0.6, 0.56), vec3(0.36, 0.25, 0.15), step(0.7, fract(gid * 11.0))) * (0.6 + 0.5 * fract(gid * 7.3)), step(0.45, fract(gid * 3.7))) + 0.02;
+    float item = step(0.22, fy) * step(fy, 0.6 + 0.35 * fract(gid * 5.1)) * step(0.07, gx);
+    alb = mix(alb, mix(mix(vec3(0.5), vec3(0.16), step(0.22, fy)), goods, item), shelf);
+  }
+  float depth = h.z / D;
+  // 白天：只有从窗户进来的天光，越往里越暗
+  vec3 dayC = alb * amb * mix(0.3, 0.05, depth);
+  // 夜里开灯：天花板上的灯最亮，墙上越靠上越亮
+  float lampM;
+  if (kind > 0.5) lampM = (1.0 - smoothstep(0.05, 0.09, abs(fract(h.z / 1.8 + 0.3) - 0.5))) * step(0.1, hx / sz.x) * step(hx / sz.x, 0.9);
+  else { vec2 lp = h.xz - vec2(sz.x * 0.5, D * 0.45); lampM = exp(-dot(lp, lp) * 2.5); }
+  vec3 nightC = lc * (alb * (0.22 + 0.5 * h.y / sz.y) * mix(1.0, 0.6, depth) + ceilM * lampM * 2.2);
+  return dayC + nightC * lit;
+}
+`;
+
+// 给标准材质注入：世界坐标、法线、实例尺寸、种子；片元里可以改颜色、粗糙度、金属度、法线和自发光
+// opt.vert：插在 begin_vertex 之后的顶点代码（可以改 transformed，比如树叶随风摆）
+function injectWorld(sh, extraFrag, opt = {}) {
+  Object.assign(sh.uniforms, {
+    uNight: U.uNight, uTime: U.uTime, uCam: U.uCam, uWet: U.uWet, uSkyH: U.uSkyH,
+    uLampMap: U.uLampMap, uLampBox: U.uLampBox, uSunDir: U.uSunDir, uSunC: U.uSunC, uQ: U.uQ,
+  });
   sh.vertexShader = sh.vertexShader
     .replace('#include <common>', `#include <common>
-varying vec3 vWP; varying vec3 vWN; varying float vTop; varying float vSeed;`)
+#if __VERSION__ >= 300
+#define FLATV flat varying
+#else
+#define FLATV varying
+#endif
+// 建筑：每栋楼的种子和标志位（阳台朝向、门朝向……）从 JS 传进来，和 JS 摆放的几何细节对得上
+#ifdef USE_ISEED
+attribute vec2 iSeed;
+#endif
+uniform float uTime;
+varying vec3 vWP; varying vec3 vWN; FLATV float vTop; FLATV float vSeed; FLATV float vFlags; varying vec3 vLoc; FLATV vec3 vSize; varying vec3 vLN;`)
     .replace('#include <begin_vertex>', `#include <begin_vertex>
+${opt.vert || ''}
 {
   vec4 w_ = vec4(transformed, 1.0);
   vec3 n_ = objectNormal;
+  vLN = objectNormal;
   #ifdef USE_INSTANCING
+    vec3 sz_ = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+    vSize = sz_;
+    vLoc = transformed * sz_;
     w_ = instanceMatrix * w_;
     n_ = mat3(instanceMatrix) * n_;
     vTop = instanceMatrix[3].y + instanceMatrix[1].y;
     vSeed = fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453);
   #else
-    vTop = 1000.0; vSeed = 0.37;
+    vSize = vec3(1.0); vLoc = transformed; vTop = 1000.0; vSeed = 0.37;
+  #endif
+  vFlags = 0.0;
+  #ifdef USE_ISEED
+    vSeed = iSeed.x; vFlags = iSeed.y;
   #endif
   w_ = modelMatrix * w_;
   vWP = w_.xyz;
@@ -55,113 +159,391 @@ varying vec3 vWP; varying vec3 vWN; varying float vTop; varying float vSeed;`)
 }`);
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', `#include <common>
-uniform float uNight; uniform float uTime; uniform vec3 uCam; uniform float uWet; uniform vec3 uSkyH;
-varying vec3 vWP; varying vec3 vWN; varying float vTop; varying float vSeed;
-${HASH}`)
+uniform float uNight; uniform float uTime; uniform vec3 uCam; uniform float uWet; uniform vec3 uSkyH; uniform float uQ;
+uniform sampler2D uLampMap; uniform vec4 uLampBox; uniform vec3 uSunDir; uniform vec3 uSunC;
+#if __VERSION__ >= 300
+#define FLATV flat varying
+#else
+#define FLATV varying
+#endif
+varying vec3 vWP; varying vec3 vWN; FLATV float vTop; FLATV float vSeed; FLATV float vFlags; varying vec3 vLoc; FLATV vec3 vSize; varying vec3 vLN;
+${HASH}
+// 路灯照到这里的光（夜里才有）；离地越高越暗
+vec3 lampLight(vec3 wp){
+  vec2 uv = (wp.xz - uLampBox.xy) / uLampBox.zw;
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec3(0.0);
+  return texture2D(uLampMap, uv).rgb * (1.4 * uNight) * (1.0 - smoothstep(3.0, 13.0, wp.y));
+}
+${INTERIOR}`)
     .replace('#include <color_fragment>', `#include <color_fragment>
-vec3 glow = vec3(0.0);
-{ ${extraFrag} }`)
+vec3 glow = vec3(0.0); float rough_ = -1.0; float metal_ = -1.0; vec3 bumpW = vec3(0.0); float lampK = 1.0;
+{ ${extraFrag} }
+glow += diffuseColor.rgb * lampLight(vWP) * lampK;`)
+    .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+if (rough_ >= 0.0) roughnessFactor = rough_;`)
+    .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+if (metal_ >= 0.0) metalnessFactor = metal_;`)
+    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+normal = normalize(normal + (viewMatrix * vec4(bumpW, 0.0)).xyz);`)
     .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 totalEmissiveRadiance += glow;`);
 }
 
-function patched(key, frag, params = {}) {
-  const m = new T.MeshLambertMaterial(Object.assign({ color: 0xffffff }, params));
-  m.onBeforeCompile = sh => injectWorld(sh, frag);
+function patched(key, frag, params = {}, opt = {}) {
+  const m = new T.MeshStandardMaterial(Object.assign({ color: 0xffffff, roughness: 0.85, metalness: 0 }, params));
+  if (opt.defines) m.defines = Object.assign({}, m.defines, opt.defines);
+  m.onBeforeCompile = sh => {
+    injectWorld(sh, frag, opt);
+    if (opt.post) opt.post(sh);
+  };
   m.customProgramCacheKey = () => key;
   return m;
 }
 
+// 墙面通用：局部坐标（相对这栋楼的左下角，单位米），各面宽度
 const WALL = `
-vec3 n = normalize(vWN);
-float wall = 1.0 - step(0.6, abs(n.y));
-float along = abs(n.x) > 0.5 ? vWP.z : vWP.x;
+vec3 ln = normalize(vLN);
+float top = step(0.6, ln.y);
+float wall = 1.0 - top - step(0.6, -ln.y);
+bool fx = abs(ln.x) > 0.5;
+float faceW = fx ? vSize.z : vSize.x;
+float along = (fx ? vLoc.z * sign(ln.x) : -vLoc.x * sign(ln.z)) + faceW * 0.5;
+vec3 wn = normalize(vWN);
+vec3 tA = normalize(vec3(wn.z, 0.0, -wn.x) + 1e-5);
 float y = vWP.y;
+float baseY = vTop - vSize.y;
+float s1 = fract(vSeed * 7.31), s2 = fract(vSeed * 3.17), s3 = fract(vSeed * 11.71), s4 = fract(vSeed * 23.3);
 float dcam = distance(vWP, uCam);
-float far = smoothstep(160.0, 420.0, dcam);
+// 屋顶：防水卷材 / 碎石，带些深浅
+vec3 roofC = vec3(0.075, 0.075, 0.07) * (0.75 + 0.5 * vn(vWP.xz * 0.6)) * (0.9 + 0.2 * vn(vWP.xz * 4.0));
+// 墙根更暗（地面反光少、溅上泥水）
+float baseAO = mix(0.62, 1.0, smoothstep(0.0, 1.6, y - baseY + step(1.0, baseY) * 2.0));
 `;
 
 const BUILDING = {
-  // 玻璃幕墙高楼
+  // 玻璃幕墙高楼：竖向铝框、楼层间的不透明窗槛板、底层大堂；每块玻璃略微不平，反射会碎开
   tower: `${WALL}
-vec2 c = vec2(along / 2.8, y / 3.6); vec2 f = fract(c); vec2 id = floor(c);
-float win = step(0.08, f.x) * step(f.x, 0.92) * step(0.2, f.y) * step(f.y, 0.92);
-win *= wall * step(3.4, y) * step(y, vTop - 1.1);
-float rnd = h21(id + vSeed * 31.7 + n.xz * 7.0);
-win = mix(win, 0.7 * wall * step(3.4, y) * step(y, vTop - 1.1), far);
-vec3 glass = mix(vec3(0.15, 0.22, 0.32), vec3(0.46, 0.58, 0.68), clamp(f.y * 0.5 + rnd * 0.35 + 0.1, 0.0, 1.0));
-diffuseColor.rgb = mix(diffuseColor.rgb, glass * (0.55 + 0.6 * diffuseColor.rgb), win);
-float lit = mix(step(0.55, rnd), 0.42, far) * win * uNight;
-glow = lit * mix(vec3(1.0, 0.76, 0.42), vec3(0.72, 0.86, 1.0), step(0.87, rnd)) * 0.95;
-float lob = wall * step(0.2, y) * step(y, 3.0) * step(0.08, fract(along / 4.0)) * step(fract(along / 4.0), 0.92);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.24, 0.28), lob);
-glow += lob * uNight * vec3(1.0, 0.86, 0.62) * 0.9;
-diffuseColor.rgb *= mix(1.0, 0.68, 1.0 - wall);`,
-  // 普通街区楼：方窗 + 底层商铺
+vec3 tint = diffuseColor.rgb;
+float pwT = mix(1.4, 2.0, s1);
+float npw = max(1.0, floor(faceW / pwT));
+float pw = faceW / npw;
+float fh = mix(3.7, 4.3, s2);
+float lobbyH = 5.0;
+vec2 c = vec2(along / pw, (y - lobbyH) / fh);
+vec2 aa = fwidth(c) + 1e-4;
+vec2 f = fract(c), id = floor(c);
+float lod = clamp(1.8 - max(aa.x, aa.y) * 3.5, 0.0, 1.0);
+float rnd = h21(id + vSeed * 31.7 + (fx ? 3.0 : 0.0));
+float upper = wall * step(lobbyH, y) * step(y, vTop - 0.9);
+float g0 = rect(f, vec2(0.035, 0.22), vec2(0.965, 0.985), aa);
+float glass = mix(0.8, g0, lod) * upper;
+float sp0 = rect(f, vec2(0.035, 0.0), vec2(0.965, 0.2), aa);
+float spand = mix(0.15, sp0, lod) * upper;
+// 大堂：通高玻璃和门
+float lob = wall * step(y, lobbyH) * step(baseY, 0.5);
+float lx = along / 3.0, laa = fwidth(lx) + 1e-4;
+float lg = rect(vec2(fract(lx), y), vec2(0.06, 0.35), vec2(0.94, lobbyH - 0.7), vec2(laa, fwidth(y) + 1e-4)) * lob;
+// 楼顶女儿墙
+float cap = wall * step(vTop - 0.9, y);
+vec3 frameC = vec3(0.13, 0.135, 0.14);
+vec3 col = frameC;
+col = mix(col, tint * 0.22 + 0.01, spand);
+col = mix(col, tint * mix(0.2, 0.28, rnd * lod), glass);
+col = mix(col, vec3(0.02, 0.022, 0.025), lg);
+col = mix(col, vec3(0.1, 0.1, 0.1), lob * (1.0 - lg));
+col = mix(col, vec3(0.22, 0.22, 0.21), cap);
+col = mix(col, roofC, top);
+diffuseColor.rgb = col;
+rough_ = 0.3; metal_ = 0.85;
+rough_ = mix(rough_, 0.25, spand); metal_ = mix(metal_, 0.45, spand);
+rough_ = mix(rough_, 0.035 + 0.07 * rnd * lod, glass); metal_ = mix(metal_, 0.75, glass);
+rough_ = mix(rough_, 0.06, lg); metal_ = mix(metal_, 0.3, lg);
+rough_ = mix(rough_, 0.7, cap); metal_ = mix(metal_, 0.1, cap);
+rough_ = mix(rough_, 0.95, top); metal_ = mix(metal_, 0.0, top);
+bumpW = (tA * (h21(id + 1.3) - 0.5) + vec3(0.0, h21(id + 7.7) - 0.5, 0.0)) * 0.07 * glass * lod;
+// 玻璃后面：四块玻璃一间办公室（夜里一间一间地亮着，冷暖不一），底层是通高的大堂
+float zone = h21(floor(id / vec2(4.0, 1.0)) + vSeed * 5.3 + (fx ? 9.0 : 0.0));
+vec3 V = normalize(vWP - uCam);
+vec3 amb = uSkyH * (1.0 - uNight) * 1.3 + 0.01;
+bool isLob = y < lobbyH;
+vec2 rp = isLob ? vec2(mod(along, 12.0), y - baseY) : vec2(mod(along, pw * 4.0), (f.y - 0.2) * fh);
+vec2 rs = isLob ? vec2(12.0, lobbyH) : vec2(pw * 4.0, fh * 0.8);
+float rD = isLob ? 10.0 : mix(5.0, 9.0, fract(zone * 3.3));
+vec3 lc = mix(vec3(1.0, 0.8, 0.56), vec3(0.8, 0.88, 1.0), step(0.55, fract(zone * 7.7)));
+float floorOn = h21(vec2(id.y, vSeed * 7.0 + (fx ? 1.0 : 0.0)));
+float on = isLob ? mix(0.55, 0.9, uNight) : step(0.62, floorOn * 0.65 + zone * 0.45) * uNight;
+// 室内只在看得见玻璃、离得够近的像素上算（墙面和远处的窗直接跳过，省很多 GPU）
+vec3 inter = vec3(0.0);
+if ((glass + lg) * lod * uQ > 0.001) inter = interior(rp, rs, rD, V, -tA, wn, isLob ? vSeed : zone, lc, on, amb, 1.0);
+// 百叶帘：有的办公室放下来一截
+float bl = step(0.55, fract(zone * 5.1)) * fract(zone * 17.3) * 0.75;
+float blind = glass * step(0.985 - bl * 0.765, f.y) * step(0.01, bl);
+float slat = 0.8 + 0.2 * step(0.5, fract(y / 0.09)) * lod;
+col = mix(col, vec3(0.42, 0.42, 0.4) * slat, blind * 0.85);
+float cosT = clamp(dot(-V, wn), 0.0, 1.0);
+float Fr = 0.12 + 0.88 * pow(1.0 - cosT, 5.0);
+vec3 avgC = amb * 0.07 + lc * on * 0.25;
+glow = mix(avgC, inter, lod * uQ) * (glass + lg) * (1.0 - Fr) * 0.75 * (1.0 - blind);
+glow += blind * lc * on * 0.3 * slat;
+lampK = 1.0 - glass;`,
+
+  // 普通街区楼：砖墙或涂料墙、对齐的窗洞（窗框、窗台、窗帘）、底层商铺和遮阳篷
   normal: `${WALL}
-vec2 c = vec2(along / 3.4, y / 3.4); vec2 f = fract(c); vec2 id = floor(c);
-float upper = wall * step(3.4, y) * step(y, vTop - 0.9);
-float win = step(0.26, f.x) * step(f.x, 0.74) * step(0.3, f.y) * step(f.y, 0.86) * upper;
-float rnd = h21(id + vSeed * 17.3 + n.xz * 3.0);
-win = mix(win, 0.32 * upper, far);
-vec3 glass = mix(vec3(0.17, 0.21, 0.27), vec3(0.36, 0.43, 0.5), rnd);
-diffuseColor.rgb = mix(diffuseColor.rgb, glass, win);
-float sill = step(0.24, f.x) * step(f.x, 0.76) * step(0.22, f.y) * step(f.y, 0.3) * upper * (1.0 - far);
-diffuseColor.rgb *= 1.0 - sill * 0.3;
-glow = mix(step(0.45, rnd), 0.5, far) * win * uNight * vec3(1.0, 0.75, 0.4) * 0.9;
-float shop = wall * step(0.4, y) * step(y, 2.8) * step(0.12, fract(along / 5.0)) * step(fract(along / 5.0), 0.88);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.22, 0.26, 0.3), shop);
-glow += shop * uNight * vec3(1.0, 0.88, 0.66);
-float awn = wall * step(2.85, y) * step(y, 3.35);
-diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.62, awn);
-diffuseColor.rgb *= mix(1.0, 0.74, 1.0 - wall);`,
-  // 住宅：少量窗
+vec3 wallC = diffuseColor.rgb;
+float isBrick = step(0.52, s3);
+float bayT = mix(2.9, 3.8, s1);
+float mg_ = 0.7;
+float nb = max(1.0, floor((faceW - 2.0 * mg_) / bayT));
+float bay = (faceW - 2.0 * mg_) / nb;
+float fh = mix(3.0, 3.45, s2);
+float shops = step(baseY, 0.5) * step(0.25, s4);
+float gf = shops > 0.5 ? 4.3 : 0.9;
+vec2 c = vec2((along - mg_) / bay, (y - gf) / fh);
+vec2 aa = fwidth(c) + 1e-4;
+vec2 f = fract(c), id = floor(c);
+float lod = clamp(1.8 - max(aa.x, aa.y) * 4.0, 0.0, 1.0);
+float inX = step(0.0, c.x) * step(c.x, nb);
+float upper = wall * inX * step(gf, y) * step(y, vTop - 1.4);
+float hw = mix(0.2, 0.3, s4);
+// 阳台：标志位低 4 位是哪几面有阳台，16 = 从第二个开间起隔一个一个，32 = 整面通长阳台。
+// 规则和 details.js 里摆阳台的完全一样；有阳台的开间，窗户换成落到地面的阳台门，不画窗台
+float fid = fx ? (ln.x > 0.0 ? 1.0 : 3.0) : (ln.z > 0.0 ? 2.0 : 0.0);
+float fl_ = floor(vFlags + 0.5);
+float balF = mod(floor(fl_ / exp2(fid) + 0.001), 2.0);
+float balPar = mod(floor(fl_ / 16.0 + 0.001), 2.0);
+float balAll = mod(floor(fl_ / 32.0 + 0.001), 2.0);
+float isBal = balF * inX * step(shops > 0.5 ? -0.5 : 0.5, id.y) * step(gf + (id.y + 0.86) * fh, vTop - 1.4) * max(balAll, 1.0 - mod(id.x + balPar, 2.0));
+hw = mix(hw, 0.3, isBal);
+vec2 w0 = vec2(0.5 - hw, mix(0.27, 0.015, isBal)), w1 = vec2(0.5 + hw, 0.86);
+float win0 = rect(f, w0, w1, aa);
+float fr0 = rect(f, w0 - vec2(0.035, 0.03), w1 + vec2(0.035, 0.025), aa) - win0;
+float sl0 = rect(f, vec2(w0.x - 0.05, w0.y - 0.075), vec2(w1.x + 0.05, w0.y - 0.03), aa) * (1.0 - isBal);
+float win = mix(0.3, win0, lod) * upper;
+float fr = fr0 * upper * lod;
+float sill = sl0 * upper * lod;
+// 墙面：涂料的斑驳或砖缝
+vec3 wcol = wallC * (0.86 + 0.28 * vn(vec2(along, y) * 0.9)) * (0.95 + 0.1 * vn(vec2(along, y) * 7.0));
+vec2 bc = vec2(along / 0.25 + step(1.0, mod(floor(y / 0.077), 2.0)) * 0.5, y / 0.077);
+vec2 baa = fwidth(bc) + 1e-4;
+float blod = clamp(1.0 - max(baa.x, baa.y) * 1.2, 0.0, 1.0);
+float mortar = 1.0 - rect(fract(bc), vec2(0.05, 0.13), vec2(0.95, 0.87), baa);
+vec3 brickC = wallC * (0.8 + 0.4 * h21(floor(bc)) * blod);
+brickC = mix(brickC, vec3(0.28, 0.27, 0.25), mortar * blod * 0.8);
+wcol = mix(wcol, mix(brickC, wcol * 0.97, 1.0 - blod), isBrick);
+// 雨水流下的污渍（窗下面更明显）
+float streak = vn(vec2(along * 1.6, y * 0.11 + s1 * 40.0));
+wcol *= 1.0 - 0.2 * streak * smoothstep(0.2, 0.9, vn(vec2(along * 0.5, 3.0)));
+wcol *= baseAO;
+// 楼层间的腰线、楼顶檐口
+float belt = wall * aline(fract((y - gf) / fh) - 0.02, 0.025) * step(gf, y) * step(y, vTop - 1.4) * step(0.6, s2) * lod;
+float corn = wall * step(vTop - 0.75, y) * step(y, vTop - 0.45);
+float wr = h21(id + vSeed * 17.3 + (fx ? 5.0 : 0.0));
+vec3 inner = mix(vec3(0.012, 0.014, 0.016), vec3(0.16, 0.13, 0.09), step(0.62, wr) * 0.8);
+vec3 frC = mix(vec3(0.72, 0.71, 0.66), vec3(0.04, 0.04, 0.045), step(0.55, s4));
+vec3 col = wcol;
+col = mix(col, wallC * 0.6, belt);
+col = mix(col, wallC * 1.15 + 0.02, corn);
+col = mix(col, frC, fr);
+col = mix(col, vec3(0.42, 0.41, 0.38), sill);
+// 窗帘：有的拉开一半，有的全拉上；玻璃本身很暗，屋里的样子靠后面的室内贴图
+float wx = (f.x - w0.x) / (w1.x - w0.x);
+float hasCur = step(0.35, fract(wr * 5.3));
+float half_ = (1.0 - fract(wr * 11.7) * 0.9) * 0.5;
+float curM = hasCur * clamp(step(wx, half_) + step(1.0 - half_, wx), 0.0, 1.0) * lod;
+float fold = 0.85 + 0.15 * sin(wx * 50.0) * lod;
+vec3 curC = mix(mix(vec3(0.55, 0.5, 0.42), vec3(0.62, 0.62, 0.6), step(0.5, fract(wr * 2.3))), pal(fract(wr * 3.7)) * 0.35 + 0.08, step(0.7, fract(wr * 8.9))) * fold;
+col = mix(col, mix(inner * 0.4, curC, curM), win);
+// 底层商铺：大玻璃、门、遮阳篷、招牌
+float ground = wall * step(y, gf) * shops;
+float sw = bay * 2.0;
+float sx = (along - mg_) / sw, saa = fwidth(sx) + 1e-4;
+float sid = floor(sx);
+float sr = h21(vec2(sid, vSeed * 13.0 + (fx ? 2.0 : 0.0)));
+float inS = step(0.0, sx) * step(sx, nb * 0.5);
+float sg = rect(vec2(fract(sx), y), vec2(0.06, 0.4), vec2(0.94, 3.0), vec2(saa, fwidth(y) + 1e-4)) * ground * inS;
+float awn = ground * inS * step(3.05, y) * step(y, 3.55) * step(0.35, sr);
+float sign_ = ground * inS * step(3.6, y) * step(y, gf - 0.15);
+// 遮阳篷：常见的几种布料颜色，一部分是和米白相间的条纹布
+vec3 awnC = awnPal(sr * 3.1);
+awnC = mix(awnC, vec3(0.55, 0.52, 0.45), step(0.5, fract(along * 1.4)) * step(0.78, sr));
+awnC *= 0.8 + 0.2 * smoothstep(3.05, 3.55, y);
+// 招牌：黑、白、墨绿、藏青、木色、红色底板，中间一行"字"（3x5 点阵随机字形，远了糊成平均色）
+float sk = h21(vec2(sid, 3.0 + vSeed));
+float hasSign = step(0.15, fract(sk * 5.3));
+float sv = (y - 3.6) / max(gf - 3.75, 0.1);
+float su = fract(sx) * sw;
+float tl = sw * (0.3 + 0.35 * h21(vec2(sid, 7.0 + vSeed)));
+float tx = su - (sw - tl) * 0.5;
+float lc = tx / ((gf - 3.75) * 0.6);
+vec2 gl = vec2(fract(lc) * 1.25, (sv - 0.2) / 0.6);
+float inT = step(0.0, tx) * step(tx, tl) * step(gl.x, 1.0) * step(0.0, gl.y) * step(gl.y, 1.0);
+float bit = step(0.42, h21(vec2(floor(lc) + vSeed * 31.0 + sid * 17.0, floor(gl.x * 3.0) + floor(gl.y * 5.0) * 3.0)));
+float letters = inT * mix(0.4, bit, clamp(1.5 - fwidth(lc) * 6.0, 0.0, 1.0));
+float pk = floor(sk * 6.0);
+float lightbox = step(0.5, pk) * step(pk, 1.5);
+vec3 panC = pk < 1.0 ? vec3(0.018) : pk < 2.0 ? vec3(0.62, 0.6, 0.56) : pk < 3.0 ? vec3(0.025, 0.06, 0.035)
+          : pk < 4.0 ? vec3(0.02, 0.03, 0.07) : pk < 5.0 ? vec3(0.13, 0.065, 0.03) : vec3(0.3, 0.03, 0.025);
+vec3 txtC = lightbox > 0.5 ? mix(vec3(0.02), vec3(0.35, 0.03, 0.03), step(0.5, fract(sk * 7.0)))
+          : mix(vec3(0.75, 0.72, 0.64), vec3(0.6, 0.42, 0.12), step(0.5, fract(sk * 7.0)));
+vec3 signC = mix(mix(col * 0.75, panC, hasSign), txtC, letters * hasSign);
+col = mix(col, vec3(0.012, 0.013, 0.015), sg);
+col = mix(col, awnC, awn);
+col = mix(col, signC, sign_);
+col = mix(col, roofC, top);
+diffuseColor.rgb = col;
+rough_ = mix(0.88, 0.9, isBrick);
+rough_ = mix(rough_, 0.55, fr); metal_ = 0.0;
+rough_ = mix(rough_, 0.06, win); metal_ = mix(metal_, 0.12, win);
+rough_ = mix(rough_, 0.05, sg); metal_ = mix(metal_, 0.2, sg);
+rough_ = mix(rough_, 0.95, top);
+bumpW = (tA * (wr - 0.5) + vec3(0.0, h21(id + 4.0) - 0.5, 0.0)) * 0.05 * win * lod;
+// 窗后的房间：住宅一个开间一间，夜里一半亮着灯（暖黄为主），个别在看电视（蓝光闪）；底层商铺是货架
+vec3 V = normalize(vWP - uCam);
+vec3 amb = uSkyH * (1.0 - uNight) * 1.3 + 0.01;
+bool isShop = sg > 0.001;
+float lit = isShop ? mix(0.6, 1.0, uNight) : step(0.5, wr) * uNight;
+vec3 wl = isShop ? mix(vec3(1.0, 0.85, 0.66), vec3(0.85, 0.95, 1.0), step(0.6, sr)) : mix(vec3(1.0, 0.66, 0.36), vec3(1.0, 0.84, 0.64), step(0.75, wr));
+vec2 rp = isShop ? vec2(fract(sx) * sw, y - baseY) : vec2(f.x * bay, f.y * fh);
+vec2 rs = isShop ? vec2(sw, 3.4) : vec2(bay, fh);
+float seeW = isShop ? sg : win * (1.0 - curM);
+vec3 inter = vec3(0.0);
+if (seeW * lod * uQ > 0.001) {
+  inter = interior(rp, rs, isShop ? 6.0 : mix(3.5, 5.5, wr), V, -tA, wn, isShop ? sr : wr, wl, lit, amb, isShop ? 2.0 : 0.0);
+  float tv = step(0.93, wr) * (0.6 + 0.4 * sin(uTime * 7.0 + wr * 40.0) * sin(uTime * 2.3 + wr * 11.0)) * uNight;
+  inter += tv * vec3(0.12, 0.2, 0.55) * (1.0 - smoothstep(0.0, 4.0, distance(rp, vec2(bay * 0.5, 1.0))));
+}
+float Fr = 0.06 + 0.94 * pow(1.0 - clamp(dot(-V, wn), 0.0, 1.0), 5.0);
+vec3 avgC = amb * 0.06 + wl * lit * 0.22;
+glow = mix(avgC, inter, lod * uQ) * seeW * (1.0 - Fr) * 0.9;
+glow += win * curM * curC * wl * lit * 0.9;
+// 夜里：白底灯箱整块亮、字是暗的；深色底板是字发光，其中一部分是彩色霓虹字
+vec3 sGlow = mix(txtC * letters * 2.6, panC * (1.0 - letters) * 1.3, lightbox);
+sGlow = mix(sGlow, pal(sr + 0.4) * letters * 2.4, step(0.65, fract(sk * 13.0)) * (1.0 - lightbox));
+glow += sign_ * hasSign * uNight * sGlow;
+lampK = 1.0 - win * 0.8 - sg * 0.8;`,
+
+  // 独栋住宅：横向挂板或涂料墙、白色窗框带十字窗棂、一扇门、混凝土地基
   house: `${WALL}
-vec2 c = vec2(along / 3.6, y / 3.0); vec2 f = fract(c); vec2 id = floor(c);
-float rnd = h21(id + vSeed * 9.1 + n.xz * 5.0);
-float win = step(0.3, f.x) * step(f.x, 0.7) * step(0.32, f.y) * step(f.y, 0.8) * wall * step(0.9, y) * step(y, vTop - 0.4) * step(0.22, rnd);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.26, 0.32), win);
-glow = step(0.5, rnd) * win * uNight * vec3(1.0, 0.7, 0.36);
-diffuseColor.rgb *= mix(1.0, 0.8, 1.0 - wall);`,
-  // 仓库 / 集装箱：竖向瓦楞
+vec3 wallC = diffuseColor.rgb;
+float siding = step(0.45, s3);
+vec2 c = vec2(along / 3.2, (y - 0.15) / 3.0);
+vec2 aa = fwidth(c) + 1e-4;
+vec2 f = fract(c), id = floor(c);
+float lod = clamp(1.8 - max(aa.x, aa.y) * 4.0, 0.0, 1.0);
+float nb = floor(faceW / 3.2);
+float off = (faceW - nb * 3.2) * 0.5;
+vec2 c2 = vec2((along - off) / 3.2, c.y);
+vec2 f2 = fract(c2), id2 = floor(c2);
+float inX = step(0.0, c2.x) * step(c2.x, nb);
+float wr = h21(id2 + vSeed * 9.1 + (fx ? 4.0 : 0.0));
+// 门：开在朝马路的那一面（标志位里存的面号，JS 按房子在街区里的位置挑的），底层正中；门两边一个开间不开窗
+float fid = fx ? (ln.x > 0.0 ? 1.0 : 3.0) : (ln.z > 0.0 ? 2.0 : 0.0);
+float doorFace = 1.0 - step(0.5, abs(fid - mod(floor(vFlags + 0.5), 4.0)));
+float door = wall * doorFace * aline(along - faceW * 0.5, 0.5) * step(y, 2.25) * step(0.15, y);
+float nearDoor = doorFace * step(id2.y, 0.5) * step(abs(off + (id2.x + 0.5) * 3.2 - faceW * 0.5), 1.45);
+float wv = wall * inX * step(0.25, wr) * step(y, vTop - 0.3) * (1.0 - door) * (1.0 - nearDoor);
+float win0 = rect(f2, vec2(0.3, 0.3), vec2(0.7, 0.78), aa);
+float fr0 = rect(f2, vec2(0.27, 0.27), vec2(0.73, 0.81), aa) - win0;
+float mun = (aline(f2.x - 0.5, 0.012) + aline(f2.y - 0.54, 0.012)) * win0;
+float win = mix(0.2, win0, lod) * wv;
+float fr = clamp(fr0 + mun, 0.0, 1.0) * wv * lod;
+vec3 wcol = wallC * (0.9 + 0.2 * vn(vec2(along, y) * 1.1));
+float board = aline(fract(y / 0.2) - 0.05, 0.03) * siding * clamp(1.0 - fwidth(y / 0.2) * 3.0, 0.0, 1.0);
+wcol *= 1.0 - board * 0.25;
+float found = wall * step(y, 0.55);
+wcol = mix(wcol, vec3(0.3, 0.3, 0.29), found);
+wcol *= baseAO;
+vec3 col = wcol;
+col = mix(col, vec3(0.8, 0.8, 0.77), fr);
+col = mix(col, vec3(0.006, 0.007, 0.008), win);
+col = mix(col, mix(vec3(0.12, 0.05, 0.025), vec3(0.03, 0.08, 0.12), step(0.5, s2)), door);
+col = mix(col, roofC, top);
+diffuseColor.rgb = col;
+rough_ = 0.85; metal_ = 0.0;
+rough_ = mix(rough_, 0.06, win);
+rough_ = mix(rough_, 0.5, door);
+// 窗后的房间
+vec3 V = normalize(vWP - uCam);
+vec3 amb = uSkyH * (1.0 - uNight) * 1.3 + 0.01;
+float lit = step(0.5, wr) * step(0.15, fract(wr * 7.0)) * uNight;
+vec3 wl = mix(vec3(1.0, 0.64, 0.34), vec3(1.0, 0.8, 0.58), step(0.7, fract(wr * 3.1)));
+vec3 inter = vec3(0.0);
+if (win * lod * uQ > 0.001) inter = interior(f2 * vec2(3.2, 3.0), vec2(3.2, 3.0), 4.0, V, -tA, wn, wr, wl, lit, amb, 0.0);
+float Fr = 0.06 + 0.94 * pow(1.0 - clamp(dot(-V, wn), 0.0, 1.0), 5.0);
+glow = mix(amb * 0.06 + wl * lit * 0.22, inter, lod * uQ) * win * (1.0 - Fr) * 0.9;
+glow += door * uNight * vec3(1.0, 0.75, 0.45) * 0.15;
+lampK = 1.0 - win * 0.8;`,
+
+  // 仓库 / 集装箱：瓦楞铁皮（法线起伏）、锈迹、仓库大门
   rib: `${WALL}
-float rib = 0.5 + 0.5 * sin(along * 10.47);
-diffuseColor.rgb *= mix(1.0, 0.84 + 0.16 * rib, wall * (1.0 - far));
-float strip = wall * step(vTop - 2.4, y) * step(y, vTop - 1.2) * step(6.0, vTop) * step(0.2, fract(along / 4.0)) * step(fract(along / 4.0), 0.8);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.25, 0.3, 0.35), strip);
-glow = strip * uNight * vec3(0.85, 0.92, 1.0) * 0.6;
-diffuseColor.rgb *= mix(1.0, 0.8, 1.0 - wall);`,
+vec3 base = diffuseColor.rgb;
+float k = along * 6.2831 / 0.32;
+float clod = clamp(1.0 - fwidth(along / 0.32) * 2.5, 0.0, 1.0);
+bumpW = tA * sin(k) * 0.35 * clod * wall;
+float rust = smoothstep(0.55, 0.85, fbm(vec2(along * 0.35, y * 0.8) + s1 * 20.0));
+float drip = smoothstep(0.6, 0.9, vn(vec2(along * 2.2, y * 0.15 + s2 * 30.0))) * smoothstep(vTop, vTop - 3.0, y);
+vec3 col = base * (0.85 + 0.3 * vn(vec2(along, y) * 0.8));
+col *= 0.9 + 0.12 * sin(k) * clod;
+col = mix(col, vec3(0.2, 0.07, 0.025), rust * 0.55);
+col *= 1.0 - drip * 0.25;
+// 大仓库：卷帘大门和一圈采光窗
+float big = step(6.0, vSize.y);
+float dx = along / 14.0, daa = fwidth(dx) + 1e-4;
+float doorM = big * wall * rect(vec2(fract(dx), y - baseY), vec2(0.3, 0.0), vec2(0.7, 5.0), vec2(daa, fwidth(y) + 1e-4));
+col = mix(col, vec3(0.16, 0.17, 0.18) * (0.85 + 0.15 * step(0.5, fract(y * 3.0))), doorM);
+float band = big * wall * step(vTop - 2.4, y) * step(y, vTop - 1.3) * aline(fract(along / 4.0) - 0.5, 0.36);
+col = mix(col, vec3(0.04, 0.045, 0.05), band);
+col *= baseAO;
+col = mix(col, roofC * 1.3, top);
+diffuseColor.rgb = col;
+rough_ = mix(0.5, 0.85, rust); metal_ = mix(0.45, 0.1, rust);
+rough_ = mix(rough_, 0.1, band); metal_ = mix(metal_, 0.2, band);
+rough_ = mix(rough_, 0.8, top);
+glow = band * uNight * vec3(0.8, 0.9, 1.0) * 0.5;`,
 };
 
 export function buildingMat(kind) {
-  return patched('bld-' + kind, BUILDING[kind]);
+  return patched('bld-' + kind, BUILDING[kind], {}, { defines: { USE_ISEED: '' } });
 }
 
-// 地面：道路、标线、斑马线、沙滩、码头、草地（全部程序化生成）
+// 地面：沥青路面、磨损的标线、斑马线、沙滩、码头、草地（全部程序化生成）
 export function groundMat() {
   const S = SIZE.toFixed(1), Pf = P.toFixed(1), H = (P / 2).toFixed(1), R = RH.toFixed(1);
   return patched('ground', `
 vec2 p = vWP.xz;
 float dcam = distance(vWP, uCam);
-float aa = 0.03 + dcam * 0.0028;
-float fade = 1.0 - smoothstep(170.0, 330.0, dcam);
+vec2 paa = fwidth(p) + 1e-4;
+float fade = 1.0 - smoothstep(150.0, 320.0, dcam);
 vec3 col;
 float hard = 1.0;
+float rg_ = 0.9;
+float paint = 0.0;
 if (p.x < -${R}) {
   if (p.y < 300.0) {
-    vec2 g = abs(fract(p / 6.0) - 0.5) * 2.0;
-    col = vec3(0.55, 0.55, 0.53) * (0.93 + 0.07 * h21(floor(p / 6.0)));
-    col *= 1.0 - smoothstep(0.93, 0.99, max(g.x, g.y)) * 0.18 * fade;
-    float ln = lineAA(abs(p.x + 44.0), 0.12, aa) + lineAA(abs(p.x + 28.0), 0.12, aa);
-    col = mix(col, vec3(0.9, 0.72, 0.18), clamp(ln, 0.0, 1.0) * fade);
+    // 码头：大块混凝土板、油渍、黄色标线
+    vec2 g = fract(p / 6.0);
+    float seam = 1.0 - rect(g, vec2(0.01), vec2(0.99), paa / 6.0);
+    col = vec3(0.21, 0.205, 0.19) * (0.9 + 0.2 * h21(floor(p / 6.0))) * (0.88 + 0.24 * vn(p * 0.4));
+    col *= 1.0 - seam * 0.25 * fade;
+    col *= 1.0 - 0.35 * smoothstep(0.62, 0.8, fbm(p * 0.12));
+    float ln = aline(p.x + 44.0, 0.12) + aline(p.x + 28.0, 0.12);
+    col = mix(col, vec3(0.62, 0.42, 0.04), clamp(ln, 0.0, 1.0) * (0.6 + 0.4 * vn(p * 2.0)));
+    rg_ = 0.88;
   } else {
+    // 沙滩：干沙到湿沙，细小沙纹
     float wet = smoothstep(-56.0, -69.0, p.x);
-    col = mix(vec3(0.9, 0.8, 0.61), vec3(0.66, 0.58, 0.45), wet);
-    col *= 0.95 + 0.05 * h21(floor(p * 2.0));
+    col = mix(vec3(0.68, 0.56, 0.36), vec3(0.36, 0.3, 0.2), wet);
+    col *= 0.93 + 0.07 * vn(p * 5.0) + 0.05 * vn(p * 0.3);
+    float rip = sin(p.x * 3.1 + vn(p * 0.5) * 6.0);
+    bumpW = vec3(rip * 0.08 * (1.0 - wet), 0.0, 0.0) * fade;
+    rg_ = mix(0.95, 0.35, wet);
     hard = 0.3;
   }
 } else if (p.x > ${S} + ${R} || p.y < -${R} || p.y > ${S} + ${R}) {
-  col = vec3(0.42, 0.55, 0.3) * (0.88 + 0.12 * h21(floor(p / 2.5)));
+  // 城外草地
+  col = vec3(0.12, 0.2, 0.05) * (0.8 + 0.3 * vn(p * 0.2)) * (0.9 + 0.2 * vn(p * 2.0));
+  col = mix(col, vec3(0.2, 0.17, 0.08), smoothstep(0.55, 0.8, fbm(p * 0.05)) * 0.6);
+  rg_ = 0.95;
   hard = 0.0;
 } else {
   vec2 l = mod(p, ${Pf});
@@ -169,66 +551,105 @@ if (p.x < -${R}) {
   vec2 d = abs(lc);
   bool rx = d.x < ${R};
   bool rz = d.y < ${R};
-  col = vec3(0.2, 0.205, 0.215) * (0.93 + 0.07 * h21(floor(p * 1.3)));
+  // 沥青：大块色差、补丁、细颗粒，车道中间有油渍
+  float lat = rx ? lc.x : lc.y;
+  float along = rx ? p.y : p.x;
+  col = vec3(0.034, 0.035, 0.037);
+  col *= 0.82 + 0.36 * vn(p * 0.06);
+  col *= 0.9 + 0.2 * vn(p * 0.9);
+  col *= 0.92 + 0.16 * vn(p * 9.0) * fade;
+  vec2 pc = floor(p / vec2(7.0, 5.0));
+  float patchM = step(0.86, h21(pc)) * rect(fract(p / vec2(7.0, 5.0)), vec2(0.15), vec2(0.8, 0.75), paa / vec2(7.0, 5.0));
+  col = mix(col, col * 0.7, patchM);
+  float crack = smoothstep(0.035, 0.0, abs(fbm(p * 0.35) - 0.5)) * fade;
+  col *= 1.0 - crack * 0.45;
   if (rx != rz) {
-    float lat = rx ? lc.x : lc.y;
-    float along = rx ? p.y : p.x;
     float di = rx ? d.y : d.x;
     float side = rx ? lc.y : -lc.x;
-    float yl = lineAA(abs(abs(lat) - 0.2), 0.08, aa) * step(14.0, di);
-    float wl = lineAA(abs(abs(lat) - 5.2), 0.07, aa) * step(12.6, di);
-    float tick = lineAA(abs(fract(along / 6.5) - 0.5) * 6.5, 0.06, aa) * step(5.2, abs(lat)) * step(abs(lat), 7.7) * step(16.0, di);
-    float cw = step(9.6, di) * step(di, 12.6) * step(abs(lat), 7.3) * step(0.5, fract(lat / 1.1 + 0.25));
+    float oil = (1.0 - smoothstep(0.0, 0.7, abs(abs(lat) - 3.0))) * 0.25;
+    col *= 1.0 - oil * step(16.0, di);
+    float worn = 0.7 + 0.3 * vn(p * vec2(3.0, 0.7));
+    float yl = aline(abs(lat) - 0.2, 0.08) * step(14.0, di);
+    float wl = aline(abs(lat) - 5.2, 0.07) * step(12.6, di);
+    float tick = aline(abs(fract(along / 6.5) - 0.5) * 6.5, 0.06) * step(5.2, abs(lat)) * step(abs(lat), 7.7) * step(16.0, di);
+    float cw = step(9.6, di) * step(di, 12.6) * step(abs(lat), 7.3) * aline(fract(lat / 1.1 + 0.25) - 0.5, 0.25);
     float stp = step(13.0, di) * step(di, 13.5) * step(0.3, lat * sign(side)) * step(abs(lat), 5.2);
-    col = mix(col, vec3(0.93, 0.74, 0.2), yl * fade);
-    col = mix(col, vec3(0.88), clamp(max(max(wl, tick), max(cw, stp)), 0.0, 1.0) * fade * 0.92);
+    float white = clamp(max(max(wl, tick), max(cw, stp)), 0.0, 1.0) * worn;
+    col = mix(col, vec3(0.6, 0.38, 0.03), yl * worn);
+    col = mix(col, vec3(0.5), white);
+    paint = clamp(yl * worn + white, 0.0, 1.0);
   }
+  // 路边排水沟：靠近路缘更暗
+  float gut = 1.0 - smoothstep(0.0, 0.8, ${R} - min(rx ? d.x : 99.0, rz ? d.y : 99.0));
+  col *= 1.0 - gut * 0.25 * float(rx != rz);
+  rg_ = mix(0.92, 0.7, paint);
 }
-// 下雨：路面变深，积水的地方映出天色
-float pud = smoothstep(0.42, 0.66, vn(p * 0.11));
-float wk = uWet * hard * (0.45 + 0.55 * pud);
-col *= 1.0 - uWet * 0.12 - wk * 0.32;
+// 下雨：路面变深、变光滑，积水的地方像镜子一样映出天空
+float pud = smoothstep(0.45, 0.68, vn(p * 0.11) * 0.7 + vn(p * 0.5) * 0.3);
+float wk = uWet * hard * (0.4 + 0.6 * pud);
+col *= 1.0 - uWet * hard * 0.35 - wk * 0.25;
 diffuseColor.rgb = col;
-vec3 vv = normalize(uCam - vWP);
-float fr = pow(1.0 - clamp(vv.y, 0.0, 1.0), 4.0);
-glow += uSkyH * fr * wk * 0.6;`);
+rough_ = mix(rg_, 0.04 + 0.12 * (1.0 - pud), wk);
+metal_ = 0.0;
+lampK = 1.6;`);
 }
 
-// 人行道：方砖缝 + 路缘石
+// 人行道：方砖缝、每块砖深浅不同、路缘石
 export function slabMat() {
   const Pf = P.toFixed(1), H = (P / 2).toFixed(1), R = RH.toFixed(1);
   return patched('slab', `
 vec3 n = normalize(vWN);
-float top = step(0.6, n.y);
+float topF = step(0.6, n.y);
 vec2 p = vWP.xz;
-float dcam = distance(vWP, uCam);
-vec2 g = abs(fract(p / 2.0) - 0.5) * 2.0;
-float seam = smoothstep(0.9, 0.97, max(g.x, g.y)) * (1.0 - smoothstep(50.0, 140.0, dcam));
-diffuseColor.rgb *= 1.0 - seam * 0.14 * top;
+vec2 g = p / 1.5;
+vec2 aa = fwidth(g) + 1e-4;
+float seam = 1.0 - rect(fract(g), vec2(0.02), vec2(0.98), aa);
+vec3 col = diffuseColor.rgb * (0.9 + 0.16 * h21(floor(g))) * (0.92 + 0.16 * vn(p * 0.5));
+col *= 1.0 - seam * 0.3 * clamp(1.0 - max(aa.x, aa.y) * 2.0, 0.0, 1.0);
+col *= 1.0 - 0.3 * smoothstep(0.7, 0.85, fbm(p * 0.6));
 vec2 l = mod(p, ${Pf}); vec2 lc = l - step(${H}, l) * ${Pf}; vec2 d = abs(lc);
-float curb = 1.0 - step(0.4, min(d.x, d.y) - ${R});
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.73, 0.7), curb * top * 0.7);
-diffuseColor.rgb *= mix(0.78, 1.0, top) * (1.0 - uWet * 0.24 * top);`);
+float curb = 1.0 - step(0.35, min(d.x, d.y) - ${R});
+col = mix(col, vec3(0.3, 0.295, 0.28), curb * topF * 0.8);
+col *= mix(0.7, 1.0, topF);
+float wk = uWet * (0.5 + 0.5 * smoothstep(0.5, 0.7, vn(p * 0.3)));
+col *= 1.0 - wk * 0.3;
+diffuseColor.rgb = col;
+rough_ = mix(0.88, 0.15, wk * topF);
+lampK = 1.6;`);
 }
 
 export function grassMat() {
   return patched('grass', `
 vec3 n = normalize(vWN);
-diffuseColor.rgb *= (0.86 + 0.2 * h21(floor(vWP.xz * 0.6))) * mix(0.75, 1.0, step(0.6, n.y));`);
+vec2 p = vWP.xz;
+vec3 col = diffuseColor.rgb * (0.78 + 0.3 * vn(p * 0.35)) * (0.9 + 0.2 * vn(p * 3.0));
+col = mix(col, col * vec3(1.25, 1.1, 0.55), smoothstep(0.6, 0.85, fbm(p * 0.15)) * 0.5);
+diffuseColor.rgb = col * mix(0.7, 1.0, step(0.6, n.y));
+rough_ = 0.95;
+lampK = 1.4;`);
 }
 
 export function pavingMat() {
   return patched('paving', `
 vec3 n = normalize(vWN);
-vec2 g = abs(fract(vWP.xz / 3.0) - 0.5) * 2.0;
-float s = smoothstep(0.88, 0.96, max(g.x, g.y));
+vec2 p = vWP.xz;
+vec2 g = p / vec2(0.9, 0.6) + vec2(step(1.0, mod(floor(p.y / 0.6), 2.0)) * 0.5, 0.0);
+vec2 aa = fwidth(g) + 1e-4;
+float s = 1.0 - rect(fract(g), vec2(0.04), vec2(0.96), aa);
+float lod = clamp(1.0 - max(aa.x, aa.y) * 1.5, 0.0, 1.0);
+vec3 col = diffuseColor.rgb * (0.86 + 0.24 * h21(floor(g)) * lod);
+col *= 1.0 - s * 0.3 * lod;
 float ring = 0.5 + 0.5 * sin(length(vWP.xz - vec2(416.0, 416.0)) * 1.2);
-diffuseColor.rgb *= (1.0 - s * 0.15) * (0.94 + 0.06 * ring) * mix(0.8, 1.0, step(0.6, n.y));`);
+col *= (0.95 + 0.05 * ring) * mix(0.75, 1.0, step(0.6, n.y));
+col *= 1.0 - uWet * 0.3;
+diffuseColor.rgb = col;
+rough_ = mix(0.8, 0.2, uWet);
+lampK = 1.6;`);
 }
 
-// 顶点色 + 自发光属性（车灯、霓虹）的通用材质
-export function vcMat(key = 'vc') {
-  const m = new T.MeshLambertMaterial({ vertexColors: true });
+// 顶点色 + 自发光属性（车灯、霓虹）的通用材质；顶点色已经是线性值
+export function vcMat(key = 'vc', params = {}) {
+  const m = new T.MeshStandardMaterial(Object.assign({ vertexColors: true, roughness: 0.75, metalness: 0 }, params));
   m.onBeforeCompile = sh => {
     sh.uniforms.uL = U.uLights;
     sh.vertexShader = sh.vertexShader
@@ -236,10 +657,142 @@ export function vcMat(key = 'vc') {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvEmit = emit;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vEmit;\nuniform float uL;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor * vEmit * uL;');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor * vEmit * uL * 2.0;');
   };
   m.customProgramCacheKey = () => key;
   return m;
+}
+
+// 人物用：顶点色 × 实例颜色，夜里也能被路灯照到
+export function charMat(params = {}) {
+  return patched('people', '', Object.assign({ vertexColors: true }, params));
+}
+
+// 普通标准材质（颜色按 sRGB 写）
+// ---------- 植物 ----------
+// 树叶随风轻轻摆：每棵树相位不同，越高摆得越多（只在顶点里挪一点，不影响影子）
+const SWAY_TREE = `
+#ifdef USE_INSTANCING
+{ float ph_ = dot(instanceMatrix[3].xz, vec2(0.37, 0.23));
+  float k_ = max(transformed.y - 1.8, 0.0);
+  transformed.x += sin(uTime * 1.3 + ph_) * k_ * 0.011 + sin(uTime * 4.1 + ph_ + transformed.y) * 0.012;
+  transformed.z += sin(uTime * 1.07 + ph_ * 1.7) * k_ * 0.008; }
+#endif`;
+const SWAY_PALM = `
+#ifdef USE_INSTANCING
+{ float ph_ = dot(instanceMatrix[3].xz, vec2(0.37, 0.23));
+  float k_ = length(transformed.xz);
+  transformed.y += sin(uTime * 1.9 + ph_ + k_ * 0.9) * k_ * 0.022;
+  transformed.x += sin(uTime * 1.2 + ph_) * k_ * 0.012; }
+#endif`;
+// 插片式树叶：贴图带透明（按 alpha 裁掉）× 顶点色（树冠里面、下面暗）× 实例色调。
+// 两面都画，法线统一朝树冠外面（不按正反面翻），整团树冠的明暗才像一个球；背光的一面透一点光
+export function foliageMat(tex, key, palm = false) {
+  const m = patched(key, `
+vec3 V_ = normalize(vWP - uCam);
+${palm ? '' : `// 侧对着镜头的叶片会变成一条细长的怪形状：这种角度的叶片（贴图左半）直接不画，由后面的叶片和芯补上
+{ vec3 fn_ = normalize(cross(dFdx(vWP), dFdy(vWP)));
+  float face_ = abs(dot(fn_, V_));
+  float th_ = 0.1 + 0.16 * h21(floor(gl_FragCoord.xy));
+  diffuseColor.a *= mix(1.0, step(th_, face_), step(vUv.x, 0.5)); }`}
+float back_ = pow(clamp(dot(V_, uSunDir), 0.0, 1.0), 4.0);
+glow += diffuseColor.rgb * vec3(1.0, 1.1, 0.5) * uSunC * back_ * 0.22;
+rough_ = 0.78;
+lampK = 0.7;`, { map: tex, alphaTest: 0.5, side: T.DoubleSide, vertexColors: true }, {
+    vert: palm ? SWAY_PALM : SWAY_TREE,
+    post: sh => {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>',
+        T.ShaderChunk.normal_fragment_begin.replace('normal = normal * faceDirection;', ''));
+    },
+  });
+  // 影子也要按叶片的形状裁（r128 的阴影不会自动用主材质的贴图）
+  m.userData.depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking, map: tex, alphaTest: 0.5, side: T.DoubleSide });
+  return m;
+}
+// 树皮：竖向的裂纹和斑驳
+export function barkMat() {
+  return patched('bark', `
+float ang_ = atan(vLoc.z, vLoc.x);
+float bk = vn(vec2(ang_ * 2.5, vLoc.y * 1.3)) * 0.6 + vn(vec2(ang_ * 8.0, vLoc.y * 4.5)) * 0.4;
+diffuseColor.rgb *= 0.55 + 0.75 * bk;
+rough_ = 0.95;`, { color: lin(0x5e4d3e) });
+}
+// 棕榈树干：一圈一圈的叶痕
+export function palmBarkMat() {
+  return patched('palmbark', `
+float yy = vLoc.y / 0.26;
+float aa_ = fwidth(yy) + 1e-4;
+float lod_ = clamp(1.0 - aa_ * 2.0, 0.0, 1.0);
+float rg = fract(yy);
+float ridge = smoothstep(0.0, 0.3, rg) * (1.0 - smoothstep(0.55, 1.0, rg));
+float ang_ = atan(vLoc.z, vLoc.x);
+diffuseColor.rgb *= mix(0.85, 0.6 + 0.5 * ridge, lod_) * (0.85 + 0.3 * vn(vec2(ang_ * 3.0, vLoc.y * 0.7)));
+bumpW = vec3(0.0, (ridge - 0.5) * 0.45 * lod_, 0.0);
+rough_ = 0.95;`, { color: lin(0x8f806c) });
+}
+
+// ---------- 建筑细节 ----------
+// 阳台、空调外机、屋顶设备：顶点色 × 实例颜色，带一点脏旧的深浅
+export function detailMat(params = {}) {
+  return patched('detail', `
+diffuseColor.rgb *= 0.9 + 0.2 * vn(vWP.xz * 0.9 + vWP.y * 0.7);
+rough_ = 0.8;`, Object.assign({ vertexColors: true }, params));
+}
+// 女儿墙：墙色，顶上一道浅灰的压顶
+export function parapetMat() {
+  return patched('parapet', `
+float cop_ = step(vTop - 0.08, vWP.y);
+diffuseColor.rgb *= 0.9 + 0.18 * vn(vWP.xz * 1.1 + vWP.y);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.4, 0.39, 0.37), cop_);
+rough_ = 0.88;`);
+}
+// 屋顶机房：横向百叶的金属墙
+export function louverMat() {
+  return patched('louver', `
+vec3 n_ = normalize(vLN);
+float side_ = 1.0 - step(0.6, abs(n_.y));
+float lv = vLoc.y / 0.14;
+float aa_ = fwidth(lv) + 1e-4;
+float lod_ = clamp(1.0 - aa_ * 2.0, 0.0, 1.0);
+float sl = smoothstep(0.35 - aa_, 0.35 + aa_, fract(lv));
+diffuseColor.rgb *= mix(1.0, mix(0.8, 0.55 + 0.45 * sl, lod_), side_);
+bumpW = vec3(0.0, (sl - 0.5) * 0.6, 0.0) * side_ * lod_;
+rough_ = 0.55; metal_ = 0.45;`);
+}
+// 坡屋顶的瓦：沿坡一排排（下沿凸起、上一排压住的地方有阴影），偏红的是筒瓦，其余是沥青瓦 / 石板瓦；
+// 不用 UV，直接按世界坐标和法线算（屋面朝哪个方向都行）
+export function roofTileMat() {
+  return patched('rooftile', `
+vec3 n_ = normalize(vWN);
+float sl_ = sqrt(max(1.0 - n_.y * n_.y, 1e-4));
+float onSlope = step(0.25, n_.y) * step(n_.y, 0.985);
+vec2 dn = n_.xz / sl_;
+vec2 rd = vec2(-dn.y, dn.x);
+float rowC = vWP.y / sl_ / 0.3;
+float colC = dot(vWP.xz, rd) / 0.26 + 0.5 * mod(floor(rowC), 2.0);
+vec2 tc = vec2(colC, rowC);
+vec2 aa = fwidth(tc) + 1e-4;
+float lod = clamp(1.0 - max(aa.x, aa.y) * 1.2, 0.0, 1.0) * onSlope;
+vec2 f = fract(tc);
+vec3 base = diffuseColor.rgb;
+float clay = step(0.03, base.r - base.b * 1.3);
+float barrel = sin(f.x * 3.14159);
+float lip = smoothstep(0.0, 0.12, f.y);
+float shadowL = 1.0 - smoothstep(0.7, 1.0, f.y) * 0.5;
+float slot = (1.0 - clay) * aline(f.x - 0.5, 0.035);
+float tileV = h21(floor(tc) + 17.0);
+vec3 col = base * mix(1.0, 0.85 + 0.3 * tileV, lod);
+col *= mix(1.0, mix(0.95 - slot * 0.4, 0.72 + 0.32 * barrel, clay) * shadowL * (0.85 + 0.15 * lip), lod);
+col = mix(col, col * vec3(0.78, 0.84, 0.62), smoothstep(0.55, 0.8, fbm(vWP.xz * 0.4)) * 0.45 * onSlope);
+col *= mix(0.55, 1.0, step(0.0, n_.y));
+diffuseColor.rgb = col;
+bumpW = vec3(rd.x, 0.0, rd.y) * cos(f.x * 3.14159) * 0.35 * clay * lod + vec3(dn.x, 0.0, dn.y) * (1.0 - lip) * 0.4 * lod;
+rough_ = mix(0.88, 0.72, clay);
+lampK = 0.6;`, { vertexColors: true });
+}
+
+export function std(hex, rough = 0.8, metal = 0, extra = {}) {
+  return new T.MeshStandardMaterial(Object.assign({ color: lin(hex), roughness: rough, metalness: metal }, extra));
 }
 
 // 地面光晕（路灯光池、车灯照地）：加色混合，手动雾
@@ -280,6 +833,44 @@ void main(){
   });
 }
 
+// 灯的光晕：正对镜头的小方片，夜里才亮；远处稍微放大，远远看去还是一个个光点
+export function haloMat(intensity = U.uNight) {
+  return new T.ShaderMaterial({
+    uniforms: { uI: intensity, fogNear: U.fogNear, fogFar: U.fogFar },
+    vertexShader: `
+uniform float fogNear; uniform float fogFar;
+varying vec2 vUv; varying vec3 vCol; varying float vFade;
+void main(){
+  vUv = uv;
+  #ifdef USE_INSTANCING_COLOR
+    vCol = instanceColor;
+  #else
+    vCol = vec3(1.0);
+  #endif
+  vec3 c = vec3(0.0); float s = 1.0;
+  #ifdef USE_INSTANCING
+    c = instanceMatrix[3].xyz; s = length(instanceMatrix[0].xyz);
+  #endif
+  vec4 mv = modelViewMatrix * vec4(c, 1.0);
+  float dist = -mv.z;
+  mv.xy += position.xy * s * (1.0 + dist * 0.006);
+  vFade = 1.0 - smoothstep(fogNear, fogFar * 1.3, dist);
+  gl_Position = projectionMatrix * mv;
+}`,
+    fragmentShader: `
+uniform float uI;
+varying vec2 vUv; varying vec3 vCol; varying float vFade;
+void main(){
+  float d = length(vUv - 0.5) * 2.0;
+  float a = (exp(-d * d * 22.0) * 1.2 + pow(max(0.0, 1.0 - d), 3.0) * 0.28) * uI * vFade;
+  gl_FragColor = vec4(vCol * a, 1.0);
+}`,
+    transparent: true,
+    depthWrite: false,
+    blending: T.AdditiveBlending,
+  });
+}
+
 // 任务光柱
 export function beamMat(color) {
   return new T.ShaderMaterial({
@@ -308,50 +899,58 @@ void main(){
   });
 }
 
+// 天空：颜色是线性值，最后和场景其余部分一样做色调映射和 sRGB 编码，地平线和雾色才对得上
 export function skyMat() {
   return new T.ShaderMaterial({
     uniforms: {
       uTop: { value: new T.Color() }, uHor: { value: new T.Color() }, uBot: { value: new T.Color() },
       uSun: { value: new T.Vector3(0, 1, 0) }, uSunCol: { value: new T.Color() },
-      uNight: U.uNight, uTime: U.uTime, uCloud: U.uCloud,
+      uNight: U.uNight, uTime: U.uTime, uCloud: U.uCloud, uEnv: { value: 0 },
     },
     vertexShader: `varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `
-uniform vec3 uTop, uHor, uBot, uSun, uSunCol; uniform float uNight, uTime, uCloud;
+uniform vec3 uTop, uHor, uBot, uSun, uSunCol; uniform float uNight, uTime, uCloud, uEnv;
 varying vec3 vDir;
 float h3(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float hh(vec2 p){ p = fract(p * vec2(234.34, 435.345)); p += dot(p, p + 34.23); return fract(p.x * p.y); }
 float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hh(i), hh(i + vec2(1.0, 0.0)), f.x), mix(hh(i + vec2(0.0, 1.0)), hh(i + vec2(1.0, 1.0)), f.x), f.y); }
-float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++){ s += a * n2(p); p *= 2.03; a *= 0.5; } return s; }
+float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++){ s += a * n2(p); p *= 2.03; a *= 0.5; } return s; }
 void main(){
   vec3 d = normalize(vDir);
   float y = d.y;
-  vec3 col = mix(uHor, uTop, pow(clamp(y, 0.0, 1.0), 0.55));
+  vec3 col = mix(uHor, uTop, pow(clamp(y, 0.0, 1.0), 0.5));
   col = mix(col, uBot, smoothstep(0.02, -0.25, y));
   float sd = max(dot(d, uSun), 0.0);
   float day = 1.0 - uNight;
   float sv = 1.0 - uCloud * 0.9;
-  col += uSunCol * (pow(sd, 5.0) * 0.28 + pow(sd, 40.0) * 0.45) * (0.35 + 0.65 * day) * sv;
-  col += vec3(1.0, 0.95, 0.85) * smoothstep(0.9986, 0.9994, sd) * 1.6 * step(-0.02, y) * (1.0 - uCloud);
+  // 太阳周围的光晕（大气散射）和日轮
+  col += uSunCol * (pow(sd, 6.0) * 0.35 + pow(sd, 60.0) * 0.6) * (0.35 + 0.65 * day) * sv;
+  // 画反射用的环境图时（uEnv = 1）不画日轮和星星：太小太亮的点模糊后会变成噪点，高光交给平行光
+  col += vec3(1.0, 0.92, 0.8) * smoothstep(0.9988, 0.9994, sd) * 12.0 * step(-0.02, y) * (1.0 - uCloud) * (1.0 - uEnv);
+  col += uSunCol * pow(sd, 400.0) * 1.5 * uEnv * step(-0.02, y) * (1.0 - uCloud);
   float c = 0.0;
   if (y > 0.0) {
-    vec2 cp = d.xz / (y + 0.14) * 1.8 + vec2(uTime * 0.008, uTime * 0.003) * (1.0 + uCloud * 2.0);
-    // 云量越大，云越多越厚，颜色越暗
-    float cv = mix(0.52, 0.16, uCloud);
-    c = smoothstep(cv, cv + 0.28, fbm(cp)) * smoothstep(0.0, 0.2, y);
-    vec3 cc = mix(vec3(1.0), uSunCol, 0.6) * (0.65 + 0.7 * pow(sd, 2.5) * sv);
-    cc = mix(cc, uHor, 0.3 + uCloud * 0.3);
-    cc = mix(cc, vec3(0.1, 0.12, 0.2), uNight * 0.88);
-    cc *= 1.0 - uCloud * 0.42;
-    col = mix(col, cc, c * mix(0.85, 0.97, uCloud));
+    vec2 cp = d.xz / (y + 0.12) * 1.6 + vec2(uTime * 0.008, uTime * 0.003) * (1.0 + uCloud * 2.0);
+    float cv = mix(0.54, 0.16, uCloud);
+    float fb = fbm(cp);
+    c = smoothstep(cv, cv + 0.3, fb) * smoothstep(0.0, 0.18, y);
+    // 云：向阳一面亮，背阴和厚的地方暗
+    float thick = smoothstep(cv, cv + 0.5, fbm(cp + vec2(0.05, 0.02)));
+    vec3 cc = mix(vec3(1.0), uSunCol, 0.55) * (0.7 + 0.9 * pow(sd, 3.0) * sv) * (1.0 - thick * 0.45);
+    cc = mix(cc, uHor * 1.1, 0.25 + uCloud * 0.35);
+    cc = mix(cc, vec3(0.01, 0.012, 0.025), uNight * 0.9);
+    cc *= 1.0 - uCloud * 0.5;
+    col = mix(col, cc, c * mix(0.88, 0.98, uCloud));
     float st = step(0.9965, h3(floor(d * 240.0))) * uNight * smoothstep(0.05, 0.35, y) * (1.0 - c) * (1.0 - uCloud);
-    col += st * 0.85;
+    col += st * 0.6 * (1.0 - uEnv);
   }
   float md = max(dot(d, -uSun), 0.0);
-  col += vec3(0.92, 0.94, 1.0) * smoothstep(0.9993, 0.9997, md) * uNight * (1.0 - uCloud);
-  col += vec3(0.25, 0.3, 0.45) * pow(md, 30.0) * 0.35 * uNight * (1.0 - uCloud);
+  col += vec3(0.85, 0.88, 1.0) * smoothstep(0.9993, 0.9997, md) * uNight * (1.0 - uCloud) * 1.5 * (1.0 - uEnv);
+  col += vec3(0.05, 0.07, 0.15) * pow(md, 30.0) * 0.35 * uNight * (1.0 - uCloud);
   gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <encodings_fragment>
 }`,
     side: T.BackSide,
     depthWrite: false,
@@ -359,17 +958,18 @@ void main(){
   });
 }
 
+// 海面：几层波浪合成法线，菲涅尔反射天色，阳光闪烁，岸边泛白；同样走色调映射
 export function waterMat() {
   return new T.ShaderMaterial({
     uniforms: {
       uTime: U.uTime, uNight: U.uNight,
-      uSky: { value: new T.Color() }, uSun: { value: new T.Vector3(0, 1, 0) }, uSunCol: { value: new T.Color() },
+      uSky: { value: new T.Color() }, uTop: { value: new T.Color() }, uSun: { value: new T.Vector3(0, 1, 0) }, uSunCol: { value: new T.Color() },
       uFog: { value: new T.Color() }, fogNear: U.fogNear, fogFar: U.fogFar,
     },
     vertexShader: `varying vec3 vW; varying float vD;
 void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vec4 mv = viewMatrix * w; vD = -mv.z; gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `
-uniform float uTime, uNight, fogNear, fogFar; uniform vec3 uSky, uSun, uSunCol, uFog;
+uniform float uTime, uNight, fogNear, fogFar; uniform vec3 uSky, uTop, uSun, uSunCol, uFog;
 varying vec3 vW; varying float vD;
 void main(){
   vec2 p = vW.xz; float t = uTime;
@@ -378,20 +978,28 @@ void main(){
   g += vec2(-0.3, 0.9) * cos(dot(p, vec2(-0.05, 0.13)) + t * 1.7);
   g += vec2(0.5, -0.6) * cos(dot(p, vec2(0.23, 0.19)) + t * 2.3) * 0.5;
   g += vec2(0.2, 0.7) * cos(dot(p, vec2(0.41, -0.33)) + t * 3.1) * 0.3;
-  vec3 n = normalize(vec3(g.x * 0.09, 1.0, g.y * 0.09));
+  g += vec2(-0.6, 0.2) * cos(dot(p, vec2(0.83, 0.61)) + t * 4.3) * 0.18;
+  g += vec2(0.3, -0.4) * cos(dot(p, vec2(-1.31, 1.07)) + t * 5.9) * 0.1;
+  float fd = smoothstep(60.0, 400.0, vD);
+  vec3 n = normalize(vec3(g.x * mix(0.08, 0.03, fd), 1.0, g.y * mix(0.08, 0.03, fd)));
   vec3 v = normalize(cameraPosition - vW);
-  float fr = pow(1.0 - max(dot(n, v), 0.0), 3.0);
-  vec3 deep = mix(vec3(0.04, 0.27, 0.36), vec3(0.02, 0.05, 0.12), uNight);
-  vec3 col = mix(deep, uSky, 0.12 + 0.75 * fr);
-  col = mix(col, vec3(0.16, 0.55, 0.58) * (1.0 - uNight * 0.75), smoothstep(-95.0, -66.0, p.x) * 0.55);
+  float fr = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+  vec3 r = reflect(-v, n);
+  vec3 sky = mix(uSky, uTop, pow(clamp(r.y, 0.0, 1.0), 0.5));
+  vec3 deep = mix(vec3(0.004, 0.035, 0.05), vec3(0.0015, 0.003, 0.008), uNight);
+  vec3 shallow = vec3(0.02, 0.17, 0.17) * (1.0 - uNight * 0.85);
+  vec3 body = mix(deep, shallow, smoothstep(-100.0, -66.0, p.x) * 0.6);
+  vec3 col = mix(body, sky, fr);
   vec3 h = normalize(uSun + v);
-  float sp = pow(max(dot(n, h), 0.0), 140.0);
-  col += uSunCol * sp * 1.8 * step(0.0, uSun.y);
-  col += vec3(0.8, 0.85, 1.0) * pow(max(dot(n, normalize(-uSun + v)), 0.0), 200.0) * uNight * 0.8;
+  float sp = pow(max(dot(n, h), 0.0), 300.0);
+  col += uSunCol * sp * 6.0 * step(0.0, uSun.y);
+  col += vec3(0.6, 0.65, 0.8) * pow(max(dot(n, normalize(-uSun + v)), 0.0), 300.0) * uNight * 1.5;
   float foam = smoothstep(-70.5, -67.5, p.x) * (0.6 + 0.4 * sin(t * 1.5 + p.y * 0.25));
-  col = mix(col, vec3(0.92, 0.95, 0.95) * (1.0 - uNight * 0.6), foam * 0.7);
+  col = mix(col, vec3(0.8, 0.83, 0.83) * (1.0 - uNight * 0.85), foam * 0.6);
   col = mix(col, uFog, smoothstep(fogNear, fogFar, vD));
   gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <encodings_fragment>
 }`,
   });
 }

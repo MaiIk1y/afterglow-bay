@@ -1,22 +1,35 @@
-// 载具：车型数据、低多边形模型、街机物理、车辆间碰撞
-import { GeoBuilder } from './geo.js';
-import { vcMat } from './materials.js';
+// 载具：车型数据、写实车身模型（carmodel.js）、街机物理、车辆间碰撞
+import { carModel, makeCarMat, setCarPaint, GLASS_MAT, wheelGeos, partMat, contactShadowMat, STYLES } from './carmodel.js';
 import { collideCircle, groundAt } from './world.js';
 import { clamp, damp, pick } from './util.js';
 const T = window.THREE;
 
-const PAINTS = [0xd94a3d, 0x2f6fd0, 0xf0f0ea, 0x2b2b30, 0x9aa3ad, 0x3c8f6a, 0xe0a030, 0x7b4bb5, 0x1f9aa0, 0xc7b79a, 0x8b2a3a, 0xff7a59];
+// 常见车漆：白、黑、银、灰最多，其次深蓝、红、米色等（跟真实街上的比例差不多）
+const PAINTS = [0xe9e9e6, 0xe9e9e6, 0xf3f2ee, 0x16171a, 0x16171a, 0x24262a, 0xa4a9ae, 0xa4a9ae, 0x5b6066, 0x6e737a, 0x1f3556, 0x9e1b1b, 0x2c5aa0, 0xb8a98c, 0x2f4f3f, 0x5a4030, 0x7a1f2b, 0xd8661c];
+const SPORT_PAINTS = [0xc8161d, 0xf2c014, 0xf06a10, 0x1d5fd0, 0x3aa856, 0x16171a, 0xf3f2ee, 0x8a8f96];
+// style 对应 carmodel.js 里的外形，eng 对应 engine-audio.js 里的发动机声音；len、wid 是车身尺寸（米），max 最高速（米/秒），wr 轮胎半径
 export const VT = {
-  pebble: { cn: '小石子', style: 'hatch', len: 3.8, wid: 1.76, max: 36, acc: 9, grip: 8.0, turn: 2.35, mass: 0.9, hp: 90, wr: 0.33 },
-  lumen: { cn: '流明', style: 'sedan', len: 4.6, wid: 1.9, max: 43, acc: 10, grip: 7.6, turn: 2.15, mass: 1.2, hp: 110, wr: 0.36 },
-  kestrel: { cn: '红隼 GT', style: 'sports', len: 4.5, wid: 2.0, max: 62, acc: 15.5, grip: 7.2, turn: 2.25, mass: 1.1, hp: 100, wr: 0.36, paints: [0xd8322a, 0xffcf4a, 0x1f9aa0, 0x2b2b30, 0xf0f0ea] },
-  thunder: { cn: '雷蹄', style: 'muscle', len: 4.9, wid: 2.0, max: 54, acc: 13.5, grip: 6.0, turn: 1.95, mass: 1.4, hp: 130, wr: 0.38 },
-  taxi: { cn: '出租车', style: 'sedan', len: 4.6, wid: 1.9, max: 43, acc: 10, grip: 7.6, turn: 2.15, mass: 1.2, hp: 110, wr: 0.36, taxi: true, paints: [0xf2b51f] },
-  police: { cn: '巡逻警车', style: 'sedan', len: 4.8, wid: 1.95, max: 47, acc: 11.5, grip: 7.8, turn: 2.2, mass: 1.5, hp: 170, wr: 0.37, police: true, paints: [0xf4f4f0] },
-  mule: { cn: '骡子皮卡', style: 'pickup', len: 5.1, wid: 2.05, max: 39, acc: 8.5, grip: 6.6, turn: 1.85, mass: 1.7, hp: 150, wr: 0.42 },
-  hauler: { cn: '货运厢车', style: 'van', len: 5.4, wid: 2.1, max: 33, acc: 7, grip: 6.2, turn: 1.75, mass: 2.2, hp: 180, wr: 0.4 },
+  pebble: { eng: 'i4', cn: '小石子', style: 'hatch', len: 3.9, wid: 1.76, max: 36, acc: 9, grip: 8.0, turn: 2.35, mass: 0.9, hp: 90 },
+  lumen: { eng: 'i4', cn: '流明', style: 'sedan', len: 4.7, wid: 1.84, max: 43, acc: 10, grip: 7.6, turn: 2.15, mass: 1.2, hp: 110 },
+  kestrel: { eng: 'v6s', cn: '红隼 GT', style: 'sports', len: 4.45, wid: 1.95, max: 62, acc: 15.5, grip: 7.2, turn: 2.25, mass: 1.1, hp: 100, paints: [0xc8161d, 0xf2c014, 0x1f9aa0, 0x16171a, 0xf3f2ee] },
+  thunder: { eng: 'v8m', cn: '雷蹄', style: 'muscle', len: 4.9, wid: 1.98, max: 54, acc: 13.5, grip: 6.0, turn: 1.95, mass: 1.4, hp: 130, paints: [0x16171a, 0x9e1b1b, 0x1f3556, 0xd8661c, 0x2f4f3f, 0xf3f2ee] },
+  taxi: { eng: 'i4', cn: '出租车', style: 'sedan', len: 4.7, wid: 1.84, max: 43, acc: 10, grip: 7.6, turn: 2.15, mass: 1.2, hp: 110, taxi: true, paints: [0xf0b417] },
+  police: { eng: 'v8', cn: '巡逻警车', style: 'sedan', len: 4.8, wid: 1.88, max: 47, acc: 11.5, grip: 7.8, turn: 2.2, mass: 1.5, hp: 170, police: true, paints: [0xf3f2ee] },
+  mule: { eng: 'v8', cn: '骡子皮卡', style: 'pickup', len: 5.2, wid: 2.0, max: 39, acc: 8.5, grip: 6.6, turn: 1.85, mass: 1.7, hp: 150 },
+  hauler: { eng: 'diesel', cn: '货运厢车', style: 'van', len: 5.4, wid: 2.05, max: 33, acc: 7, grip: 6.2, turn: 1.75, mass: 2.2, hp: 180, paints: [0xf3f2ee, 0xe9e9e6, 0xa4a9ae, 0x1f3556, 0x9e1b1b] },
+  // 新车：跑车和 SUV
+  jiying: { eng: 'v10', cn: '疾影 SR', style: 'super', len: 4.6, wid: 2.02, max: 78, acc: 19, grip: 8.4, turn: 2.3, mass: 1.15, hp: 95, paints: SPORT_PAINTS },
+  liuxing: { eng: 'v8f', cn: '流星 GT', style: 'gt', len: 4.75, wid: 1.96, max: 68, acc: 16.5, grip: 7.8, turn: 2.2, mass: 1.3, hp: 110, paints: [0x16171a, 0xa4a9ae, 0x1f3556, 0x9e1b1b, 0xf3f2ee, 0x2f4f3f] },
+  haiyan: { eng: 'i4s', cn: '海燕 RS', style: 'roadster', len: 4.2, wid: 1.82, max: 60, acc: 15, grip: 8.6, turn: 2.5, mass: 0.95, hp: 85, paints: [0xc8161d, 0xf3f2ee, 0x1d5fd0, 0xf2c014, 0x16171a] },
+  shanmao: { eng: 'v6', cn: '山猫', style: 'suv', len: 4.75, wid: 1.95, max: 46, acc: 10.5, grip: 7.0, turn: 1.95, mass: 1.8, hp: 150 },
 };
-export const TRAFFIC_MIX = ['pebble', 'pebble', 'lumen', 'lumen', 'lumen', 'taxi', 'taxi', 'thunder', 'kestrel', 'mule', 'mule', 'hauler'];
+for (const k in VT) {
+  const t = VT[k], st = STYLES[t.style];
+  t.wr = st.wr;
+  t.sporty = ['super', 'gt', 'roadster', 'sports', 'muscle'].includes(t.style);
+}
+export const TRAFFIC_MIX = ['pebble', 'pebble', 'lumen', 'lumen', 'lumen', 'lumen', 'taxi', 'taxi', 'shanmao', 'shanmao', 'thunder', 'kestrel', 'liuxing', 'haiyan', 'jiying', 'mule', 'mule', 'hauler'];
+export const PARK_MIX = ['pebble', 'pebble', 'lumen', 'lumen', 'lumen', 'shanmao', 'shanmao', 'thunder', 'kestrel', 'liuxing', 'haiyan', 'jiying', 'mule', 'mule', 'hauler', 'taxi'];
 export const randomPaint = type => pick(VT[type].paints || PAINTS);
 // 车行喷漆：换成别的颜色；出租车、警车这类固定涂装就从普通色里挑
 export const respray = (type, cur) => {
@@ -24,104 +37,17 @@ export const respray = (type, cur) => {
   return pick(own.length ? own : PAINTS.filter(p => p !== cur));
 };
 
-const GLASS = 0x1c2a38, DARK = 0x26272b, HEAD = 0xfff2cf, TAIL = 0xff2a22;
-const geoCache = new Map();
-export function carGeometry(type, paint, wreck = false) {
-  const key = type + '|' + paint + '|' + wreck;
-  if (geoCache.has(key)) return geoCache.get(key);
-  const t = VT[type], L = t.len, W = t.wid, hw = W / 2;
-  const g = new GeoBuilder();
-  const pc = wreck ? 0x2a2624 : paint, gl = wreck ? 0x101010 : GLASS, he = wreck ? 0 : 1.3, te = wreck ? 0 : 1.0;
-  const cabin = (prof, w = 0.42) => g.prism(prof, -W * w, W * w, gl);
-  const roof = (z0, z1, y, w = 0.43) => g.prism([[z0, y - 0.03], [z1, y - 0.05], [z1 - 0.02, y + 0.04], [z0 + 0.02, y + 0.05]], -W * w, W * w, pc);
-  const lights = (yh, yt) => {
-    for (const s of [-1, 1]) {
-      g.box(s * (hw - 0.32), yh, L / 2 + 0.01, 0.42, 0.13, 0.06, wreck ? DARK : HEAD, he);
-      g.box(s * (hw - 0.28), yt, -L / 2 - 0.01, 0.4, 0.12, 0.06, wreck ? DARK : TAIL, te);
-    }
-    g.box(0, yh - 0.25, L / 2 + 0.03, W * 0.98, 0.2, 0.12, DARK);
-    g.box(0, yt - 0.32, -L / 2 - 0.03, W * 0.98, 0.2, 0.12, DARK);
-    g.box(0, yh - 0.1, L / 2 + 0.02, W * 0.4, 0.12, 0.05, 0x17181b);
-    g.box(0, yt - 0.18, -L / 2 - 0.08, 0.5, 0.14, 0.02, 0xf2f2ea);
-  };
-  const mirrors = (z, y) => { for (const s of [-1, 1]) g.box(s * (hw + 0.07), y, z, 0.14, 0.1, 0.2, pc); };
-  switch (t.style) {
-    case 'hatch':
-      g.prism([[-L / 2, 0.3], [L / 2, 0.3], [L / 2, 0.62], [L / 2 - 0.35, 0.82], [-L / 2 + 0.05, 0.88], [-L / 2, 0.8]], -hw, hw, pc);
-      cabin([[-L / 2 + 0.08, 0.86], [L * 0.12, 0.84], [-L * 0.04, 1.42], [-L / 2 + 0.24, 1.44]]);
-      roof(-L / 2 + 0.26, -L * 0.05, 1.44);
-      lights(0.66, 0.74);
-      mirrors(L * 0.1, 0.92);
-      break;
-    case 'sports':
-      g.prism([[-L / 2, 0.26], [L / 2, 0.26], [L / 2, 0.5], [L / 2 - 0.5, 0.7], [-L / 2 + 0.2, 0.78], [-L / 2, 0.66]], -hw, hw, pc);
-      cabin([[-L * 0.28, 0.74], [L * 0.12, 0.72], [-L * 0.06, 1.1], [-L * 0.22, 1.12]], 0.4);
-      roof(-L * 0.215, -L * 0.065, 1.12, 0.41);
-      g.box(0, 1.0, -L / 2 + 0.22, W * 0.92, 0.07, 0.36, pc);
-      for (const s of [-1, 1]) { g.box(s * 0.55, 0.88, -L / 2 + 0.22, 0.08, 0.2, 0.08, DARK); g.box(s * (hw + 0.004), 0.48, -L * 0.08, 0.02, 0.16, 0.8, DARK); }
-      lights(0.52, 0.64);
-      mirrors(L * 0.06, 0.8);
-      break;
-    case 'muscle':
-      g.prism([[-L / 2, 0.32], [L / 2, 0.32], [L / 2, 0.7], [L / 2 - 0.2, 0.88], [-L / 2 + 0.1, 0.92], [-L / 2, 0.78]], -hw, hw, pc);
-      cabin([[-L * 0.3, 0.9], [L * 0.05, 0.9], [-L * 0.08, 1.32], [-L * 0.26, 1.34]]);
-      roof(-L * 0.255, -L * 0.085, 1.34);
-      g.box(0, 0.95, L * 0.24, 0.6, 0.12, 0.9, DARK);
-      if (!wreck) for (const s of [-1, 1]) g.box(s * 0.24, 0.915, L * 0.22, 0.16, 0.02, L * 0.5, 0xf4f1ea);
-      lights(0.7, 0.72);
-      mirrors(L * 0.02, 0.98);
-      break;
-    case 'pickup':
-      g.prism([[-L / 2, 0.42], [L / 2, 0.42], [L / 2, 0.82], [L / 2 - 0.3, 1.02], [-L / 2, 1.02]], -hw, hw, pc);
-      cabin([[-L * 0.06, 1.0], [L * 0.22, 1.0], [L * 0.1, 1.62], [-L * 0.05, 1.64]]);
-      roof(-L * 0.045, L * 0.095, 1.64);
-      for (const s of [-1, 1]) g.box(s * (hw - 0.06), 1.22, -L * 0.27, 0.1, 0.42, L * 0.44, pc);
-      g.box(0, 1.22, -L / 2 + 0.06, W - 0.1, 0.42, 0.1, pc);
-      g.box(0, 1.03, -L * 0.27, W - 0.24, 0.03, L * 0.42, 0x3a3029);
-      lights(0.84, 0.92);
-      mirrors(L * 0.2, 1.2);
-      break;
-    case 'van':
-      g.prism([[-L / 2, 0.36], [L / 2, 0.36], [L / 2, 1.1], [L / 2 - 0.7, 2.1], [-L / 2, 2.15]], -hw, hw, pc);
-      g.box(0, 1.62, L / 2 - 0.33, W * 0.84, 1.02, 0.05, gl, 0, 0, -0.61, 0);
-      for (const s of [-1, 1]) {
-        g.box(s * (hw + 0.005), 1.62, L / 2 - 1.0, 0.02, 0.5, 0.8, gl);
-        if (!wreck) g.box(s * (hw + 0.006), 1.0, -0.5, 0.02, 0.32, L * 0.62, 0xff6a4d);
-      }
-      g.box(0, 1.25, -L / 2 - 0.006, 0.03, 1.5, 0.02, DARK);
-      lights(0.82, 0.9);
-      mirrors(L / 2 - 1.2, 1.5);
-      break;
-    default: // sedan
-      g.prism([[-L / 2, 0.32], [L / 2, 0.32], [L / 2, 0.64], [L / 2 - 0.3, 0.84], [L * 0.16, 0.9], [-L / 2 + 0.15, 0.95], [-L / 2, 0.8]], -hw, hw, pc);
-      cabin([[-L * 0.31, 0.92], [L * 0.15, 0.89], [-L * 0.02, 1.38], [-L * 0.24, 1.4]]);
-      roof(-L * 0.235, -L * 0.025, 1.4);
-      lights(0.68, 0.78);
-      mirrors(L * 0.12, 0.98);
-  }
-  if (!wreck && t.taxi) {
-    g.box(0, 1.52, -L * 0.13, 0.7, 0.2, 0.32, 0xfff6d0, 0.9);
-    for (const s of [-1, 1]) g.box(s * (hw + 0.004), 0.78, 0, 0.02, 0.1, L * 0.6, 0x202020);
-  }
-  if (t.police) {
-    for (const s of [-1, 1]) g.box(s * (hw + 0.004), 0.6, 0, 0.02, 0.3, L * 0.52, wreck ? DARK : 0x1d3f7a);
-    g.box(0, 1.45, -L * 0.12, W * 0.62, 0.08, 0.32, DARK);
-    g.box(0, 0.55, L / 2 + 0.14, W * 0.6, 0.36, 0.08, DARK);
-  }
-  const geo = g.build();
-  geoCache.set(key, geo);
-  return geo;
-}
-
-export const CAR_MAT = vcMat('car');
-const POL_R = new T.MeshBasicMaterial({ color: 0xff2020 });
-const POL_B = new T.MeshBasicMaterial({ color: 0x2050ff });
-const POL_GEO = new T.BoxGeometry(0.52, 0.12, 0.26);
+// 警灯：红蓝两块，闪烁时自发光（不参与色调映射，亮的时候就是纯色）
+const POL_R = new T.MeshBasicMaterial({ color: 0xff2020, toneMapped: false });
+const POL_B = new T.MeshBasicMaterial({ color: 0x2050ff, toneMapped: false });
+const POL_GEO = new T.BoxGeometry(0.5, 0.1, 0.24);
 export function flashPolice(t, active) {
   const on = Math.floor(t * 6) % 2 === 0;
-  POL_R.color.setRGB(active && on ? 1 : 0.35, 0.06, 0.06);
-  POL_B.color.setRGB(0.06, 0.12, active && !on ? 1 : 0.35);
+  POL_R.color.setRGB(active && on ? 1 : 0.18, 0.02, 0.02);
+  POL_B.color.setRGB(0.02, 0.05, active && !on ? 1 : 0.18);
 }
+// 夜里车灯亮度（main.js 每帧设置）
+export const CAR_LIGHT = { night: 0 };
 
 const BRAKE = 26, COAST = 2.2, REV_MAX = 11, DRAG = 0.0009, GRAV = 19;
 const tmpP = { x: 0, z: 0 };
@@ -133,14 +59,19 @@ export class Car {
     this.type = type;
     this.t = VT[type];
     this.paint = paint ?? randomPaint(type);
-    this.mesh = new T.Mesh(carGeometry(type, this.paint), CAR_MAT);
+    this.model = carModel(type, this.t);
+    this.mat = makeCarMat(this.paint);
+    this.mesh = new T.Mesh(this.model.body, this.mat);
     this.mesh.castShadow = true;
+    this.mesh.receiveShadow = true;
     this.mesh.rotation.order = 'YXZ';
+    this.glass = new T.Mesh(this.model.glass, GLASS_MAT);
+    this.mesh.add(this.glass);
     scene.add(this.mesh);
-    if (this.t.police) {
-      const L = this.t.len;
-      const r = new T.Mesh(POL_GEO, POL_R); r.position.set(0.3, 1.55, -L * 0.12);
-      const b = new T.Mesh(POL_GEO, POL_B); b.position.set(-0.3, 1.55, -L * 0.12);
+    if (this.t.police && this.model.bar) {
+      const bar = this.model.bar;
+      const r = new T.Mesh(POL_GEO, POL_R); r.position.set(0.3, bar.y, bar.z);
+      const b = new T.Mesh(POL_GEO, POL_B); b.position.set(-0.3, bar.y, bar.z);
       this.mesh.add(r, b);
     }
     this.ctl = { thr: 0, steer: 0, hb: false };
@@ -158,12 +89,13 @@ export class Car {
     this.hp = this.t.hp; this.dead = false; this.fire = 0; this.exploded = false;
     this.sleep = true; this.active = true; this.siren = false;
     this.ctl.thr = 0; this.ctl.steer = 0; this.ctl.hb = false;
-    if (this.wreckGeo) { this.mesh.geometry = carGeometry(this.type, this.paint); this.wreckGeo = false; }
+    if (this.wreckGeo) { this.mat.userData.u.uWreck.value = 0; this.glass.visible = true; this.wreckGeo = false; }
     this.sync();
   }
   get speed() { return Math.hypot(this.vx, this.vz); }
-  setPaint(p) { this.paint = p; this.mesh.geometry = carGeometry(this.type, p, this.wreckGeo); }
-  makeWreck() { this.wreckGeo = true; this.mesh.geometry = carGeometry(this.type, this.paint, true); }
+  setPaint(p) { this.paint = p; setCarPaint(this.mat, p); }
+  // 烧毁：车漆烧黑、车窗碎掉
+  makeWreck() { this.wreckGeo = true; this.mat.userData.u.uWreck.value = 1; this.glass.visible = false; }
   wake() { this.sleep = false; }
 
   // 街机式驾驶物理：前向/侧向速度分解，侧向按抓地力衰减，转向角速度随车速变化
@@ -287,53 +219,77 @@ export class Car {
     this.roll = damp(this.roll, rollT, 8, 1 / 60);
     m.position.set(this.x, this.y, this.z);
     m.rotation.set(this.tpitch + this.accP, this.h, this.roll);
+    // 刹车灯、夜间车灯（有人开的车才亮）
+    const u = this.mat.userData.u, c = this.ctl;
+    const braking = !this.dead && (c.hb || (c.thr < -0.05 && this.vf > 0.5) || (c.thr > 0.05 && this.vf < -0.5));
+    u.uBrake.value = damp(u.uBrake.value, braking ? 1 : 0, 18, 1 / 60);
+    u.uLamp.value = this.dead || (!this.driver && this.kind === 'parked') ? 0 : CAR_LIGHT.night;
   }
 }
 
-// 四个车轮共享一个 InstancedMesh
+// 车轮（按轮毂样式分几个 InstancedMesh）和车底接触阴影
+const SH_GEO = new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 export class Wheels {
-  constructor(scene, max = 520) {
-    const g = new T.CylinderGeometry(1, 1, 1, 14).rotateZ(Math.PI / 2).toNonIndexed();
-    const pos = g.attributes.position, nrm = g.attributes.normal, col = new Float32Array(pos.count * 3);
-    for (let i = 0; i < pos.count; i++) {
-      const cap = Math.abs(nrm.getX(i)) > 0.9;
-      const rr = Math.hypot(pos.getY(i), pos.getZ(i));
-      const v = cap ? (rr < 0.2 ? 0.8 : rr < 0.75 ? 0.55 : 0.1) : 0.09;
-      col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = v;
+  constructor(scene, max = 560) {
+    const geos = wheelGeos(), mat = partMat();
+    this.sets = {};
+    for (const k in geos) {
+      const m = new T.InstancedMesh(geos[k], mat, max);
+      m.frustumCulled = false; m.castShadow = false; m.receiveShadow = true; m.count = 0;
+      scene.add(m);
+      this.sets[k] = { mesh: m, n: 0 };
     }
-    g.setAttribute('color', new T.BufferAttribute(col, 3));
-    this.mesh = new T.InstancedMesh(g, new T.MeshLambertMaterial({ vertexColors: true }), max);
-    this.mesh.frustumCulled = false;
-    this.mesh.castShadow = false;
-    this.mesh.count = 0;
-    scene.add(this.mesh);
+    this.maxSh = Math.ceil(max / 4);
+    this.shadow = new T.InstancedMesh(SH_GEO, contactShadowMat(), this.maxSh);
+    this.shadow.frustumCulled = false; this.shadow.count = 0; this.shadow.renderOrder = 1;
+    scene.add(this.shadow);
     this.max = max;
     this.base = new T.Matrix4(); this.m = new T.Matrix4(); this.r = new T.Matrix4(); this.e = new T.Euler(0, 0, 0, 'YXZ');
+    this.fr = new T.Frustum(); this.pm = new T.Matrix4(); this.sp = new T.Sphere();
   }
-  update(cars, dt) {
-    let k = 0;
+  // 只给镜头里看得见的车画轮子和接触阴影
+  update(cars, dt, cam) {
+    if (cam) this.fr.setFromProjectionMatrix(this.pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    for (const k in this.sets) this.sets[k].n = 0;
+    let ns = 0;
     const B = this.base, M = this.m, R = this.r;
     for (const c of cars) {
       if (!c.active || !c.mesh.visible) continue;
-      if (k + 4 > this.max) break;
-      const t = c.t, wr = t.wr;
-      c.spin += (c.vf / wr) * dt;
-      this.e.set(c.tpitch, c.h, 0, 'YXZ');
+      const wd = c.model.wheel, set = this.sets[c.dead ? 'steel' : wd.rim];
+      c.spin += (c.vf / wd.r) * dt;
+      if (set.n + 4 > this.max) continue;
+      if (cam) {
+        this.sp.center.set(c.x, c.y + 0.6, c.z); this.sp.radius = 4;
+        if (cam.position.distanceToSquared(this.sp.center) > 320 * 320 || !this.fr.intersectsSphere(this.sp)) continue;
+      }
+      this.e.set(c.tpitch + c.accP, c.h, c.roll * 0.3, 'YXZ');
       B.makeRotationFromEuler(this.e);
       B.setPosition(c.x, c.y, c.z);
-      const ax = t.wid / 2 - 0.12, az = t.len / 2 - 0.78 * (t.len / 4.6);
       for (let w = 0; w < 4; w++) {
-        const sx = w & 1 ? -1 : 1, front = w < 2;
-        M.makeTranslation(sx * ax, wr, front ? az : -az);
-        if (front) { R.makeRotationY(-c.steer * 0.45); M.multiply(R); }
-        R.makeRotationX(c.spin); M.multiply(R);
-        R.makeScale(0.26, wr, wr); M.multiply(R);
+        const left = (w & 1) === 1, front = w < 2;
+        M.makeTranslation(left ? -wd.x : wd.x, wd.r, front ? wd.zf : wd.zr);
+        if (front) { R.makeRotationY(-c.steer * 0.5); M.multiply(R); }
+        // 左侧的轮子掉个头（轮毂朝外），转动方向也反过来
+        if (left) { R.makeRotationY(Math.PI); M.multiply(R); }
+        R.makeRotationX(left ? -c.spin : c.spin); M.multiply(R);
+        R.makeScale(wd.w, wd.r, wd.r); M.multiply(R);
         M.premultiply(B);
-        this.mesh.setMatrixAt(k++, M);
+        set.mesh.setMatrixAt(set.n++, M);
+      }
+      if (ns < this.maxSh) {
+        M.makeTranslation(0, 0.03, (wd.zf + wd.zr) * 0.5);
+        R.makeScale(c.t.wid + 0.45, 1, c.t.len + 0.5); M.multiply(R);
+        M.premultiply(B);
+        this.shadow.setMatrixAt(ns++, M);
       }
     }
-    this.mesh.count = k;
-    this.mesh.instanceMatrix.needsUpdate = true;
+    for (const k in this.sets) {
+      const st = this.sets[k];
+      st.mesh.count = st.n;
+      st.mesh.instanceMatrix.needsUpdate = true;
+    }
+    this.shadow.count = ns;
+    this.shadow.instanceMatrix.needsUpdate = true;
   }
 }
 

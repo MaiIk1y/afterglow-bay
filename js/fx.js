@@ -81,7 +81,7 @@ export class FX {
     const max = 360;
     this.skidMax = max; this.skidI = 0;
     const geo = new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-    const mat = new T.MeshBasicMaterial({ color: 0x111111, transparent: true, opacity: 0.38, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+    const mat = new T.MeshBasicMaterial({ color: new T.Color(0x111111).convertSRGBToLinear(), transparent: true, opacity: 0.38, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
     this.skid = new T.InstancedMesh(geo, mat, max);
     const z = new T.Matrix4().makeScale(0, 0, 0);
     for (let i = 0; i < max; i++) this.skid.setMatrixAt(i, z);

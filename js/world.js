@@ -1,19 +1,24 @@
 // 城市生成：街区、建筑、道路、海滩、码头、地标，以及碰撞与地面高度查询
 import { N, P, RH, SIZE, LANE, PARK_LAT, PIER, PLAT, WHEEL, BOUNDS, RAMPS } from './const.js';
 import { mulberry32, clamp } from './util.js';
-import { GeoBuilder, UNIT_BOX, flatten } from './geo.js';
-import { U, buildingMat, groundMat, slabMat, grassMat, pavingMat, vcMat, glowMat, waterMat, beamMat } from './materials.js';
+import { GeoBuilder, UNIT_BOX, BOX0, inst } from './geo.js';
+import { U, buildingMat, groundMat, slabMat, grassMat, pavingMat, vcMat, haloMat, waterMat, beamMat, std, lin } from './materials.js';
+import { buildDetails } from './details.js';
+import { buildFlora } from './flora.js';
 const T = window.THREE;
 
 const PAL = {
   glass: [0x6f8fb4, 0x5f9fa6, 0x8fa6bf, 0x9b8a78, 0x7e93a8, 0xb9c3cc, 0x5a7896, 0xa7b7a8],
-  warm: [0xe9c9a0, 0xd9844f, 0xf1e1c4, 0xeea488, 0xf4bd8d, 0xcf8d86, 0xe6dfd3, 0xc9a27c, 0xb9664a, 0xe8b860],
-  pastel: [0xf3b6b0, 0xa8dcc8, 0xf6dc8c, 0xf4f1ea, 0x9fcbe6, 0xf2c39b],
-  house: [0xf4efe6, 0xf0dcb4, 0xbfd8e6, 0xf2e2a0, 0xe9b9a0, 0xd8e2c8, 0xf6d0c4],
-  roof: [0xb4563c, 0x8b4a3a, 0x5b5f66, 0x9a6a48, 0x3f6f7a, 0xc0703e],
+  // 街区楼的墙：米色、砖红、灰白、赭石……（真实城市里的颜色都不太饱和）
+  warm: [0xe1cdb0, 0xc58e6a, 0xe8dcc8, 0xd6a68e, 0xdcb48e, 0xb98a80, 0xd8d2c6, 0xb89a7a, 0xa4644c, 0xd4b47a],
+  pastel: [0xeec3b8, 0xb9d8cc, 0xefdca6, 0xf2efe8, 0xb8d0e0, 0xeccaa8],
+  house: [0xece6da, 0xd9ccb4, 0xb9c4c9, 0xd6c9a0, 0xc9a58a, 0xb7bfa8, 0xe3d3c2],
+  // 屋面：陶土红瓦、深褐、石板灰、炭黑、旧红、棕
+  roof: [0x8a4a24, 0x5a4136, 0x4f5458, 0x3a3c40, 0x7a3c22, 0x6e5040],
   ware: [0x6f8fa8, 0xb5543c, 0x8a9a7a, 0xc9b48a, 0x9aa0a6],
   cont: [0xb5432f, 0x2f6fa8, 0x3f8f5a, 0xe0b030, 0xe8e4dc, 0x707a84, 0x2a9a9a, 0xd96a2a],
-  leaf: [0x4f8a3c, 0x5f9a45, 0x3f7a3a, 0x6aa04a, 0x7aa64c, 0x4a8050],
+  // 树叶本身的颜色在贴图里，这里只是每棵树的一点色调差别（偏黄、偏蓝绿……）
+  leaf: [0xffffff, 0xf2f6e4, 0xfaf0d6, 0xe6efe0, 0xfff2de, 0xeef6ea],
   umb: [0xff6a4d, 0xf4f1ea, 0x1aa6b7, 0xffcf4a, 0xf08ab0],
 };
 
@@ -65,7 +70,7 @@ export function layout() {
     L.palms.push({ x, z, s, lean: r(0.02, 0.22), a: r(0, 6.28), h: r(6, 8.5) * s });
     col(x - 0.3, z - 0.3, x + 0.3, z + 0.3, 6);
   };
-  const pine = (x, z, s = 1) => L.pines.push({ x, z, s, c: pk([0x2f5f3a, 0x3a6a40, 0x2a5236, 0x456f3f]) });
+  const pine = (x, z, s = 1) => L.pines.push({ x, z, s, c: pk([0xffffff, 0xeef4f0, 0xf4f6e6, 0xe4ece8]) });
 
   function tower(x, z, w, d, H, c) {
     const split = H > 45 && R() < 0.7;
@@ -440,27 +445,6 @@ export function onRoad(x, z) {
 }
 
 // ---------- 网格构建 ----------
-const BOX0 = new T.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-function inst(scene, geo, mat, list, fn, cast = true, recv = true) {
-  if (!list.length) return null;
-  const m = new T.InstancedMesh(geo, mat, list.length);
-  const o = new T.Object3D(), c = new T.Color();
-  list.forEach((it, i) => {
-    o.position.set(0, 0, 0); o.rotation.set(0, 0, 0); o.scale.set(1, 1, 1); o.quaternion.identity();
-    fn(o, it);
-    o.updateMatrix();
-    m.setMatrixAt(i, o.matrix);
-    if (it.c != null) { c.setHex(it.c); m.setColorAt(i, c); }
-  });
-  m.instanceMatrix.needsUpdate = true;
-  if (m.instanceColor) m.instanceColor.needsUpdate = true;
-  m.frustumCulled = false;
-  m.castShadow = cast;
-  m.receiveShadow = recv;
-  scene.add(m);
-  return m;
-}
-
 function signTexture(s) {
   const cv = document.createElement('canvas');
   const k = 96;
@@ -479,8 +463,46 @@ function signTexture(s) {
   draw();
   const tex = new T.CanvasTexture(cv);
   tex.anisotropy = 4;
+  tex.encoding = T.sRGBEncoding;
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { draw(); tex.needsUpdate = true; }).catch(() => {});
   return tex;
+}
+
+// 路灯光照图：每盏灯按真实的照度衰减（离灯脚越远越暗，大约是 h / (h² + r²)^1.5），
+// 沿道路方向拉长一些（路灯的配光把光往路上打）。图里的数值是线性光强。
+function lampLightMap(lamps) {
+  const x0 = -40, z0 = -40, w = SIZE + 80, d = SIZE + 80, R = 1024;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = R;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, R, R);
+  g.globalCompositeOperation = 'lighter';
+  const h = 6.3, rad = 26, sx = R / w, sz = R / d;
+  // 预先算好一个径向渐变的色标
+  const stops = [];
+  for (let k = 0; k <= 12; k++) {
+    const r = (k / 12) * rad;
+    const e = (h * h * h) / Math.pow(h * h + r * r, 1.5);
+    stops.push([k / 12, e * (1 - k / 12)]);
+  }
+  for (const l of lamps) {
+    const cx = (l.x + l.dx * 2.2 - x0) * sx, cz = (l.z + l.dz * 2.2 - z0) * sz;
+    g.setTransform(1, 0, 0, 1, cx, cz);
+    // 沿道路（垂直于灯臂方向）拉长 1.5 倍
+    if (l.dx !== 0) g.scale(1, 1.5); else g.scale(1.5, 1);
+    const gr = g.createRadialGradient(0, 0, 0, 0, 0, rad * sx);
+    for (const [t, e] of stops) gr.addColorStop(t, `rgba(255,${Math.round(205)},${Math.round(140)},${e.toFixed(3)})`);
+    g.fillStyle = gr;
+    g.beginPath();
+    g.arc(0, 0, rad * sx, 0, Math.PI * 2);
+    g.fill();
+  }
+  const tex = new T.CanvasTexture(cv);
+  tex.flipY = false;
+  tex.wrapS = tex.wrapT = T.ClampToEdgeWrapping;
+  U.uLampMap.value = tex;
+  U.uLampBox.value.set(x0, z0, w, d);
 }
 
 export function buildWorld(scene, quality) {
@@ -504,67 +526,47 @@ export function buildWorld(scene, quality) {
   W.water = wm;
 
   // 人行道、草地、广场
-  inst(scene, BOX0, slabMat(), L.slabs.map(s => Object.assign({ c: 0xaea89e }, s)), (o, s) => { o.position.set(s.x, 0, s.z); o.scale.set(s.w, 0.15, s.d); }, false, true);
+  inst(scene, BOX0, slabMat(), L.slabs.map(s => Object.assign({ c: 0x938d84 }, s)), (o, s) => { o.position.set(s.x, 0, s.z); o.scale.set(s.w, 0.15, s.d); }, false, true);
   inst(scene, BOX0, grassMat(), L.grass.map(s => Object.assign({ c: 0x6a9a4a }, s)), (o, s) => { o.position.set(s.x, 0, s.z); o.scale.set(s.w, 0.19, s.d); }, false, true);
   inst(scene, BOX0, pavingMat(), L.paving.map(s => Object.assign({ c: 0xcdb894 }, s)), (o, s) => { o.position.set(s.x, 0, s.z); o.scale.set(s.w, 0.19, s.d); }, false, true);
 
-  // 建筑
+  // 建筑：每栋楼带上种子和标志位（阳台朝向、门朝向），细节部件（阳台、空调外机、屋顶设备、坡屋顶、门廊……）按同一套规则摆
+  for (const b of L.bld.normal) b.kind = blockKind(Math.floor(b.x / P), Math.floor(b.z / P));
+  const det = buildDetails(scene, L, hi);
+  W.anim.push(...det.anim);
   for (const kind of ['tower', 'normal', 'house', 'rib']) {
-    inst(scene, BOX0, buildingMat(kind), L.bld[kind], (o, b) => { o.position.set(b.x, b.base, b.z); o.scale.set(b.w, b.h, b.d); }, true, true);
+    const g = BOX0.clone();
+    g.setAttribute('iSeed', new T.InstancedBufferAttribute(new Float32Array(det.seeds[kind]), 2));
+    inst(scene, g, buildingMat(kind), L.bld[kind], (o, b) => { o.position.set(b.x, b.base, b.z); o.scale.set(b.w, b.h, b.d); }, true, true);
   }
-  const roofGeo = new GeoBuilder().prism([[-0.5, 0], [0.5, 0], [0, 1]], -0.5, 0.5, 0xffffff).build();
-  inst(scene, roofGeo, new T.MeshLambertMaterial(), L.roofs, (o, b) => { o.position.set(b.x, b.base, b.z); o.rotation.y = b.rot; o.scale.set(b.rot ? b.d : b.w, b.h, b.rot ? b.w : b.d); });
-  inst(scene, BOX0, new T.MeshLambertMaterial(), L.props, (o, b) => { o.position.set(b.x, b.y, b.z); o.scale.set(b.w, b.h, b.d); });
 
-  // 树
-  const trunkGeo = new T.CylinderGeometry(0.16, 0.24, 1, 6).translate(0, 0.5, 0);
-  const canopyGeo = flatten(new T.IcosahedronGeometry(1, 1));
-  const trunkMat = new T.MeshLambertMaterial({ color: 0x7a5a3e });
-  const leafMat = new T.MeshLambertMaterial();
-  inst(scene, trunkGeo, trunkMat, L.trees, (o, t) => { o.position.set(t.x, 0.1, t.z); o.scale.set(t.s, 2.4 * t.s, t.s); }, hi, false);
-  inst(scene, canopyGeo, leafMat, L.trees, (o, t) => { o.position.set(t.x, 0.1 + 3.3 * t.s, t.z); o.scale.set(1.9 * t.s, 1.6 * t.s, 1.9 * t.s); o.rotation.y = t.x * 1.7; }, true, false);
-  const coneGeo = flatten(new T.ConeGeometry(1, 1, 7).translate(0, 0.5, 0));
-  inst(scene, trunkGeo, trunkMat, L.pines, (o, t) => { o.position.set(t.x, 0, t.z); o.scale.set(t.s * 1.2, 1.4 * t.s, t.s * 1.2); }, false, false);
-  inst(scene, coneGeo, leafMat, L.pines, (o, t) => { o.position.set(t.x, 1.1 * t.s, t.z); o.scale.set(2.3 * t.s, 6 * t.s, 2.3 * t.s); }, hi, false);
-  // 棕榈树
-  const palmTrunk = new T.CylinderGeometry(0.13, 0.22, 1, 6).translate(0, 0.5, 0);
-  const lb = new GeoBuilder();
-  for (let k = 0; k < 7; k++) lb.geo(UNIT_BOX, Math.sin((k / 7) * 6.283) * 1.5, -0.35, Math.cos((k / 7) * 6.283) * 1.5, 0.55, 0.06, 3.2, 0xffffff, 0, (k / 7) * 6.283, 0.42, 0);
-  const leafGeo = lb.build();
-  const q = new T.Quaternion(), ax = new T.Vector3();
-  inst(scene, palmTrunk, new T.MeshLambertMaterial({ color: 0x9a7a52 }), L.palms, (o, t) => {
-    ax.set(Math.cos(t.a), 0, -Math.sin(t.a)); q.setFromAxisAngle(ax, t.lean);
-    o.position.set(t.x, 0, t.z); o.quaternion.copy(q); o.scale.set(t.s, t.h, t.s);
-  }, true, false);
-  inst(scene, leafGeo, new T.MeshLambertMaterial(), L.palms.map(t => Object.assign({ c: 0x4f9a3f }, t)), (o, t) => {
-    const sl = Math.sin(t.lean) * t.h, cl = Math.cos(t.lean) * t.h;
-    o.position.set(t.x + Math.sin(t.a) * sl, cl, t.z + Math.cos(t.a) * sl);
-    o.rotation.y = t.a * 3.1; o.scale.setScalar(t.s);
-  }, true, false);
+  // 树：插片式树冠（阔叶树、松树、棕榈）
+  buildFlora(scene, L, hi);
 
   // 路灯 + 夜间光池
   const poleGeo = new T.CylinderGeometry(0.08, 0.12, 6.6, 6).translate(0, 3.3, 0);
-  inst(scene, poleGeo, new T.MeshLambertMaterial({ color: 0x3b4048 }), L.lamps, (o, l) => { o.position.set(l.x, 0.15, l.z); }, hi, false);
-  inst(scene, BOX0, new T.MeshLambertMaterial({ color: 0x3b4048 }), L.lamps, (o, l) => {
+  inst(scene, poleGeo, std(0x3b4048, 0.5, 0.6), L.lamps, (o, l) => { o.position.set(l.x, 0.15, l.z); }, hi, false);
+  inst(scene, BOX0, std(0x3b4048, 0.5, 0.6), L.lamps, (o, l) => {
     o.position.set(l.x + l.dx * 0.8, 6.5, l.z + l.dz * 0.8); o.scale.set(Math.abs(l.dx) * 1.7 + 0.1, 0.1, Math.abs(l.dz) * 1.7 + 0.1);
   }, false, false);
-  W.lampHeadMat = new T.MeshBasicMaterial({ color: 0x8a8a80 });
+  W.lampHeadMat = new T.MeshBasicMaterial({ color: lin(0x8a8a80) });
   inst(scene, BOX0, W.lampHeadMat, L.lamps, (o, l) => { o.position.set(l.x + l.dx * 1.6, 6.36, l.z + l.dz * 1.6); o.scale.set(0.55, 0.16, 0.55); }, false, false);
-  const plane = new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-  const pools = L.lamps.map(l => ({ x: l.x + l.dx * 2.6, z: l.z + l.dz * 2.6, c: 0x8a6a3c }));
-  inst(scene, plane, glowMat(U.uPool), pools, (o, l) => { o.position.set(l.x, 0.18, l.z); o.scale.set(15, 1, 15); }, false, false);
+  // 灯头的光晕（夜里才看得见，正对镜头）
+  inst(scene, new T.PlaneGeometry(1, 1), haloMat(), L.lamps.map(l => ({ x: l.x + l.dx * 1.6, z: l.z + l.dz * 1.6, c: 0xffd9a8 })), (o, l) => { o.position.set(l.x, 6.2, l.z); o.scale.set(4.2, 4.2, 4.2); }, false, false);
+  // 路灯照到地面、墙脚的光：画在一张俯视图上，地面和墙的着色器去查
+  lampLightMap(L.lamps);
 
   // 遮阳伞
-  inst(scene, new T.CylinderGeometry(0.05, 0.05, 2.4, 5).translate(0, 1.2, 0), new T.MeshLambertMaterial({ color: 0xeeeeee }), L.umbrellas.map(u => ({ x: u.x, z: u.z })), (o, u) => o.position.set(u.x, 0, u.z), false, false);
-  inst(scene, flatten(new T.ConeGeometry(1.7, 0.6, 8)), new T.MeshLambertMaterial(), L.umbrellas, (o, u) => o.position.set(u.x, 2.35, u.z), true, false);
+  inst(scene, new T.CylinderGeometry(0.05, 0.05, 2.4, 5).translate(0, 1.2, 0), std(0xeeeeee, 0.6), L.umbrellas.map(u => ({ x: u.x, z: u.z })), (o, u) => o.position.set(u.x, 0, u.z), false, false);
+  inst(scene, new T.ConeGeometry(1.7, 0.6, 16), std(0xffffff, 0.85), L.umbrellas, (o, u) => o.position.set(u.x, 2.35, u.z), true, false);
   // 池塘
   for (const p of L.ponds) {
-    const m = new T.Mesh(new T.CircleGeometry(p.r, 28).rotateX(-Math.PI / 2), new T.MeshLambertMaterial({ color: 0x3f8f9c }));
+    const m = new T.Mesh(new T.CircleGeometry(p.r, 28).rotateX(-Math.PI / 2), std(0x1f4a52, 0.05, 0.2));
     m.position.set(p.x, 0.2, p.z);
     scene.add(m);
   }
   // 远山
-  inst(scene, flatten(new T.IcosahedronGeometry(1, 1)), new T.MeshLambertMaterial(), L.hills, (o, h) => { o.position.set(h.x, -h.h * 0.15, h.z); o.scale.set(h.s, h.h, h.s * 0.8); }, false, false);
+  inst(scene, new T.IcosahedronGeometry(1, 3), std(0xffffff, 0.95), L.hills, (o, h) => { o.position.set(h.x, -h.h * 0.15, h.z); o.scale.set(h.s, h.h, h.s * 0.8); }, false, false);
 
   // ---- 静态地标（合并为一个网格） ----
   const S = new GeoBuilder();
@@ -699,9 +701,9 @@ export function buildWorld(scene, quality) {
   wheel.position.set(WHEEL.x, WHEEL.y, WHEEL.z);
   wheel.castShadow = hi;
   scene.add(wheel);
-  const cabs = new T.InstancedMesh(BOX0, new T.MeshLambertMaterial(), 12);
+  const cabs = new T.InstancedMesh(BOX0, std(0xffffff, 0.5, 0.2), 12);
   const cabC = new T.Color();
-  for (let k = 0; k < 12; k++) cabs.setColorAt(k, cabC.setHex([0xff6a4d, 0xffcf4a, 0x1aa6b7, 0xf4f1ea][k % 4]));
+  for (let k = 0; k < 12; k++) cabs.setColorAt(k, cabC.setHex([0xff6a4d, 0xffcf4a, 0x1aa6b7, 0xf4f1ea][k % 4]).convertSRGBToLinear());
   cabs.frustumCulled = false;
   cabs.castShadow = hi;
   scene.add(cabs);
@@ -733,7 +735,7 @@ export function buildWorld(scene, quality) {
   // 招牌
   for (const s of L.signs) {
     const tex = signTexture(s);
-    const mat = new T.MeshLambertMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.2 });
+    const mat = new T.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.2, roughness: 0.5 });
     W.signMats.push({ mat, neon: !!s.neon });
     const m = new T.Mesh(new T.PlaneGeometry(s.w, s.h), mat);
     m.position.set(s.x, s.y, s.z);

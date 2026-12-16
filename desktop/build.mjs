@@ -72,7 +72,7 @@ try {
 
 // 只允许加载本地文件（字体没下载成功时放行 Google Fonts）
 const g = fontsLocal ? '' : ' https://fonts.googleapis.com https://fonts.gstatic.com';
-const csp = `default-src 'self' app:; script-src 'self' app: 'unsafe-inline'; style-src 'self' app: 'unsafe-inline'${g}; font-src 'self' app: data:${g}; img-src 'self' app: data: blob:; connect-src 'self' app:`;
+const csp = `default-src 'self' app:; script-src 'self' app: 'unsafe-inline' blob:; style-src 'self' app: 'unsafe-inline'${g}; font-src 'self' app: data:${g}; img-src 'self' app: data: blob:; connect-src 'self' app:`;
 swap('<meta charset="utf-8">', `<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="${csp}">`);
 fs.writeFileSync(path.join(OUT, 'index.html'), html);
 console.log('已生成', path.relative(SRC, OUT));
