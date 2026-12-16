@@ -126,6 +126,8 @@ body.touch #br{bottom:calc(max(30px,env(safe-area-inset-bottom)) + 178px)}
 body.touch #prompt{bottom:44%}
 body.touch #money{font-size:30px}
 
+/* 矮窗口：暂停菜单里只留按钮 */
+@media (max-height:640px){#pause .keys{display:none}}
 /* 大屏电脑：界面跟着放大一些 */
 @media (min-height:900px){
   body:not(.touch) #clock{font-size:21px}
@@ -226,6 +228,7 @@ body.touch #money{font-size:30px}
     <h2>暂停</h2>
     <button id="resumeBtn" class="main">继续游戏</button>
     <button id="qualBtn">画质：高</button>
+    <button id="dmgBtn">车辆受损：正常</button>
     <button id="soundBtn">声音：开</button>
     <button id="fullBtn">全屏</button>
     <button id="resetBtn">清除存档，重新开始</button>

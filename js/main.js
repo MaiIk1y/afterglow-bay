@@ -49,7 +49,7 @@ const KF = [
   [24, 0x070b1d, 0x1b2244, 0x8090c0, 0.28, 0x34406a, 0x1a1814, 0.55, 1],
 ].map(k => ({ t: k[0], top: new T.Color(k[1]), hor: new T.Color(k[2]), sun: new T.Color(k[3]), sunI: k[4], hs: new T.Color(k[5]), hg: new T.Color(k[6]), hemiI: k[7], night: k[8] }));
 
-function defaultSave() { return { money: 500, done: {}, best: {}, ach: {}, quality: null, sound: true }; }
+function defaultSave() { return { money: 500, done: {}, best: {}, ach: {}, quality: null, sound: true, damage: 'normal' }; }
 function loadSave() {
   const s = defaultSave();
   try {
@@ -59,6 +59,7 @@ function loadSave() {
       for (const k of ['done', 'best', 'ach']) if (raw[k] && typeof raw[k] === 'object') s[k] = raw[k];
       if (raw.quality === 'high' || raw.quality === 'low') s.quality = raw.quality;
       if (typeof raw.sound === 'boolean') s.sound = raw.sound;
+      if (raw.damage === 'low' || raw.damage === 'normal') s.damage = raw.damage;
     }
   } catch (e) { /* 无法读取存档时从头开始 */ }
   return s;
@@ -176,7 +177,7 @@ function boot(hot) {
   let saveT = 0;
   G.persist = () => {
     try {
-      localStorage.setItem(KEY, JSON.stringify({ money: G.save.money, done: G.save.done, best: G.save.best, ach: G.save.ach, quality: G.save.quality, sound: G.save.sound }));
+      localStorage.setItem(KEY, JSON.stringify({ money: G.save.money, done: G.save.done, best: G.save.best, ach: G.save.ach, quality: G.save.quality, sound: G.save.sound, damage: G.save.damage }));
     } catch (e) { /* 存储不可用时不保存 */ }
   };
   G.addMoney = n => {
@@ -241,12 +242,12 @@ function boot(hot) {
   G.crime = type => {
     if (G.state !== 'play') return;
     const p = G.playerPos, near = policeNear(p, 50);
-    const add = { hitped: near ? 1 : 0.35, hitcop: 1.2, jackcop: 1.2, carjack: near ? 1 : 0, stealcop: 1, ramcop: G.wanted < 1 ? 1 : 0.5, explode: near ? 1.5 : 1 }[type] || 0;
+    const add = { hitped: near ? 1 : 0.35, hitcop: 1.2, jackcop: 1.2, carjack: near ? 1 : 0, stealcop: 1, ramcop: G.wanted < 1 ? 1 : 0.25, explode: near ? 1.5 : 1 }[type] || 0;
     if (add <= 0) return;
     const before = Math.floor(G.wanted);
     G.setWanted(Math.min(5, G.wanted + add));
     if (G.wanted >= 1) {
-      G.alertT = Math.max(G.alertT, before >= 1 ? 2.5 : 4);
+      G.alertT = Math.max(G.alertT, before >= 1 ? 2 : 3);
       G.lastKnown.x = p.x; G.lastKnown.z = p.z; G.policeSeen = true; G.evade = 0;
     }
   };
@@ -259,12 +260,12 @@ function boot(hot) {
     }
     G.alertT -= dt;
     G.seeT -= dt;
-    if (G.seeT <= 0) { G.seeT = 0.3; G.policeSeen = G.alertT > 0 || policeNear(p, 55 + Math.floor(G.wanted) * 10); }
+    if (G.seeT <= 0) { G.seeT = 0.3; G.policeSeen = G.alertT > 0 || policeNear(p, 46 + Math.floor(G.wanted) * 8); }
     if (G.policeSeen) { G.lastKnown.x = p.x; G.lastKnown.z = p.z; G.evade = 0; }
     else {
       G.evade += dt;
       const stars = Math.floor(G.wanted);
-      if (G.evade > 6 + stars * 1.5) {
+      if (G.evade > 5 + stars) {
         G.evade = 0;
         G.wanted = stars - 1;
         G.sfx.blip();
@@ -280,14 +281,14 @@ function boot(hot) {
     let near = false;
     if (G.playerCar) {
       if (G.playerCar.speed < 1.5) {
-        for (const c of G.cars) if (c.ai && c.ai.police && !c.dead && d2(c.x, c.z, p.x, p.z) < 42) { near = true; break; }
+        for (const c of G.cars) if (c.ai && c.ai.police && !c.dead && d2(c.x, c.z, p.x, p.z) < 36) { near = true; break; }
       }
       G.bustT = near ? G.bustT + dt : Math.max(0, G.bustT - dt * 2);
-      if (G.bustT > 2.5) return busted();
+      if (G.bustT > 3.5) return busted();
     } else {
       for (const o of G.chars) if (o.kind === 'cop' && o.state === 'chase' && d2(o.x, o.z, p.x, p.z) < 1.8) { near = true; break; }
       G.bustT = near ? G.bustT + dt : Math.max(0, G.bustT - dt * 2);
-      if (G.bustT > 1.2) return busted();
+      if (G.bustT > 1.8) return busted();
       for (const c of G.cars) if (c.ai && c.ai.police && !c.dead && c.speed < 3 && d2(c.x, c.z, p.x, p.z) < 256) G.traffic.dropOfficer(c);
     }
     if (G.bustT > 0.15) G.prompt = G.playerCar ? '被警车堵住了！快开走！' : '警察要抓住你了！快跑！';
@@ -362,7 +363,11 @@ function boot(hot) {
       const o = a === pc ? b : a;
       o.hitByPlayer = G.clock;
       G.shake = Math.min(1.5, G.shake + v * 0.03);
-      if (o.ai && o.ai.police && v > 3 && G.ramCool <= 0) { G.ramCool = 2; G.crime('ramcop'); }
+      // 撞警车：没被通缉时算袭警；被追捕时只有自己主动猛撞才加星（被警车撞不算）
+      if (o.ai && o.ai.police && v > 3 && G.ramCool <= 0) {
+        if (G.wanted < 1) { G.ramCool = 2; G.crime('ramcop'); }
+        else if (pc.speed > o.speed + 4) { G.ramCool = 4; G.crime('ramcop'); }
+      }
     }
   };
   G.onCharHit = (ch, car, sp) => {
@@ -679,8 +684,8 @@ function boot(hot) {
   $('resetBtn').addEventListener('click', e => {
     const b = e.currentTarget;
     if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = '再点一次确认清除'; return; }
-    const keepQ = G.save.quality, keepS = G.save.sound;
-    Object.assign(G.save, defaultSave(), { quality: keepQ, sound: keepS });
+    const keepQ = G.save.quality, keepS = G.save.sound, keepD = G.save.damage;
+    Object.assign(G.save, defaultSave(), { quality: keepQ, sound: keepS, damage: keepD });
     G.missions.cancel();
     if (G.playerCar) G.pc.exit(true);
     G.pc.spawn(S.x, S.z, S.h);
@@ -691,6 +696,17 @@ function boot(hot) {
     pause(false);
   });
   $('mapClose').addEventListener('click', () => toggleMap(false));
+  // 车辆受损：正常 / 低（只影响玩家正在开的车）
+  const DMG = { normal: 0.55, low: 0.25 };
+  const dmgText = () => { $('dmgBtn').textContent = '车辆受损：' + (G.save.damage === 'low' ? '低' : '正常'); };
+  G.dmgMul = DMG[G.save.damage] || DMG.normal;
+  dmgText();
+  $('dmgBtn').addEventListener('click', () => {
+    G.save.damage = G.save.damage === 'low' ? 'normal' : 'low';
+    G.dmgMul = DMG[G.save.damage];
+    dmgText();
+    G.persist();
+  });
   // 全屏：只能在点击里请求，页面框架不允许时隐藏按钮或提示
   const fullBtn = $('fullBtn');
   const fullText = () => { fullBtn.textContent = document.fullscreenElement ? '退出全屏' : '全屏'; };

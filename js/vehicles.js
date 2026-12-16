@@ -12,7 +12,7 @@ export const VT = {
   kestrel: { cn: '红隼 GT', style: 'sports', len: 4.5, wid: 2.0, max: 62, acc: 15.5, grip: 7.2, turn: 2.25, mass: 1.1, hp: 100, wr: 0.36, paints: [0xd8322a, 0xffcf4a, 0x1f9aa0, 0x2b2b30, 0xf0f0ea] },
   thunder: { cn: '雷蹄', style: 'muscle', len: 4.9, wid: 2.0, max: 54, acc: 13.5, grip: 6.0, turn: 1.95, mass: 1.4, hp: 130, wr: 0.38 },
   taxi: { cn: '出租车', style: 'sedan', len: 4.6, wid: 1.9, max: 43, acc: 10, grip: 7.6, turn: 2.15, mass: 1.2, hp: 110, wr: 0.36, taxi: true, paints: [0xf2b51f] },
-  police: { cn: '巡逻警车', style: 'sedan', len: 4.8, wid: 1.95, max: 56, acc: 14, grip: 7.8, turn: 2.2, mass: 1.5, hp: 170, wr: 0.37, police: true, paints: [0xf4f4f0] },
+  police: { cn: '巡逻警车', style: 'sedan', len: 4.8, wid: 1.95, max: 47, acc: 11.5, grip: 7.8, turn: 2.2, mass: 1.5, hp: 170, wr: 0.37, police: true, paints: [0xf4f4f0] },
   mule: { cn: '骡子皮卡', style: 'pickup', len: 5.1, wid: 2.05, max: 39, acc: 8.5, grip: 6.6, turn: 1.85, mass: 1.7, hp: 150, wr: 0.42 },
   hauler: { cn: '货运厢车', style: 'van', len: 5.4, wid: 2.1, max: 33, acc: 7, grip: 6.2, turn: 1.75, mass: 2.2, hp: 180, wr: 0.4 },
 };
@@ -263,6 +263,8 @@ export class Car {
   }
   damage(d, G) {
     if (this.dead || d <= 0) return;
+    // 玩家正在开的车按设置减伤（正常 / 低受损）
+    if (G && this === G.playerCar && G.dmgMul) d *= G.dmgMul;
     this.hp -= d;
     if (this.hp <= 0) {
       this.hp = 0; this.dead = true; this.fire = 4.5;

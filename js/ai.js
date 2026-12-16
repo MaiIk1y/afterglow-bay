@@ -213,14 +213,14 @@ function drivePolice(car, dt, G) {
     }
     car.ctl.steer = steerTo(car, tx, tz);
     const psp = Math.hypot(pv.x, pv.z);
-    let ts = clamp(dist * 1.0 + psp * 1.05, 4, car.t.max * (G.wanted >= 3 ? 1 : 0.88));
+    let ts = clamp(dist * 0.7 + psp * 0.98, 4, car.t.max * (G.wanted >= 3 ? 0.95 : 0.85));
     if (dist < 9 && psp < 2.5) ts = Math.max(0, (dist - 5.5) * 1.5);
     const ang = Math.abs(wrapAngle(Math.atan2(dx, dz) - car.h));
     if (ang > 1.6 && dist < 25) ts = Math.min(ts, 8);
     applySpeed(car, ts, dt);
   } else {
     if (ai.direct) { ai.direct = false; resetRoute(car); }
-    ai.cruise = G.wanted >= 3 ? 30 : 25; ai.turnMul = 1.45; ai.lane = 1.6;
+    ai.cruise = G.wanted >= 3 ? 26 : 21; ai.turnMul = 1.45; ai.lane = 1.6;
     let [tx, tz, ts] = pursue(car, dt, G);
     car.ctl.steer = steerTo(car, tx, tz);
     const ob = obstacle(car, G, 18, 2.2);
@@ -240,7 +240,7 @@ function drivePolice(car, dt, G) {
 
 // ---------- 交通管理 ----------
 export class Traffic {
-  constructor(G) { this.G = G; this.timer = 0; this.officers = []; }
+  constructor(G) { this.G = G; this.timer = 0; this.pcool = 0; this.officers = []; }
   drive(dt) {
     const G = this.G;
     for (const car of G.cars) {
@@ -252,6 +252,7 @@ export class Traffic {
   }
   update(dt, target) {
     const G = this.G;
+    this.pcool -= dt;
     this.timer -= dt;
     if (this.timer > 0) return;
     this.timer = 0.5;
@@ -273,8 +274,9 @@ export class Traffic {
       }
     }
     for (let i = 0; i < 2 && traffic < target; i++) if (this.spawn(false)) traffic++;
-    const want = G.wanted >= 1 ? [0, 2, 3, 4, 5, 6][Math.min(5, Math.floor(G.wanted))] : 2;
-    if (police < want && this.spawn(true)) police++;
+    // 通缉时警车上限：1–2 星 2 辆，之后每星加 1；被甩掉或撞毁后隔几秒才补一辆
+    const want = G.wanted >= 1 ? [0, 2, 2, 3, 4, 5][Math.min(5, Math.floor(G.wanted))] : 2;
+    if (police < want && this.pcool <= 0 && this.spawn(true)) { police++; this.pcool = G.wanted >= 1 ? 4 : 0; }
     // 步行警察
     for (let i = this.officers.length - 1; i >= 0; i--) {
       const o = this.officers[i];
