@@ -64,7 +64,7 @@ body:not(.playing) #hud{opacity:0}
 #stars i{width:27px;height:27px;background:rgba(255,246,234,.3);clip-path:polygon(50% 0,61.8% 35%,98% 35%,68.5% 57%,79.5% 91%,50% 70%,20.5% 91%,31.5% 57%,2% 35%,38.2% 35%)}
 #stars i.on{background:var(--sun)}
 #stars i.dim{background:rgba(255,207,74,.45)}
-#bl{position:absolute;left:var(--sl);bottom:var(--sb);display:flex;flex-direction:column;gap:9px;width:clamp(124px,22vmin,178px)}
+#bl{position:absolute;left:var(--sl);bottom:var(--sb);display:flex;flex-direction:column;gap:9px;width:clamp(124px,22vmin,236px)}
 #mini{width:100%;aspect-ratio:1/1;border-radius:50%;background:#2d4033;box-shadow:0 0 0 3px rgba(255,246,234,.9),0 8px 20px rgba(0,0,0,.35)}
 .bar{height:9px;border-radius:6px;background:rgba(8,38,46,.75);overflow:hidden;box-shadow:0 0 0 2px rgba(255,246,234,.5)}
 .bar i{display:block;height:100%;width:100%;background:var(--coral);transition:width .25s}
@@ -126,6 +126,21 @@ body.touch #br{bottom:calc(max(30px,env(safe-area-inset-bottom)) + 178px)}
 body.touch #prompt{bottom:44%}
 body.touch #money{font-size:30px}
 
+/* 大屏电脑：界面跟着放大一些 */
+@media (min-height:900px){
+  body:not(.touch) #clock{font-size:21px}
+  body:not(.touch) #money{font-size:46px}
+  body:not(.touch) #stars i{width:32px;height:32px}
+  body:not(.touch) #tl{width:min(420px,58vw)}
+  body:not(.touch) #obj,body:not(.touch) #prompt{font-size:17px}
+  body:not(.touch) .toast{font-size:16px}
+  body:not(.touch) #area{font-size:40px}
+  body:not(.touch) #speedo{min-width:190px}
+  body:not(.touch) #spd{font-size:56px}
+  body:not(.touch) #carName{font-size:15px}
+  body:not(.touch) #bSub{font-size:19px}
+}
+
 @keyframes blink{50%{opacity:.35}}
 @keyframes pop{from{transform:translateX(-50%) scale(.9)}to{transform:translateX(-50%) scale(1)}}
 @keyframes slide{from{opacity:0;transform:translateX(-14px)}}
@@ -143,7 +158,7 @@ body.touch #money{font-size:30px}
     <button id="startBtn" disabled>正在加载 3D 引擎…</button>
     <dl class="keys dk">
       <dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>走路、开车（方向键也行）</dd>
-      <dt><kbd>鼠标</kbd></dt><dd>转动视角，点一下画面锁定鼠标</dd>
+      <dt><kbd>鼠标</kbd></dt><dd>转动视角（点一下画面锁定鼠标），滚轮拉近拉远</dd>
       <dt><kbd>Shift</kbd></dt><dd>奔跑</dd>
       <dt><kbd>空格</kbd></dt><dd>跳；开车时是手刹，可以漂移</dd>
       <dt><kbd>F</kbd></dt><dd>上车、下车、抢车</dd>
@@ -212,6 +227,7 @@ body.touch #money{font-size:30px}
     <button id="resumeBtn" class="main">继续游戏</button>
     <button id="qualBtn">画质：高</button>
     <button id="soundBtn">声音：开</button>
+    <button id="fullBtn">全屏</button>
     <button id="resetBtn">清除存档，重新开始</button>
     <dl class="keys dk">
       <dt><kbd>F</kbd></dt><dd>上车、下车、抢车</dd>

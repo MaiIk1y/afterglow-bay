@@ -20,6 +20,7 @@ export class Input {
     this.joy = { id: null, x0: 0, y0: 0, x: 0, y: 0 };
     this.lookId = null; this.lx = 0; this.ly = 0;
     this.drag = false;
+    this.wheel = 0;
     this.gpPrev = [];
     this.onUnlock = null;
     this.enabled = false;
@@ -41,6 +42,12 @@ export class Input {
       }
     });
     window.addEventListener('mouseup', () => { this.drag = false; });
+    // 滚轮：镜头拉近拉远
+    canvas.addEventListener('wheel', e => {
+      if (!this.enabled) return;
+      e.preventDefault();
+      this.wheel += Math.sign(e.deltaY);
+    }, { passive: false });
     window.addEventListener('mousemove', e => {
       if (this.locked || this.drag) { this.mdx += e.movementX || 0; this.mdy += e.movementY || 0; }
     });
@@ -121,6 +128,8 @@ export class Input {
     let sprint = h.has('sprint'), jump = h.has('jump');
     let lookX = this.mdx, lookY = this.mdy;
     this.mdx = 0; this.mdy = 0;
+    const zoom = this.wheel;
+    this.wheel = 0;
     if (this.joy.id !== null) {
       mx += this.joy.x; my -= this.joy.y;
       steer += this.joy.x;
@@ -155,7 +164,7 @@ export class Input {
       sprint, jump, hb: jump, lookX, lookY,
       jumpEdge: this.edges.has('jump'), enter: this.edges.has('enter'), action: this.edges.has('action'),
       horn: this.edges.has('horn'), map: this.edges.has('map'), pause: this.edges.has('pause'),
-      cam: this.edges.has('cam'), time: h.has('time'),
+      cam: this.edges.has('cam'), zoom, time: h.has('time'),
     };
     this.edges.clear();
     return st;

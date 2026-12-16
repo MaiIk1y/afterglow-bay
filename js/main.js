@@ -1,7 +1,7 @@
 // 主程序：场景与灯光、各系统装配、游戏循环、昼夜、通缉、死亡与被捕、存档
 import { U, skyMat, glowMat } from './materials.js';
 import { buildWorld, districtAt, losBlocked } from './world.js';
-import { Car, Wheels, collideCars, flashPolice, VT, randomPaint } from './vehicles.js';
+import { Car, Wheels, collideCars, flashPolice, VT, respray } from './vehicles.js';
 import { People, PedManager, updatePed, carCharCollisions, knockDown, flee } from './people.js';
 import { Traffic } from './ai.js';
 import { FX } from './fx.js';
@@ -536,9 +536,7 @@ function boot(hot) {
           else if (G.wanted >= 1 && G.policeSeen) G.hud.toast('警察正盯着你，先甩开视线再来！', 'warn');
           else {
             G.addMoney(-300);
-            let np = car.paint, k = 0;
-            while (np === car.paint && k++ < 12) np = randomPaint(car.type);
-            car.setPaint(np);
+            car.setPaint(respray(car.type, car.paint));
             car.hp = car.t.hp;
             G.setWanted(0); G.maxStars = 0;
             G.sfx.cash();
@@ -693,6 +691,18 @@ function boot(hot) {
     pause(false);
   });
   $('mapClose').addEventListener('click', () => toggleMap(false));
+  // 全屏：只能在点击里请求，页面框架不允许时隐藏按钮或提示
+  const fullBtn = $('fullBtn');
+  const fullText = () => { fullBtn.textContent = document.fullscreenElement ? '退出全屏' : '全屏'; };
+  if (!document.fullscreenEnabled) fullBtn.style.display = 'none';
+  fullBtn.addEventListener('click', () => {
+    const fail = () => { fullBtn.textContent = '这里不能全屏，可以按 F11'; };
+    try {
+      if (document.fullscreenElement) { const p = document.exitFullscreen(); if (p && p.catch) p.catch(() => {}); }
+      else { const p = document.documentElement.requestFullscreen(); if (p && p.catch) p.catch(fail); }
+    } catch (e) { fail(); }
+  });
+  document.addEventListener('fullscreenchange', fullText);
   $('qualBtn').textContent = '画质：' + (qName === 'high' ? '高' : '低');
   $('soundBtn').textContent = '声音：' + (G.save.sound !== false ? '开' : '关');
   window.addEventListener('pointerdown', e => {

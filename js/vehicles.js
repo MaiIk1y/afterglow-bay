@@ -18,6 +18,11 @@ export const VT = {
 };
 export const TRAFFIC_MIX = ['pebble', 'pebble', 'lumen', 'lumen', 'lumen', 'taxi', 'taxi', 'thunder', 'kestrel', 'mule', 'mule', 'hauler'];
 export const randomPaint = type => pick(VT[type].paints || PAINTS);
+// 车行喷漆：换成别的颜色；出租车、警车这类固定涂装就从普通色里挑
+export const respray = (type, cur) => {
+  const own = (VT[type].paints || PAINTS).filter(p => p !== cur);
+  return pick(own.length ? own : PAINTS.filter(p => p !== cur));
+};
 
 const GLASS = 0x1c2a38, DARK = 0x26272b, HEAD = 0xfff2cf, TAIL = 0xff2a22;
 const geoCache = new Map();

@@ -251,6 +251,7 @@ export class CamRig {
       this.idle = 0;
     } else this.idle += dt;
     if (st.cam) this.zoom = this.zoom === 1 ? 1.45 : this.zoom === 1.45 ? 0.72 : 1;
+    if (st.zoom) this.zoom = clamp(this.zoom * Math.pow(1.12, st.zoom), 0.6, 2.2);
     const car = G.playerCar;
     let tx, ty, tz, want, fov = 62;
     if (car) {
