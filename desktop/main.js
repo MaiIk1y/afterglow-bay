@@ -44,7 +44,24 @@ app.on('second-instance', () => {
   win.focus();
 });
 app.whenReady().then(() => {
-  Menu.setApplicationMenu(null);
+  if (process.platform === 'darwin') {
+    // macOS 要有应用菜单，Cmd+Q 退出、Cmd+H 隐藏、Ctrl+Cmd+F 全屏这些快捷键才能用
+    Menu.setApplicationMenu(Menu.buildFromTemplate([
+      { label: app.name, submenu: [
+        { role: 'about', label: '关于晚霞湾' },
+        { type: 'separator' },
+        { role: 'hide', label: '隐藏晚霞湾' },
+        { role: 'hideOthers', label: '隐藏其他' },
+        { role: 'unhide', label: '全部显示' },
+        { type: 'separator' },
+        { role: 'quit', label: '退出晚霞湾' },
+      ] },
+      { label: '窗口', submenu: [
+        { role: 'togglefullscreen', label: '进入或退出全屏' },
+        { role: 'minimize', label: '最小化' },
+      ] },
+    ]));
+  } else Menu.setApplicationMenu(null);
   // 游戏里没有输入框，关掉拼写检查，也就不会去网上下载词典
   session.defaultSession.setSpellCheckerEnabled(false);
   session.defaultSession.setSpellCheckerLanguages([]);

@@ -46,7 +46,9 @@ export class Input {
     canvas.addEventListener('wheel', e => {
       if (!this.enabled) return;
       e.preventDefault();
-      this.wheel += Math.sign(e.deltaY);
+      // 鼠标滚轮一格（约 100 像素）算一档；触控板的连续小滚动按比例累加，不会一划就拉到底
+      const k = e.deltaMode === 1 ? 1 / 3 : e.deltaMode === 2 ? 1 : 1 / 100;
+      this.wheel += clamp(e.deltaY * k, -1, 1);
     }, { passive: false });
     window.addEventListener('mousemove', e => {
       if (this.locked || this.drag) { this.mdx += e.movementX || 0; this.mdy += e.movementY || 0; }

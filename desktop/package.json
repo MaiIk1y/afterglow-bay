@@ -10,7 +10,8 @@
     "build-app": "node build.mjs",
     "start": "node build.mjs && electron .",
     "dist:win": "node build.mjs && electron-builder --win --x64",
-    "dist:linux": "node build.mjs && electron-builder --linux --x64"
+    "dist:linux": "node build.mjs && electron-builder --linux --x64",
+    "dist:mac": "node build.mjs && electron-builder --mac && node mac-universal.mjs"
   },
   "build": {
     "appId": "bay.afterglow.game",
@@ -57,7 +58,22 @@
       "zh-CN",
       "en-US",
       "ja"
-    ]
+    ],
+    "mac": {
+      "executableName": "晚霞湾",
+      "icon": "icon.png",
+      "category": "public.app-category.games",
+      "target": [
+        {
+          "target": "dir",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "identity": null
+    }
   },
   "devDependencies": {
     "electron": "^45.7.0",

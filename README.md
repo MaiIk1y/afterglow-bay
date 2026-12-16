@@ -12,14 +12,22 @@ python3 -m http.server 8000
 
 然后在浏览器打开 <http://localhost:8000>。推荐用电脑上的 Chrome 或 Edge。three.js 和字体从网上加载，需要联网。
 
-## 桌面版（Windows .exe）
+## 桌面版（Windows / Mac）
 
-`desktop/` 文件夹用 Electron 把游戏打包成 Windows 程序。three.js 和游戏里用到的字体都打进了程序，断网也能玩，运行时不会联网。存档保存在这台电脑上（`%APPDATA%\晚霞湾`）。
+`desktop/` 文件夹用 Electron 把游戏打包成电脑程序。three.js 和游戏里用到的字体都打进了程序，断网也能玩，运行时不会联网。存档保存在这台电脑上（Windows 在 `%APPDATA%\晚霞湾`，Mac 在 `~/Library/Application Support/晚霞湾`）。暂停菜单里多一个「退出游戏」。
+
+**Windows**
 
 - `AfterglowBay-<版本>-portable.exe`：单个文件，双击就能玩，不用安装。每次启动要先解压几秒，这时会显示启动画面。
 - `AfterglowBay-<版本>-win-x64.zip`：解压后运行里面的 `AfterglowBay.exe`，启动更快。
 - 程序没有数字签名，第一次运行时 Windows 可能提示「Windows 已保护你的电脑」，点「更多信息」，再点「仍要运行」。
-- 桌面版按 F11 全屏，暂停菜单里多一个「退出游戏」。
+- 按 F11 全屏。
+
+**Mac**
+
+- `AfterglowBay-<版本>-mac.zip`：解压出「晚霞湾」，拖进「应用程序」。Intel 和 Apple 芯片（M1 及以后）都能用，需要 macOS 13 或更新。
+- 没有苹果开发者签名和公证（只有 ad-hoc 签名），第一次打开会被拦下：去「系统设置 → 隐私与安全性」，点「仍要打开」。如果提示「已损坏，无法打开」，在终端运行 `xattr -dr com.apple.quarantine /Applications/晚霞湾.app`。zip 里的「打开方法.txt」也写了这些步骤。
+- 全屏用菜单「窗口 → 进入或退出全屏」或 Control+Command+F，Command+Q 退出。
 
 自己打包需要 Node.js 18 以上，并且能连上 npm 和 GitHub：
 
@@ -29,6 +37,8 @@ npm install
 npm run dist:win
 ```
 
+Mac 版用 `npm run dist:mac`：先分别打出 Intel 版和 Apple 芯片版，再由 `mac-universal.mjs` 合成通用版、做 ad-hoc 签名、打成 zip。在 Mac 上用系统自带的 lipo、codesign、ditto；在 Linux 上要另装 `llvm-lipo`（apt 包 `llvm`）、[rcodesign](https://github.com/indygreg/apple-platform-rs/releases)（apple-codesign）和 python3，签名由 `check-mac-sign.py` 逐项核对，zip 由 `zip-mac.py` 打包（中文文件名标成 UTF-8，保留符号链接）。
+
 产物在 `desktop/dist/` 里。`npm start` 可以直接在本机打开桌面版。要带安装程序的版本，可以在 `desktop/package.json` 里把打包目标换成 `nsis`，在 Windows 电脑上打包（在 Linux 上打需要 Wine）。
 
 ## 操作
@@ -37,7 +47,7 @@ npm run dist:win
 |---|---|---|
 | W A S D / 方向键 | 左半屏拖动 | 走路、开车 |
 | 鼠标（点画面锁定） | 右半屏滑动 | 转动视角 |
-| 滚轮 | | 拉近、拉远镜头 |
+| 滚轮 / 触控板双指上下滑 | | 拉近、拉远镜头 |
 | Shift | 摇杆推到底 | 奔跑 |
 | 空格 | 跳 | 跳；开车时是手刹（可漂移） |
 | F | 车 | 上车、下车、抢车 |
@@ -71,13 +81,13 @@ npm run dist:win
 | `js/nav.js` | 导航：在路口网格上找最短路线、自设导航点 |
 | `js/hud.js` `js/input.js` `js/audio.js` `js/fx.js` | 界面与地图、键鼠/触屏/手柄输入、合成音效、粒子与刹车印 |
 | `js/const.js` `js/util.js` `js/geo.js` | 常量、工具函数、合并几何体 |
-| `desktop/` | 桌面版：Electron 主程序、打包脚本（复制游戏、内置 three.js 和字体子集）、图标和启动画面 |
+| `desktop/` | 桌面版：Electron 主程序、打包脚本（复制游戏、内置 three.js 和字体子集）、Mac 通用版合并与签名核对脚本、图标和启动画面 |
 
 ## 测试情况
 
 用 Playwright（Chromium + 软件 WebGL）跑过以下流程：启动、步行、上车、驾驶、通缉与警车出动、大地图、四个任务从接到完成、死亡后医院重生、被捕后警局重生、车行喷漆清通缉、暂停菜单（画质、声音、清除存档）、导航路线与大地图点选导航点，1920×1080 电脑屏幕（界面会随屏幕放大、滚轮缩放、全屏按钮），以及手机竖屏和横屏布局。控制台没有报错。
 
-桌面版在 Linux 上用同一套代码打包实测过：能启动和开始游戏，字体、three.js 都从本地加载，「退出游戏」能关掉程序，重启后存档还在，运行时没有任何对外网络请求。Windows 版的 exe 是在 Linux 上交叉打包的，还没在 Windows 电脑上实际运行过。
+桌面版在 Linux 上用同一套代码打包实测过：能启动和开始游戏，字体、three.js 都从本地加载，「退出游戏」能关掉程序，重启后存档还在，运行时没有任何对外网络请求。Windows 版的 exe 是在 Linux 上交叉打包的，还没在 Windows 电脑上实际运行过。Mac 版同样是在 Linux 上交叉打包的：两种芯片的程序都合进了通用版，签名用自己写的脚本逐项核对过（每个架构的页哈希、Info.plist 和资源清单的绑定、嵌套代码），从 zip 解压出的副本和原件完全一致；但还没在 Mac 上实际运行过。
 
 一帧约 70 次绘制调用、21 万个三角形，普通显卡应该能跑满 60 帧。不过还没在真机上实测。
 
@@ -88,6 +98,6 @@ npm run dist:win
 1. **新任务**（未开始）：「追车拦截」，开车追上逃跑的厢车，把它撞停；「外卖连送」，一次送 3 单，共用一个倒计时，每单送到就结算。两个任务各有新的联系人。
 2. **车库**（未开始）：花约 $3000 买下，可以存 3 辆车（车型和颜色写进存档），走到门口按 E 选车开出来。
 3. **电台和天气**（未开始）：在车里按 R 换台，音乐由程序实时合成，是原创的；天气会下雨，路面湿了会反光、抓地力稍低，暂停菜单里可以选「自动 / 晴 / 雨」。
-4. 做完后跑一遍回归测试，更新在线试玩页面，重新打包桌面版。
+4. 做完后跑一遍回归测试，更新在线试玩页面，重新打包桌面版（Windows 和 Mac）。
 
 其他想法：在真机（电脑和手机）上试玩，调整驾驶手感、警察难度和任务报酬；以后也可以用 Unity 做正式版（需要先决定是否在云端登录 Unity 账号）。
