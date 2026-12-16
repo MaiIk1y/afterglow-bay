@@ -735,6 +735,12 @@ function boot(hot) {
     } catch (e) { fail(); }
   });
   document.addEventListener('fullscreenchange', fullText);
+  // 桌面版（Electron）才有「退出游戏」
+  if (window.desktop && window.desktop.quit) {
+    const qb = $('quitBtn');
+    qb.hidden = false;
+    qb.addEventListener('click', () => { G.persist(); window.desktop.quit(); });
+  }
   $('qualBtn').textContent = '画质：' + (qName === 'high' ? '高' : '低');
   $('soundBtn').textContent = '声音：' + (G.save.sound !== false ? '开' : '关');
   window.addEventListener('pointerdown', e => {

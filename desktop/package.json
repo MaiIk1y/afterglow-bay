@@ -1,0 +1,67 @@
+{
+  "name": "afterglow-bay",
+  "productName": "晚霞湾",
+  "version": "0.1.0",
+  "description": "晚霞湾 Afterglow Bay：在电脑上玩的 3D 开放世界城市沙盒（桌面版）",
+  "author": "Afterglow Bay",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "build-app": "node build.mjs",
+    "start": "node build.mjs && electron .",
+    "dist:win": "node build.mjs && electron-builder --win --x64",
+    "dist:linux": "node build.mjs && electron-builder --linux --x64"
+  },
+  "build": {
+    "appId": "bay.afterglow.game",
+    "executableName": "AfterglowBay",
+    "files": [
+      "main.js",
+      "preload.js",
+      "icon.png",
+      "app/**/*"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "icon": "icon.png",
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "AfterglowBay-${version}-win-x64.${ext}"
+    },
+    "portable": {
+      "artifactName": "AfterglowBay-${version}-portable.${ext}",
+      "splashImage": "splash.bmp"
+    },
+    "linux": {
+      "target": [
+        "dir"
+      ],
+      "icon": "icon.png",
+      "category": "Game"
+    },
+    "electronLanguages": [
+      "zh-CN",
+      "en-US",
+      "ja"
+    ]
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "three": "^0.128.0"
+  }
+}
