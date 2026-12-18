@@ -1,6 +1,6 @@
 // 主程序：场景与灯光、各系统装配、游戏循环、昼夜与天气、通缉、死亡与被捕、设置、存档
 import { U, skyMat, glowMat } from './materials.js';
-import { buildWorld, districtAt, losBlocked } from './world.js';
+import { buildWorld, districtAt, losBlocked, groundAt } from './world.js';
 import { Car, Wheels, collideCars, flashPolice, VT, respray, PARK_MIX, CAR_LIGHT } from './vehicles.js';
 import { People, PedManager, updatePed, carCharCollisions, knockDown, flee } from './people.js';
 import { Traffic } from './ai.js';
@@ -219,6 +219,7 @@ function boot(hot) {
   headlights.count = 0;
   scene.add(headlights);
   const hlObj = new T.Object3D();
+  hlObj.rotation.order = 'YXZ';
 
   // ---------- 小工具 ----------
   const frustum = new T.Frustum(), projM = new T.Matrix4(), sphere = new T.Sphere();
@@ -710,8 +711,10 @@ function boot(hot) {
       }
       if (nightEff > 0.05 && hl < HL_MAX && !c.dead && (c.driver || c === G.playerCar) && dd < 160 * 160) {
         const L = c.t.len / 2 + 5;
-        hlObj.position.set(c.x + s * L, c.y + 0.06, c.z + co * L);
-        hlObj.rotation.set(0, c.h, 0);
+        // 光斑贴着前面的路面：高度取那里的地面，跟车身一起俯仰、侧倾（山路上不会插进坡里或者悬空）
+        const hx = c.x + s * L, hz = c.z + co * L;
+        hlObj.position.set(hx, (c.y > 0.5 || c.tpitch ? groundAt(hx, hz, false, c.y) : c.y) + 0.06, hz);
+        hlObj.rotation.set(c.tpitch, c.h, c.troll || 0);
         hlObj.scale.set(5.6, 1, 10.5);
         hlObj.updateMatrix();
         headlights.setMatrixAt(hl++, hlObj.matrix);
@@ -1058,7 +1061,7 @@ function boot(hot) {
   };
   requestAnimationFrame(frame);
   // 测试用：不画画面，直接把模拟往前推 dt 秒（自动化测试检查车流、行人用）
-  G.__step = dt => step(dt, NEUTRAL);
+  G.__step = (dt, inp) => step(dt, inp ? Object.assign({}, NEUTRAL, inp) : NEUTRAL);
   startBtn.disabled = false;
   startBtn.textContent = '进入晚霞湾';
   document.body.classList.add('ready');

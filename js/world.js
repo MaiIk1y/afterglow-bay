@@ -8,6 +8,8 @@ import { U, buildingMat, groundMat, slabMat, grassMat, pavingMat, yardMat, vcMat
 import { buildDetails } from './details.js';
 import { buildFlora } from './flora.js';
 import { buildRoadMeshes } from './roadmesh.js';
+import { terrainH, onTerrain } from './terrain.js';
+import { layoutHills, buildHills } from './hills.js';
 const T = window.THREE;
 
 const PAL = {
@@ -52,9 +54,9 @@ export function layout() {
   const pk = a => a[Math.floor(R() * a.length)];
   const net = buildNet();
   const L = {
-    blocks: [], cellBlk: [], bld: { tower: [], normal: [], house: [], rib: [] }, roofs: [], props: [],
+    blocks: [], cellBlk: [], bld: { tower: [], normal: [], house: [], rib: [], villa: [] }, roofs: [], props: [],
     trees: [], palms: [], pines: [], lamps: [], umbrellas: [], slabs: [], grass: [], paving: [], yards: [],
-    ponds: [], boxes: [], parking: [], signs: [], hills: [], places: { givers: [] }, outer: [], net,
+    ponds: [], boxes: [], parking: [], signs: [], places: { givers: [] }, outer: [], net,
   };
   let curK = 'mid';
   const col = (x0, z0, x1, z1, h, y0 = 0) => L.boxes.push({ x0, z0, x1, z1, h, y0 });
@@ -332,7 +334,19 @@ export function layout() {
   const xw = CITY.beachX, xe = CITY.eastX, zn = CITY.northZ;
   const zq0 = ZL[NZ].z + ZL[NZ].p.hw, zq1 = zq0 + 4;
   slab(null, xw, zn, xw + 4, zq1);
-  slab(null, xw + 4, zn, xe - 4, zn + 4);
+  // 山脚路北边的人行道：盘山路穿过的地方断开
+  {
+    const gaps = [];
+    for (const e of net.edges) {
+      if (!e.hill || net.nodes[e.a].gj !== 0) continue;
+      const p = e.pts.find(q => q[2] < zn + 2) || e.pts[1];
+      gaps.push([p[0] - e.hw - 1, p[0] + e.hw + 1]);
+    }
+    gaps.sort((a, b) => a[0] - b[0]);
+    let x = xw + 4;
+    for (const [g0, g1] of gaps) { if (g0 > x) slab(null, x, zn, g0, zn + 4); x = Math.max(x, g1); }
+    slab(null, x, zn, xe - 4, zn + 4);
+  }
   const zHwy = ZL.find(l => l.name === '晚霞大道').z;
   slab(null, xe - 4, zn, xe, zHwy - 7);
   slab(null, xe - 4, zHwy + 7, xe, zq1);
@@ -392,21 +406,14 @@ export function layout() {
   col(BOUNDS.x0 - BIGW, BOUNDS.z0 - BIGW, BOUNDS.x1 + BIGW, BOUNDS.z0, 200);
   col(BOUNDS.x0 - BIGW, BOUNDS.z1, BOUNDS.x1 + BIGW, BOUNDS.z1 + BIGW, 200);
 
-  // ---- 郊外树林、北边的山坡、远山 ----
+  // ---- 东郊的树林（北边的山另外按地形种） ----
   const rampClear = (x, z) => !RAMPS.some(rp => Math.abs(x - rp.x) < 14 && z > rp.z - 8 && z < rp.z + 110);
   const hwyClear = (x, z) => !(x > xe && Math.abs(z - zHwy) < 16);
-  for (let k = 0; k < 520; k++) {
-    let x, z;
-    if (k % 3 === 0) { x = r(xe + 6, BOUNDS.x1 - 4); z = r(BOUNDS.z0 + 4, CITY.quayZ - 6); }
-    else { x = r(-60, BOUNDS.x1 - 4); z = r(BOUNDS.z0 + 4, zn - 8); }
+  for (let k = 0; k < 174; k++) {
+    const x = r(xe + 6, BOUNDS.x1 - 4), z = r(zn + 8, CITY.quayZ - 6);
     if (!rampClear(x, z) || !hwyClear(x, z)) continue;
     if (R() < 0.6) { pine(x, z, r(0.8, 1.5)); col(x - 0.35, z - 0.35, x + 0.35, z + 0.35, 4); }
     else tree(x, z, r(1, 1.6));
-  }
-  for (let k = 0; k < 34; k++) {
-    const a = -Math.PI * 0.68 + (k / 33) * Math.PI * 0.86;
-    const rad = r(1000, 1200);
-    L.hills.push({ x: 600 + Math.cos(a) * rad, z: 300 + Math.sin(a) * rad, s: r(130, 230), h: r(45, 110), c: pk([0x4b6b45, 0x5a7650, 0x6b7a55, 0x56684c]) });
   }
 
   // ---- 地点：起点、任务联系人 ----
@@ -452,6 +459,8 @@ export function layout() {
   L.places.paper = { x: bp.bx0 - 1.5, z: kz, kiosk: { x: bp.bx0 + 3.35, z: kz } };
   col(bp.bx0 + 2.7, kz - 1.4, bp.bx0 + 4, kz + 1.4, 2.6);
   L.signs.push({ text: '晚霞日报', sub: 'AFTERGLOW DAILY', x: bp.bx0 + 2.64, y: 3.3, z: kz, w: 3.4, h: 1.2, ry: -Math.PI / 2, bg: '#f4f1ea', fg: '#1d3f7a' });
+  // 北部山区：别墅、天文台、电视塔、望海台、山林；最后烘焙地形
+  layoutHills(L, net, col);
   return L;
 }
 
@@ -518,7 +527,8 @@ export function collideCircle(p, r, y = 0) {
 export function pointBlocked(x, z, minH = 3) {
   const a = grid.cell(x, z);
   if (!a) return false;
-  for (const b of a) if (b.h > minH && x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && b.x1 - b.x0 > 1.2) return true;
+  // 高度按盒子自己的底算（山上的东西底不在 0 米）
+  for (const b of a) if (b.h - (b.y0 > 0 ? b.y0 : 0) > minH && x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && b.x1 - b.x0 > 1.2) return true;
   return false;
 }
 // 视线检测（警察能否看到玩家）
@@ -526,6 +536,14 @@ export function losBlocked(x1, z1, x2, z2) {
   const dx = x2 - x1, dz = z2 - z1, L = Math.hypot(dx, dz);
   const n = Math.ceil(L / 3);
   for (let i = 1; i < n; i++) if (pointBlocked(x1 + (dx * i) / n, z1 + (dz * i) / n)) return true;
+  // 山里：两头人眼高度的连线被山包挡住也算看不见（城里是平地，两头都在城里就不用查）
+  if (onTerrain(x1, z1) || onTerrain(x2, z2)) {
+    const y1 = groundAt(x1, z1, true) + 1.6, y2 = groundAt(x2, z2, true) + 1.6;
+    for (let i = 1; i < n; i++) {
+      const f = i / n, x = x1 + dx * f, z = z1 + dz * f;
+      if (onTerrain(x, z) && terrainH(x, z) > y1 + (y2 - y1) * f) return true;
+    }
+  }
   return false;
 }
 // 相机射线：返回最近命中距离
@@ -561,7 +579,7 @@ export function rampHeight(x, z) {
   }
   return 0;
 }
-// 地面高度：栈桥、跳台、人行道（路缘石 15 厘米，车开上去也会颠一下）。
+// 地面高度：栈桥、跳台、山区地形、人行道（路缘石 15 厘米，车开上去也会颠一下）。
 // y 是查询者现在的高度（以后有了高架桥，按它判断在桥上还是桥下）
 let CB = null, OUTER = [];
 export function groundAt(x, z, ped, y = 0) {
@@ -571,6 +589,10 @@ export function groundAt(x, z, ped, y = 0) {
   }
   const rh = rampHeight(x, z);
   if (rh > 0) return rh;
+  if (onTerrain(x, z)) {
+    const h = terrainH(x, z);
+    if (h === h) return h > 0 ? h : 0;
+  }
   if (CB) {
     const i = colAt(x), j = rowAt(z);
     if (i >= 0 && i < NX && j >= 0 && j < NZ) {
@@ -658,8 +680,8 @@ export function buildWorld(scene, quality) {
   W.blockAt = (x, z) => blockAt(L.blocks, x, z);
   const hi = quality === 'high';
 
-  // 地面与海：西边和南边是海，地面平面盖住城区、沙滩、港口和郊外
-  const gx0 = CITY.seaX - 8, gx1 = BOUNDS.x1 + 340, gz0 = BOUNDS.z0 - 340, gz1 = CITY.quayZ + 8;
+  // 地面与海：西边和南边是海，地面平面盖住城区、沙滩、港口和东郊；北边的山和出城以东的远山是地形网格
+  const gx0 = CITY.seaX - 8, gx1 = 1310, gz0 = CITY.northZ, gz1 = CITY.quayZ + 8;
   const ground = new T.Mesh(new T.PlaneGeometry(gx1 - gx0, gz1 - gz0), groundMat());
   ground.rotation.x = -Math.PI / 2;
   ground.position.set((gx0 + gx1) / 2, 0, (gz0 + gz1) / 2);
@@ -688,7 +710,7 @@ export function buildWorld(scene, quality) {
   // 建筑：每栋楼带上种子和标志位（阳台朝向、门朝向），细节部件（阳台、空调外机、屋顶设备、坡屋顶、门廊……）按同一套规则摆
   const det = buildDetails(scene, L, hi);
   W.anim.push(...det.anim);
-  for (const kind of ['tower', 'normal', 'house', 'rib']) {
+  for (const kind of ['tower', 'normal', 'house', 'rib', 'villa']) {
     const g = BOX0.clone();
     g.setAttribute('iSeed', new T.InstancedBufferAttribute(new Float32Array(det.seeds[kind]), 2));
     inst(scene, g, buildingMat(kind), L.bld[kind], (o, b) => { o.position.set(b.x, b.base, b.z); o.scale.set(b.w, b.h, b.d); }, true, true);
@@ -699,14 +721,14 @@ export function buildWorld(scene, quality) {
 
   // 路灯 + 夜间光池
   const poleGeo = new T.CylinderGeometry(0.08, 0.12, 6.6, 6).translate(0, 3.3, 0);
-  inst(scene, poleGeo, std(0x3b4048, 0.5, 0.6), L.lamps, (o, l) => { o.position.set(l.x, 0.15, l.z); }, hi, false);
+  inst(scene, poleGeo, std(0x3b4048, 0.5, 0.6), L.lamps, (o, l) => { o.position.set(l.x, (l.y || 0) + 0.15, l.z); }, hi, false);
   inst(scene, BOX0, std(0x3b4048, 0.5, 0.6), L.lamps, (o, l) => {
-    o.position.set(l.x + l.dx * 0.8, 6.5, l.z + l.dz * 0.8); o.scale.set(Math.abs(l.dx) * 1.7 + 0.1, 0.1, Math.abs(l.dz) * 1.7 + 0.1);
+    o.position.set(l.x + l.dx * 0.8, (l.y || 0) + 6.5, l.z + l.dz * 0.8); o.scale.set(Math.abs(l.dx) * 1.7 + 0.1, 0.1, Math.abs(l.dz) * 1.7 + 0.1);
   }, false, false);
   W.lampHeadMat = new T.MeshBasicMaterial({ color: lin(0x8a8a80) });
-  inst(scene, BOX0, W.lampHeadMat, L.lamps, (o, l) => { o.position.set(l.x + l.dx * 1.6, 6.36, l.z + l.dz * 1.6); o.scale.set(0.55, 0.16, 0.55); }, false, false);
+  inst(scene, BOX0, W.lampHeadMat, L.lamps, (o, l) => { o.position.set(l.x + l.dx * 1.6, (l.y || 0) + 6.36, l.z + l.dz * 1.6); o.scale.set(0.55, 0.16, 0.55); }, false, false);
   // 灯头的光晕（夜里才看得见，正对镜头）
-  inst(scene, new T.PlaneGeometry(1, 1), haloMat(), L.lamps.map(l => ({ x: l.x + l.dx * 1.6, z: l.z + l.dz * 1.6, c: 0xffd9a8 })), (o, l) => { o.position.set(l.x, 6.2, l.z); o.scale.set(4.2, 4.2, 4.2); }, false, false);
+  inst(scene, new T.PlaneGeometry(1, 1), haloMat(), L.lamps.map(l => ({ x: l.x + l.dx * 1.6, y: l.y || 0, z: l.z + l.dz * 1.6, c: 0xffd9a8 })), (o, l) => { o.position.set(l.x, l.y + 6.2, l.z); o.scale.set(4.2, 4.2, 4.2); }, false, false);
   // 路灯照到地面、墙脚的光：画在一张俯视图上，地面和墙的着色器去查
   lampLightMap(L.lamps);
 
@@ -719,8 +741,8 @@ export function buildWorld(scene, quality) {
     m.position.set(p.x, 0.2, p.z);
     scene.add(m);
   }
-  // 远山
-  inst(scene, new T.IcosahedronGeometry(1, 3), std(0xffffff, 0.95), L.hills, (o, h) => { o.position.set(h.x, -h.h * 0.15, h.z); o.scale.set(h.s, h.h, h.s * 0.8); }, false, false);
+  // 山区：地形、别墅的院子和泳池、天文台、电视塔、望海台、石头
+  buildHills(scene, L);
 
   // ---- 静态地标（合并为一个网格） ----
   const S = new GeoBuilder();

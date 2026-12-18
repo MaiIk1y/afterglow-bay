@@ -1,6 +1,7 @@
 // 按城市规划搭出道路网：不规则网格上的街道和大道、过河的桥、港口的路、东郊公路
 import { RoadNet, setNet } from './roads.js';
 import { XL, ZL, NX, NZ, PROFILE, CITY, hasV, hasH, isBridge } from './city.js';
+import { HILL_ROADS, HILL, spline, profile } from './terrain.js';
 
 export function buildNet() {
   const net = new RoadNet();
@@ -27,7 +28,29 @@ export function buildNet() {
   net.edge(at(NX, jE), exit, PROFILE.rural, { name: '东郊公路', pts });
   net.exit = exit;
   net.gridNode = (i, j) => ids.get(i + ',' + j);
+  addHillRoads(net, at);
   net.finalize();
   setNet(net);
   return net;
+}
+
+// 北部山区的盘山路：控制点连成样条，高度按地形取、限坡；路口和断头路附近放平
+function addHillRoads(net, at) {
+  const named = {};
+  net.hillNodes = named;
+  for (const R of HILL_ROADS) {
+    const xz = spline(R.pts, 6);
+    const end = ref => {
+      if (ref.startsWith('grid ')) { const [i, j] = ref.slice(5).split(',').map(Number); return { id: at(i, j), y: 0 }; }
+      if (named[ref] !== undefined) return { id: named[ref], y: net.nodes[named[ref]].y };
+      return { id: null, name: ref, y: null };
+    };
+    const A = end(R.from), B = end(R.to);
+    const pr = profile(xz, A.y, B.y, HILL.flatJ, R.end ? HILL.flatEnd : HILL.flatJ);
+    const n = xz.length;
+    if (A.id === null) A.id = named[A.name] = net.node(xz[0][0], xz[0][1], pr.y[0], { hill: A.name });
+    if (B.id === null) B.id = named[B.name] = net.node(xz[n - 1][0], xz[n - 1][1], pr.y[n - 1], { hill: B.name });
+    const pts = xz.map((p, i) => [p[0], pr.y[i], p[1]]);
+    net.edge(A.id, B.id, PROFILE.hill, { name: R.name, pts, hill: true });
+  }
 }

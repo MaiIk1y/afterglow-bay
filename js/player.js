@@ -1,6 +1,7 @@
 // 玩家：步行、跳跃、上下车与抢车、驾驶输入；第三人称相机
 import { Char, PLAYER_LOOK, knockDown, flee, updatePed, gaitStep } from './people.js';
 import { collideCircle, groundAt, rayHit } from './world.js';
+import { onTerrain, terrainSlope } from './terrain.js';
 import { clamp, damp, dampAngle, lerp, d2, rand } from './util.js';
 import { ZL } from './city.js';
 const T = window.THREE;
@@ -98,6 +99,11 @@ export class Player {
     ch.x = tmp.x; ch.z = tmp.z;
     const g = groundAt(ch.x, ch.z, true);
     if (g - ch.y > 0.55) { ch.x = ox; ch.z = oz; ch.vx *= 0.3; ch.vz *= 0.3; }
+    // 山上太陡的坡（超过约 45°）爬不上去
+    else if (ch.grounded && onTerrain(ch.x, ch.z)) {
+      const sl = terrainSlope(ch.x, ch.z), sp = Math.hypot(ch.vx, ch.vz);
+      if (sl && sp > 0.2 && (sl[0] * ch.vx + sl[1] * ch.vz) / sp > 1.0) { ch.x = ox; ch.z = oz; ch.vx *= 0.3; ch.vz *= 0.3; }
+    }
 
     const g2 = groundAt(ch.x, ch.z, true);
     if (ch.grounded) {
@@ -283,6 +289,17 @@ export class CamRig {
     let cx = tx + dx * this.cur, cy = ty + dy * this.cur, cz = tz + dz * this.cur;
     const g = groundAt(cx, cz, false) + 0.4;
     if (cy < g) cy = g;
+    // 山里：人和相机之间隔着山包，就把相机抬高到能看见人为止（沿视线取几个点看地面高度）
+    if (onTerrain(tx, tz) || onTerrain(cx, cz)) {
+      let lift = 0;
+      for (let k = 1; k <= 6; k++) {
+        const f = k / 7, gy = groundAt(tx + (cx - tx) * f, tz + (cz - tz) * f, false) + 0.35;
+        const ry = ty + (cy - ty) * f;
+        if (gy > ry) lift = Math.max(lift, (gy - ry) / f);
+      }
+      this.lift = damp(this.lift || 0, Math.min(lift, 8), lift > (this.lift || 0) ? 12 : 3, dt);
+    } else this.lift = damp(this.lift || 0, 0, 3, dt);
+    cy += this.lift;
     const sh = G.shake;
     if (sh > 0.01) { cx += (Math.random() - 0.5) * sh * 0.5; cy += (Math.random() - 0.5) * sh * 0.5; cz += (Math.random() - 0.5) * sh * 0.5; }
     if (this.blend < 1) {

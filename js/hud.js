@@ -3,6 +3,7 @@ import { PIER, PLAT, RAMPS, WHEEL } from './const.js';
 import { CITY } from './city.js';
 import { fmtMoney, fmtTime, clamp } from './util.js';
 import { WP_COLOR } from './nav.js';
+import { terrainH } from './terrain.js';
 
 const $ = id => document.getElementById(id);
 const MAPC = {
@@ -23,6 +24,7 @@ function buildMap(W) {
   R(CITY.beachX, CITY.portZ, CITY.eastX + 4, CITY.quayZ, MAPC.quay);
   R(X0, Z0, CITY.seaX, Z1, MAPC.water);
   R(CITY.seaX, CITY.quayZ, X1, Z1, MAPC.water);
+  shadeHills(g, cv.width, Math.min(cv.height, Math.ceil((CITY.northZ - Z0) * S) + 1), S, X0, Z0);
   // 道路：每段路按它的宽度画一条粗线（方头，路口处正好补满），断头路尽头画个圆
   g.lineCap = 'square'; g.lineJoin = 'round'; g.strokeStyle = MAPC.road;
   for (const e of net.edges) {
@@ -44,7 +46,58 @@ function buildMap(W) {
   R(PIER.x0, PIER.z0, PIER.x1, PIER.z1, MAPC.pier);
   R(PLAT.x0, PLAT.z0, PLAT.x1, PLAT.z1, MAPC.pier);
   for (const r of RAMPS) R(r.x - r.wid / 2, Math.min(r.z, r.z + r.dz * r.len), r.x + r.wid / 2, Math.max(r.z, r.z + r.dz * r.len), '#f2b632');
+  // 山上：别墅、露台、泳池、天文台和电视塔的广场
+  const H = L.hill;
+  if (H) {
+    const disc = (x, z, r, c) => { g.fillStyle = c; g.beginPath(); g.arc((x - X0) * S, (z - Z0) * S, r * S, 0, Math.PI * 2); g.fill(); };
+    if (H.obs) disc(H.obs.x, H.obs.z, H.obs.r, MAPC.plaza);
+    if (H.tv) disc(H.tv.x, H.tv.z, 14.6, MAPC.plaza);
+    for (const d of H.drives) R(d.x0, d.z0, d.x1, d.z1, '#8d8a82');
+    for (const d of H.decks) R(d.x0, d.z0, d.x1, d.z1, d.wood ? MAPC.pier : '#9c937f');
+    for (const o of L.bld.villa) R(o.x - o.w / 2, o.z - o.d / 2, o.x + o.w / 2, o.z + o.d / 2, MAPC.bld);
+    for (const p of H.pools) R(p.x0, p.z0, p.x1, p.z1, '#4fb3cf');
+  }
   return { cv, S, X0, Z0 };
+}
+
+// 北边的山：按海拔上色（低处深绿，越高越偏枯黄，陡坡发灰），西北来的光打出山体明暗，每 10 米一条淡淡的等高线
+function shadeHills(g, W, Hp, S, X0, Z0) {
+  if (Hp <= 0) return;
+  const hs = new Float32Array(W * Hp);
+  for (let py = 0; py < Hp; py++) for (let px = 0; px < W; px++) {
+    const h = terrainH(X0 + (px + 0.5) / S, Z0 + (py + 0.5) / S);
+    hs[py * W + px] = h === h ? h : -1;
+  }
+  const img = g.getImageData(0, 0, W, Hp), d = img.data;
+  const stops = [[0, 45, 64, 51], [24, 58, 80, 54], [50, 84, 92, 62], [90, 112, 108, 82], [160, 128, 122, 100]];
+  const lx = -0.5, ly = 0.7, lz = -0.5, flat = ly / Math.hypot(lx, ly, lz);
+  const at = (px, py) => hs[Math.min(Hp - 1, Math.max(0, py)) * W + Math.min(W - 1, Math.max(0, px))];
+  for (let py = 0; py < Hp; py++) for (let px = 0; px < W; px++) {
+    const h = hs[py * W + px];
+    if (!(h > 0.05)) continue;
+    const x = X0 + (px + 0.5) / S;
+    const gx = (at(px + 2, py) - at(px - 2, py)) * S / 4, gz = (at(px, py + 2) - at(px, py - 2)) * S / 4;
+    let k = 0;
+    while (k < stops.length - 2 && h > stops[k + 1][0]) k++;
+    const a = stops[k], b = stops[k + 1], t = Math.min(1, Math.max(0, (h - a[0]) / (b[0] - a[0])));
+    let r = a[1] + (b[1] - a[1]) * t, gg = a[2] + (b[2] - a[2]) * t, bb = a[3] + (b[3] - a[3]) * t;
+    const sl = Math.hypot(gx, gz), rk = Math.min(1, Math.max(0, (sl - 0.35) / 0.3));
+    r += (104 - r) * rk; gg += (102 - gg) * rk; bb += (96 - bb) * rk;
+    // 海边低处是沙滩
+    if (x < 10 && h < 2.5) { const sd = 1 - h / 2.5; r += (201 - r) * sd; gg += (180 - gg) * sd; bb += (138 - bb) * sd; }
+    // 山体明暗：平地正好是原色
+    const nl = Math.hypot(gx, 1, gz), dot = (-gx * lx + ly - gz * lz) / (nl * Math.hypot(lx, ly, lz));
+    let sh = Math.min(1.35, Math.max(0.5, dot / flat));
+    // 等高线
+    const c0 = Math.floor(h / 10);
+    if (Math.floor(at(px + 1, py) / 10) !== c0 || Math.floor(at(px, py + 1) / 10) !== c0) sh *= 0.86;
+    // 和城市的草地衔接：很低的地方慢慢过渡回原来的底色
+    const f = Math.min(1, h / 1.5), i = (py * W + px) * 4;
+    d[i] = d[i] + (Math.min(255, r * sh) - d[i]) * f;
+    d[i + 1] = d[i + 1] + (Math.min(255, gg * sh) - d[i + 1]) * f;
+    d[i + 2] = d[i + 2] + (Math.min(255, bb * sh) - d[i + 2]) * f;
+  }
+  g.putImageData(img, 0, 0);
 }
 
 const hex = c => '#' + c.toString(16).padStart(6, '0');
@@ -329,6 +382,9 @@ export class HUD {
     if (P.lockup) pin(P.lockup.x, P.lockup.z, own ? LOCKUP : 'rgba(143,179,201,0.6)', own ? '车库' : '车库（$3,000）', 't', 0.38);
     for (const r of RAMPS) pin(r.x, r.z + r.len / 2, '#f2b632', '特技跳台');
     pin(WHEEL.x, WHEEL.z, '#ff6a4d', '摩天轮');
+    if (P.observatory) pin(P.observatory.x, P.observatory.z, '#c3d6e6', '云顶天文台', 't', 0.38);
+    if (P.tvtower) pin(P.tvtower.x, P.tvtower.z, '#e8574a', '电视塔', 't', 0.38);
+    if (P.viewpoint) pin(P.viewpoint.x, P.viewpoint.z, '#c9a46a', '望海台', 'r', 0.38);
     if (!M.active) for (const gv of M.givers) if (!mk || mk.giver !== gv.id) pin(gv.x, gv.z, hex(gv.color), gv.name);
     if (mk) pin(mk.x, mk.z, GOLD, `主线 · 第 ${mk.n} 章`, 'b', 0.55);
     for (const t of M.targets()) {

@@ -38,6 +38,8 @@ float h21(vec2 p){ p = fract(p * vec2(234.34, 435.345)); p += dot(p, p + 34.23);
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y); }
 float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++){ s += a * vn(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; } return s; }
+// 每一层转个角度的 fbm：大块的斑块不会顺着网格方向长成方块
+float fbmR(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++){ s += a * vn(p); p = mat2(1.6, -1.2, 1.2, 1.6) * p + vec2(1.7, 9.2); a *= 0.5; } return s; }
 // 抗锯齿的矩形遮罩：f 是格子里的坐标，a、b 是矩形两个角，aa 是这个像素的坐标变化量
 float rect(vec2 f, vec2 a, vec2 b, vec2 aa){
   vec2 s = smoothstep(a - aa, a + aa, f) * (1.0 - smoothstep(b - aa, b + aa, f));
@@ -476,6 +478,60 @@ glow = mix(amb * 0.06 + wl * lit * 0.22, inter, lod * uQ) * win * (1.0 - Fr) * 0
 glow += door * uNight * vec3(1.0, 0.75, 0.45) * 0.15;
 lampK = 1.0 - win * 0.8;`,
 
+  // 山上的别墅：一层一个体块；每个开间按种子挑落地玻璃、实墙条窗或石材贴面，顶上一圈压顶
+  villa: `${WALL}
+vec3 wallC = diffuseColor.rgb;
+float nb = max(1.0, floor(faceW / 4.0 + 0.5));
+float bw = faceW / nb;
+float fh = vSize.y;
+vec2 c = vec2(along / bw, (y - baseY) / fh);
+vec2 aa = fwidth(c) + 1e-4;
+vec2 f = fract(c), id = floor(c);
+float lod = clamp(1.8 - max(aa.x, aa.y) * 4.0, 0.0, 1.0);
+float fid = fx ? (ln.x > 0.0 ? 1.0 : 3.0) : (ln.z > 0.0 ? 2.0 : 0.0);
+float pick = h21(vec2(id.x, fid) + vSeed * 13.1);
+// 朝马路的那一面（标志位）多是实墙，背面（看风景的一面）多是玻璃
+float front = 1.0 - step(0.5, abs(fid - mod(floor(vFlags + 0.5), 4.0)));
+pick = mix(pick, pick * 0.55, front);
+float stone = step(0.86, pick);
+float glassBay = step(0.3, pick) * (1.0 - stone);
+float slotBay = 1.0 - step(0.3, pick);
+float topBand = 0.45 / fh;
+float g0 = rect(f, vec2(0.035, 0.0), vec2(0.965, 1.0 - topBand), aa) * glassBay;
+float s0 = rect(f, vec2(0.12, 0.42), vec2(0.88, 0.76), aa) * slotBay;
+float win = (g0 + s0) * wall * step(y, vTop - 0.3);
+float frame = (rect(f, vec2(0.015, 0.0), vec2(0.985, 1.0 - topBand + 0.025), aa) - rect(f, vec2(0.035, 0.0), vec2(0.965, 1.0 - topBand), aa)) * glassBay * wall;
+frame += aline(f.x - 0.5, 0.01) * g0 * wall * lod;
+vec3 wcol = wallC * (0.9 + 0.12 * vn(vec2(along, y) * 1.3)) * (0.96 + 0.06 * vn(vec2(along, y) * 9.0));
+vec2 sc = vec2(along / 0.9 + step(1.0, mod(floor((y - baseY) / 0.3), 2.0)) * 0.5, (y - baseY) / 0.3);
+float sl = clamp(1.0 - max(fwidth(sc.x), fwidth(sc.y)) * 1.5, 0.0, 1.0);
+vec3 stoneC = mix(vec3(0.3, 0.27, 0.23), vec3(0.46, 0.42, 0.36), h21(floor(sc) + vSeed)) * (0.85 + 0.25 * vn(sc * 3.0));
+float joint = (aline(fract(sc.x) - 0.5, 0.03) + aline(fract(sc.y) - 0.5, 0.05)) * sl;
+stoneC *= 1.0 - joint * 0.35;
+wcol = mix(wcol, stoneC, stone * wall);
+float coping = step(vTop - 0.32, y) * wall;
+wcol = mix(wcol, min(wallC * 1.1, vec3(1.0)), coping);
+wcol *= baseAO;
+vec3 col = wcol;
+col = mix(col, vec3(0.05, 0.055, 0.06), clamp(frame, 0.0, 1.0));
+vec3 tint = mix(vec3(0.5, 0.6, 0.62), vec3(0.44, 0.5, 0.5), h21(vec2(vSeed, 3.3)));
+col = mix(col, tint * 0.24, win);
+col = mix(col, roofC, top);
+diffuseColor.rgb = col;
+rough_ = mix(0.8, 0.04 + 0.05 * h21(id + fid + 2.1), win);
+metal_ = mix(mix(0.0, 0.5, clamp(frame, 0.0, 1.0)), 0.72, win);
+bumpW = (tA * (h21(id + fid + 1.3) - 0.5) + vec3(0.0, h21(id + 7.7) - 0.5, 0.0)) * 0.05 * win * lod;
+vec3 V = normalize(vWP - uCam);
+vec3 amb = uSkyH * (1.0 - uNight) * 1.3 + 0.01;
+float wr = h21(vec2(id.x + fid * 7.0, id.y) + vSeed * 5.3);
+float lit = step(0.3, wr) * uNight;
+vec3 wl = mix(vec3(1.0, 0.7, 0.42), vec3(1.0, 0.86, 0.66), step(0.6, fract(wr * 3.1)));
+vec3 inter = vec3(0.0);
+if (win * lod * uQ > 0.001) inter = interior(f * vec2(bw, fh), vec2(bw, fh), 5.0, V, -tA, wn, wr, wl, lit, amb, 0.0);
+float Fr = 0.12 + 0.88 * pow(1.0 - clamp(dot(-V, wn), 0.0, 1.0), 5.0);
+glow = mix(amb * 0.06 + wl * lit * 0.25, inter, lod * uQ) * win * (1.0 - Fr) * 0.8;
+lampK = 1.0 - win * 0.8;`,
+
   // 仓库 / 集装箱：瓦楞铁皮（法线起伏）、锈迹、仓库大门
   rib: `${WALL}
 vec3 base = diffuseColor.rgb;
@@ -558,6 +614,53 @@ lampK = 1.6;`);
   // 地面在最底下：往后推一点，路面、院子贴在它上面也不会闪
   m.polygonOffset = true; m.polygonOffsetFactor = 2; m.polygonOffsetUnits = 4;
   return m;
+}
+
+// 山地：草坡（山上更干、更黄）、成片的灌木、陡坡露出岩石、海边的沙子；路灯光照不按高度衰减（地形就是地面）
+export function terrainMat() {
+  const m = patched('terrain', `
+vec2 p = vWP.xz;
+float hgt = vWP.y;
+float slope = 1.0 - normalize(vWN).y;
+float dcam = distance(vWP, uCam);
+vec2 wq = p + 46.0 * vec2(vn(p * 0.009) - 0.5, vn(p * 0.009 + 17.0) - 0.5);
+vec3 grass = vec3(0.12, 0.2, 0.05) * (0.8 + 0.3 * vn(p * 0.2)) * (0.9 + 0.2 * vn(p * 2.0));
+grass = mix(grass, vec3(0.2, 0.17, 0.08), smoothstep(0.55, 0.8, fbmR(wq * 0.05)) * 0.6);
+float dry = smoothstep(14.0, 60.0, hgt) * smoothstep(0.32, 0.68, fbmR(wq * 0.012 + 3.0));
+grass = mix(grass, vec3(0.26, 0.2, 0.09) * (0.85 + 0.3 * vn(p * 0.7)), dry * 0.75);
+float shrub = smoothstep(0.47, 0.66, fbmR(wq * 0.03 + 7.0)) * (1.0 - smoothstep(0.3, 0.55, slope)) * smoothstep(1.5, 4.0, hgt);
+shrub *= 0.45 + 0.55 * smoothstep(0.3, 0.7, vn(p * 0.32));
+grass = mix(grass, vec3(0.05, 0.075, 0.032) * (0.6 + 0.8 * vn(p * 1.1)), shrub * 0.75);
+vec3 rock = vec3(0.16, 0.15, 0.135) * (0.7 + 0.5 * vn(p * 0.8 + hgt * 0.3)) * (0.85 + 0.3 * vn(vec2(p.x + p.y, hgt) * 2.5));
+rock = mix(rock, vec3(0.2, 0.17, 0.13), smoothstep(0.4, 0.8, vn(vec2(p.x - p.y, hgt * 2.0) * 0.3)) * 0.5);
+float rk = smoothstep(0.26, 0.45, slope + (vn(p * 0.15) - 0.5) * 0.2);
+vec3 col = mix(grass, rock, rk);
+float sand = (1.0 - smoothstep(1.0, 3.2, hgt + rk * 3.0)) * (1.0 - smoothstep(-20.0, 20.0, p.x));
+float wetS = 1.0 - smoothstep(0.0, 0.6, hgt);
+vec3 sandC = mix(vec3(0.68, 0.56, 0.36), vec3(0.36, 0.3, 0.2), wetS) * (0.93 + 0.07 * vn(p * 5.0) + 0.05 * vn(p * 0.3));
+col = mix(col, sandC, sand);
+col *= 1.0 - uWet * 0.3;
+diffuseColor.rgb = col;
+rough_ = mix(mix(0.95, 0.82, rk), mix(0.95, 0.4, wetS), sand);
+rough_ = mix(rough_, rough_ * 0.75, uWet);
+metal_ = 0.0;
+vec2 luv = (vWP.xz - uLampBox.xy) / uLampBox.zw;
+if (luv.x > 0.0 && luv.y > 0.0 && luv.x < 1.0 && luv.y < 1.0) glow += col * texture2D(uLampMap, luv).rgb * 1.4 * uNight;
+lampK = 0.0;`);
+  m.polygonOffset = true; m.polygonOffsetFactor = 2; m.polygonOffsetUnits = 4;
+  return m;
+}
+// 泳池水面：池底的光斑，夜里池灯亮着
+export function poolMat() {
+  return patched('pool', `
+vec2 p = vWP.xz;
+float t = uTime;
+float caus = pow(abs(sin(p.x * 3.1 + sin(p.y * 2.3 + t * 1.3) * 1.5 + t) * sin(p.y * 2.7 + sin(p.x * 1.9 - t * 1.1) * 1.4 - t * 0.8)), 2.0);
+vec3 col = mix(vec3(0.01, 0.2, 0.28), vec3(0.12, 0.48, 0.55), caus * 0.5);
+diffuseColor.rgb = col;
+rough_ = 0.03; metal_ = 0.0;
+glow = vec3(0.04, 0.3, 0.42) * uNight * (0.55 + 0.45 * caus);
+lampK = 0.0;`);
 }
 
 // 人行道：方砖缝、每块砖深浅不同；每块人行道四边一圈路缘石

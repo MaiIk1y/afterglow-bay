@@ -161,8 +161,13 @@ export function buildDetails(scene, L, hi) {
     wall: [], para: [], metal: [], glass: [], pent: [], mast: [], red: [], path: [], lawn: [],
     ac: [], hvac: [], tank: [], bulk: [], solar: [], dish: [],
   };
-  const seeds = { tower: [], normal: [], house: [], rib: [] };
+  const seeds = { tower: [], normal: [], house: [], rib: [], villa: [] };
   for (const b of L.bld.rib) seeds.rib.push(seedOf(b.x, b.z), 0);
+  // 山上的别墅：标志位是门朝哪面；平顶一圈矮矮的压顶
+  for (const b of L.bld.villa) {
+    seeds.villa.push(seedOf(b.x, b.z), b.fid || 0);
+    ring(K.para, b, b.base + b.h, 0.3, 0.22, 0xe6e2da);
+  }
   // 屋顶上已有的东西（布局里随机放的机房、桅杆）先占位
   const occOf = new Map();
   const roofs = L.bld.tower.concat(L.bld.normal);

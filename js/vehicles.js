@@ -1,6 +1,7 @@
 // 载具：车型数据、写实车身模型（carmodel.js）、街机物理、车辆间碰撞
 import { carModel, makeCarMat, setCarPaint, GLASS_MAT, wheelGeos, partMat, contactShadowMat, STYLES } from './carmodel.js';
 import { collideCircle, groundAt } from './world.js';
+import { onTerrain, terrainSlope } from './terrain.js';
 import { clamp, damp, pick } from './util.js';
 const T = window.THREE;
 
@@ -85,7 +86,7 @@ export class Car {
     this.x = x; this.z = z; this.h = h; this.y = groundAt(x, z, false, y);
     this.vx = 0; this.vz = 0; this.vy = 0; this.av = 0;
     this.steer = 0; this.vf = 0; this.slip = 0; this.spin = 0;
-    this.roll = 0; this.pitch = 0; this.tpitch = 0; this.accP = 0;
+    this.roll = 0; this.troll = 0; this.pitch = 0; this.tpitch = 0; this.accP = 0;
     this.grounded = true; this.air = 0; this.lastImpact = 0;
     this.hp = this.t.hp; this.dead = false; this.fire = 0; this.exploded = false;
     this.sleep = true; this.active = true; this.siren = false;
@@ -109,6 +110,9 @@ export class Car {
     const thr = this.dead ? 0 : c.thr, hb = this.dead || c.hb;
     this.steer = damp(this.steer, this.dead ? 0 : c.steer, 8, dt);
     const vf0 = vf;
+    // 山坡：重力沿坡面的分量（上坡减速、下坡加速）；路面的坡度小于滑行阻力，停在坡上不会自己溜
+    const onT = onTerrain(this.x, this.z), sl = onT ? terrainSlope(this.x, this.z) : null;
+    if (this.grounded && sl) { const up = sl[0] * s + sl[1] * co; vf -= 9.8 * up / Math.sqrt(1 + up * up) * dt; }
     if (this.grounded) {
       if (thr > 0.01) {
         if (vf < -0.5) vf += BRAKE * thr * dt;
@@ -139,6 +143,15 @@ export class Car {
     this.x += this.vx * dt;
     this.z += this.vz * dt;
 
+    // 山坡太陡（顺着走的方向超过约 33°）车开不上去，像撞上土坡：退回去，往坡上的速度去掉
+    if (this.grounded && onT) {
+      const sl2 = terrainSlope(this.x, this.z), sp = Math.hypot(this.vx, this.vz);
+      if (sl2 && sp > 0.3 && (sl2[0] * this.vx + sl2[1] * this.vz) / sp > 0.65) {
+        this.x = ox; this.z = oz;
+        const gm = Math.hypot(sl2[0], sl2[1]), nx = sl2[0] / gm, nz = sl2[1] / gm, vu = this.vx * nx + this.vz * nz;
+        if (vu > 0) { this.vx -= vu * 1.2 * nx; this.vz -= vu * 1.2 * nz; this.impact(vu * 0.6, G); }
+      }
+    }
     // 高度：跳台、栈桥；台阶太高视为墙
     let g = groundAt(this.x, this.z, false, this.y);
     if (g - this.y > 0.6) {
@@ -213,13 +226,19 @@ export class Car {
     if (this.grounded) {
       const gF = groundAt(this.x + s * hl, this.z + co * hl, false, this.y), gB = groundAt(this.x - s * hl, this.z - co * hl, false, this.y);
       this.tpitch = -Math.atan2(gF - gB, hl * 2);
+      // 山坡上横着走：车身跟着左右地面的高低差侧倾
+      if (onTerrain(this.x, this.z)) {
+        const hw = t.wid * 0.5;
+        const gL = groundAt(this.x + co * hw, this.z - s * hw, false, this.y), gR = groundAt(this.x - co * hw, this.z + s * hw, false, this.y);
+        this.troll = damp(this.troll, Math.atan2(gL - gR, t.wid), 10, 1 / 60);
+      } else this.troll = damp(this.troll, 0, 10, 1 / 60);
     } else {
       this.tpitch = damp(this.tpitch, clamp(-this.vy * 0.025, -0.35, 0.35), 3, 1 / 60);
     }
     const rollT = clamp(-this.steer * Math.abs(this.vf) * 0.0045 + this.slip * 0.006, -0.08, 0.08);
     this.roll = damp(this.roll, rollT, 8, 1 / 60);
     m.position.set(this.x, this.y, this.z);
-    m.rotation.set(this.tpitch + this.accP, this.h, this.roll);
+    m.rotation.set(this.tpitch + this.accP, this.h, this.roll + this.troll);
     // 刹车灯、夜间车灯（有人开的车才亮）
     const u = this.mat.userData.u, c = this.ctl;
     const braking = !this.dead && (c.hb || (c.thr < -0.05 && this.vf > 0.5) || (c.thr > 0.05 && this.vf < -0.5));
@@ -263,7 +282,7 @@ export class Wheels {
         this.sp.center.set(c.x, c.y + 0.6, c.z); this.sp.radius = 4;
         if (cam.position.distanceToSquared(this.sp.center) > 320 * 320 || !this.fr.intersectsSphere(this.sp)) continue;
       }
-      this.e.set(c.tpitch + c.accP, c.h, c.roll * 0.3, 'YXZ');
+      this.e.set(c.tpitch + c.accP, c.h, c.roll * 0.3 + c.troll, 'YXZ');
       B.makeRotationFromEuler(this.e);
       B.setPosition(c.x, c.y, c.z);
       for (let w = 0; w < 4; w++) {
