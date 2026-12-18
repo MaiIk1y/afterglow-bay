@@ -57,6 +57,17 @@ function buildMap(W) {
     for (const o of L.bld.villa) R(o.x - o.w / 2, o.z - o.d / 2, o.x + o.w / 2, o.z + o.d / 2, MAPC.bld);
     for (const p of H.pools) R(p.x0, p.z0, p.x1, p.z1, '#4fb3cf');
   }
+  // 高架快速路和匝道：盖在街区、河道上面，深色描边、橙黄色路面
+  g.lineCap = 'butt';
+  for (const pass of [0, 1]) for (const e of net.edges) {
+    if (!e.deck) continue;
+    g.lineWidth = (e.hw * 2 + (pass ? 0 : 2.6)) * S;
+    g.strokeStyle = pass ? (e.kind === 'ramp' ? '#d6a24e' : '#e9b452') : 'rgba(18,24,30,0.8)';
+    g.beginPath();
+    e.pts.forEach((p, i) => { const sx = (p[0] - X0) * S, sy = (p[2] - Z0) * S; if (i) g.lineTo(sx, sy); else g.moveTo(sx, sy); });
+    g.stroke();
+  }
+  g.lineCap = 'square';
   return { cv, S, X0, Z0 };
 }
 

@@ -1,7 +1,7 @@
 // 载具：车型数据、写实车身模型（carmodel.js）、街机物理、车辆间碰撞
 import { carModel, makeCarMat, setCarPaint, GLASS_MAT, wheelGeos, partMat, contactShadowMat, STYLES } from './carmodel.js';
 import { collideCircle, groundAt } from './world.js';
-import { onTerrain, terrainSlope } from './terrain.js';
+import { onTerrain, terrainSlope, terrainH } from './terrain.js';
 import { clamp, damp, pick } from './util.js';
 const T = window.THREE;
 
@@ -110,9 +110,15 @@ export class Car {
     const thr = this.dead ? 0 : c.thr, hb = this.dead || c.hb;
     this.steer = damp(this.steer, this.dead ? 0 : c.steer, 8, dt);
     const vf0 = vf;
-    // 山坡：重力沿坡面的分量（上坡减速、下坡加速）；路面的坡度小于滑行阻力，停在坡上不会自己溜
-    const onT = onTerrain(this.x, this.z), sl = onT ? terrainSlope(this.x, this.z) : null;
-    if (this.grounded && sl) { const up = sl[0] * s + sl[1] * co; vf -= 9.8 * up / Math.sqrt(1 + up * up) * dt; }
+    // 山坡、高架的坡道：重力沿坡面的分量（上坡减速、下坡加速）；路面的坡度小于滑行阻力，停在坡上不会自己溜。
+    // 山区里开在高架桥上的时候不算桥下山坡的坡度
+    const onT = onTerrain(this.x, this.z) && this.y - terrainH(this.x, this.z) < 0.5, sl = onT ? terrainSlope(this.x, this.z) : null;
+    let up = 0;
+    if (this.grounded) {
+      if (sl) up = sl[0] * s + sl[1] * co;
+      else if (this.y > 0.3) up = clamp((groundAt(this.x + s * 1.5, this.z + co * 1.5, false, this.y) - groundAt(this.x - s * 1.5, this.z - co * 1.5, false, this.y)) / 3, -0.3, 0.3);
+    }
+    if (up) vf -= 9.8 * up / Math.sqrt(1 + up * up) * dt;
     if (this.grounded) {
       if (thr > 0.01) {
         if (vf < -0.5) vf += BRAKE * thr * dt;
@@ -227,7 +233,7 @@ export class Car {
       const gF = groundAt(this.x + s * hl, this.z + co * hl, false, this.y), gB = groundAt(this.x - s * hl, this.z - co * hl, false, this.y);
       this.tpitch = -Math.atan2(gF - gB, hl * 2);
       // 山坡上横着走：车身跟着左右地面的高低差侧倾
-      if (onTerrain(this.x, this.z)) {
+      if (onTerrain(this.x, this.z) && this.y - terrainH(this.x, this.z) < 0.5) {
         const hw = t.wid * 0.5;
         const gL = groundAt(this.x + co * hw, this.z - s * hw, false, this.y), gR = groundAt(this.x - co * hw, this.z + s * hw, false, this.y);
         this.troll = damp(this.troll, Math.atan2(gL - gR, t.wid), 10, 1 / 60);

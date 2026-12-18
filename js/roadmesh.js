@@ -46,11 +46,14 @@ class Buf {
 
 export function buildRoadMeshes(scene, net) {
   const mat = roadMat();
-  const chunks = new Map();
-  const at = (x, z) => {
-    const k = Math.floor(x / CH) + ',' + Math.floor(z / CH);
-    let b = chunks.get(k);
-    if (!b) chunks.set(k, (b = new Buf()));
+  // 匝道和主线在分流、合流处叠在一起：匝道的路面往后推一点，让主线的路面和标线盖在上面
+  const matR = roadMat();
+  matR.polygonOffset = true; matR.polygonOffsetFactor = 1; matR.polygonOffsetUnits = 2;
+  const chunks = new Map(), chunksR = new Map();
+  const at = (x, z, ramp) => {
+    const k = Math.floor(x / CH) + ',' + Math.floor(z / CH), M = ramp ? chunksR : chunks;
+    let b = M.get(k);
+    if (!b) M.set(k, (b = new Buf()));
     return b;
   };
 
@@ -59,9 +62,12 @@ export function buildRoadMeshes(scene, net) {
     const u0 = e.ra, u1 = e.len - e.rb;
     if (u1 - u0 < 0.3) continue;
     const mid = net.pointAt(e, (u0 + u1) / 2);
-    const B = at(mid.x, mid.z);
+    const B = at(mid.x, mid.z, e.kind === 'ramp');
     const fl = (net.nodes[e.a].junc ? 1 : 0) | (net.nodes[e.b].junc ? 2 : 0) | (e.oneway ? 4 : 0) | (CROSS.has(e.kind) ? 8 : 0);
-    const K = [KIND[e.kind] ?? 0, fl, e.park || 0, e.edge || 0];
+    // 快速路、匝道没有路边停车，那一位存路灯的相位（freeway.js 排的灯）
+    const st = e.kind === 'ramp' ? 40 : 45;
+    const ph = e.lampPh !== undefined ? ((((e.ra + e.lampPh) % st) + st) % st) : e.park || 0;
+    const K = [KIND[e.kind] ?? 0, fl, ph, e.edge || 0];
     const S = [[u0, -1]];
     for (let k = 1; k < e.pts.length - 1; k++) if (e.cum[k] > u0 + 0.05 && e.cum[k] < u1 - 0.05) S.push([e.cum[k], k]);
     S.push([u1, -1]);
@@ -104,8 +110,8 @@ export function buildRoadMeshes(scene, net) {
     for (let k = 1; k < h.length - 1; k++) B.tri(i0, i0 + k, i0 + k + 1);
   }
 
-  for (const B of chunks.values()) {
-    const m = B.mesh(mat);
+  for (const [M, mt] of [[chunks, mat], [chunksR, matR]]) for (const B of M.values()) {
+    const m = B.mesh(mt);
     scene.add(m);
     CHUNKS.push(m);
   }

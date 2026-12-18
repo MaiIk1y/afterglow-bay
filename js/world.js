@@ -10,6 +10,7 @@ import { buildFlora } from './flora.js';
 import { buildRoadMeshes } from './roadmesh.js';
 import { terrainH, onTerrain } from './terrain.js';
 import { layoutHills, buildHills } from './hills.js';
+import { layoutFreeway, buildFreeway, deckAt, deckRay } from './freeway.js';
 const T = window.THREE;
 
 const PAL = {
@@ -162,11 +163,43 @@ export function layout() {
     L.yards.push(box(b.x0, b.z0, b.x1, b.z1));
   };
   const DOCK = { x: 300, z: 894 };
+  // 快速路、匝道贴着地面的那几段（离地 0.6 米以内）：河边绿化带的人行道和草地给它们让开
+  const lowDecks = [];
+  for (const e of net.edges) {
+    if (!e.deck) continue;
+    let q = null;
+    const m = e.hw + 0.8;
+    for (const p of e.pts) {
+      if (p[1] < 0.6) {
+        if (!q) q = { x0: p[0] - m, x1: p[0] + m, z0: p[2] - m, z1: p[2] + m };
+        else { q.x0 = Math.min(q.x0, p[0] - m); q.x1 = Math.max(q.x1, p[0] + m); q.z0 = Math.min(q.z0, p[2] - m); q.z1 = Math.max(q.z1, p[2] + m); }
+      } else if (q) { lowDecks.push(q); q = null; }
+    }
+    if (q) lowDecks.push(q);
+  }
+  // 矩形挖掉 lowDecks 以后剩下的几块
+  const cutLow = (x0, z0, x1, z1) => {
+    let rs = [{ x0, z0, x1, z1 }];
+    for (const h of lowDecks) {
+      const out = [];
+      for (const r of rs) {
+        if (h.x1 <= r.x0 || h.x0 >= r.x1 || h.z1 <= r.z0 || h.z0 >= r.z1) { out.push(r); continue; }
+        if (h.z0 > r.z0) out.push({ x0: r.x0, z0: r.z0, x1: r.x1, z1: h.z0 });
+        if (h.z1 < r.z1) out.push({ x0: r.x0, z0: h.z1, x1: r.x1, z1: r.z1 });
+        const za = Math.max(r.z0, h.z0), zb = Math.min(r.z1, h.z1);
+        if (h.x0 > r.x0) out.push({ x0: r.x0, z0: za, x1: h.x0, z1: zb });
+        if (h.x1 < r.x1) out.push({ x0: h.x1, z0: za, x1: r.x1, z1: zb });
+      }
+      rs = out;
+    }
+    return rs;
+  };
   for (const b of L.blocks) {
     const kind = b.kind;
     curK = kind;
     const W = b.x1 - b.x0, D = b.z1 - b.z0, cx = b.cx, cz = b.cz;
     if (kind === 'port' || kind === 'ind') ringSlab(b, kind === 'port' ? cx : null, kind === 'port' ? cx : (R() < 0.5 ? cx : null));
+    else if (kind === 'river') for (const q of cutLow(b.bx0, b.bz0, b.bx1, b.bz1)) slab(b, q.x0, q.z0, q.x1, q.z1);
     else slab(b, b.bx0, b.bz0, b.bx1, b.bz1);
 
     if (kind === 'downtown') {
@@ -274,7 +307,7 @@ export function layout() {
       }
     } else if (kind === 'river') {
       // 河道（以后挖成排洪渠）：现在先是一条长长的绿化带
-      L.grass.push(box(b.x0, b.z0, b.x1, b.z1));
+      for (const q of cutLow(b.x0, b.z0, b.x1, b.z1)) L.grass.push(box(q.x0, q.z0, q.x1, q.z1));
       for (let z = b.z0 + 6; z < b.z1 - 4; z += 13) for (const x of [b.x0 + 3, b.x1 - 3]) tree(x + r(-0.6, 0.6), z + r(-2, 2), r(0.85, 1.25));
     } else if (kind === 'plaza') {
       L.paving.push(box(b.x0, b.z0, b.x1, b.z1));
@@ -303,6 +336,8 @@ export function layout() {
 
   // ---- 路灯、行道树：每个格子临街的边上，大约每 34 米一盏灯 ----
   const TREES = new Set(['downtown', 'mid', 'police', 'hospital', 'beach']);
+  // 高架桥面和匝道下面、匝道口上不立路灯（灯杆 7 米，会顶穿桥面或挡在匝道上）
+  const underDeck = (x, z) => { const q = net.nearest(x, z, 16, { ok: e => e.deck }); return q && q.d < q.e.hw + 1.6; };
   for (let i = 0; i < NX; i++) for (let j = 0; j < NZ; j++) {
     const c = cellRect(i, j), kind = cellKind(i, j);
     const sides = [
@@ -317,6 +352,7 @@ export function layout() {
       const at = [];
       for (let k = 0; k < n; k++) {
         const f = (k + 0.5) / n, x = x0 + (x1 - x0) * f, z = z0 + (z1 - z0) * f;
+        if (underDeck(x, z)) continue;
         L.lamps.push({ x, z, dx, dz });
         col(x - 0.2, z - 0.2, x + 0.2, z + 0.2, 7);
         at.push(f * len);
@@ -338,9 +374,12 @@ export function layout() {
   {
     const gaps = [];
     for (const e of net.edges) {
-      if (!e.hill || net.nodes[e.a].gj !== 0) continue;
+      // 盘山路，还有快速路西头接山脚路的那一段
+      const fw = e.deck && net.nodes[e.a].tee && net.nodes[e.a].z === 0;
+      if (!fw && (!e.hill || net.nodes[e.a].gj !== 0)) continue;
       const p = e.pts.find(q => q[2] < zn + 2) || e.pts[1];
-      gaps.push([p[0] - e.hw - 1, p[0] + e.hw + 1]);
+      const m = e.hw + (fw ? 2 : 1);
+      gaps.push([p[0] - m, p[0] + m]);
     }
     gaps.sort((a, b) => a[0] - b[0]);
     let x = xw + 4;
@@ -461,7 +500,14 @@ export function layout() {
   L.signs.push({ text: '晚霞日报', sub: 'AFTERGLOW DAILY', x: bp.bx0 + 2.64, y: 3.3, z: kz, w: 3.4, h: 1.2, ry: -Math.PI / 2, bg: '#f4f1ea', fg: '#1d3f7a' });
   // 北部山区：别墅、天文台、电视塔、望海台、山林；最后烘焙地形
   layoutHills(L, net, col);
+  // 高架快速路：防撞墙、桥墩、路灯（地形烘焙完了才知道桥下的地面有多高）
+  L.fwy = layoutFreeway(L, net, col, bareGround);
   return L;
+}
+// 不算桥面、人行道的地面高度：山区按地形，其余是 0
+function bareGround(x, z) {
+  if (onTerrain(x, z)) { const h = terrainH(x, z); if (h === h) return h > 0 ? h : 0; }
+  return 0;
 }
 
 // ---------- 碰撞网格 ----------
@@ -502,11 +548,24 @@ export function collideCircle(p, r, y = 0) {
   for (let i = 0; i < list.length; i++) {
     const b = list[i];
     if (y > b.h - 0.05 || y + 1.6 < b.y0) continue;
+    let nx, nz, pen;
+    if (b.seg) {
+      // 墙段（防撞墙、隔离墩）：线段加厚度
+      const sx = b.bx - b.ax, sz = b.bz - b.az, L2 = sx * sx + sz * sz || 1;
+      let t = ((p.x - b.ax) * sx + (p.z - b.az) * sz) / L2;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const dx = p.x - b.ax - sx * t, dz = p.z - b.az - sz * t, d = Math.hypot(dx, dz), R = r + b.r;
+      if (d >= R) continue;
+      if (d > 1e-6) { nx = dx / d; nz = dz / d; } else { const l = Math.sqrt(L2); nx = -sz / l; nz = sx / l; }
+      pen = R - d;
+      p.x += nx * pen; p.z += nz * pen;
+      if (pen > best) { best = pen; HIT.nx = nx; HIT.nz = nz; HIT.pen = pen; }
+      continue;
+    }
     const qx = clamp(p.x, b.x0, b.x1), qz = clamp(p.z, b.z0, b.z1);
     const dx = p.x - qx, dz = p.z - qz;
     const dd = dx * dx + dz * dz;
     if (dd >= r * r) continue;
-    let nx, nz, pen;
     if (dd > 1e-8) {
       const d = Math.sqrt(dd);
       nx = dx / d; nz = dz / d; pen = r - d;
@@ -528,7 +587,7 @@ export function pointBlocked(x, z, minH = 3) {
   const a = grid.cell(x, z);
   if (!a) return false;
   // 高度按盒子自己的底算（山上的东西底不在 0 米）
-  for (const b of a) if (b.h - (b.y0 > 0 ? b.y0 : 0) > minH && x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && b.x1 - b.x0 > 1.2) return true;
+  for (const b of a) if (!b.seg && b.h - (b.y0 > 0 ? b.y0 : 0) > minH && x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && b.x1 - b.x0 > 1.2) return true;
   return false;
 }
 // 视线检测（警察能否看到玩家）
@@ -546,13 +605,26 @@ export function losBlocked(x1, z1, x2, z2) {
   }
   return false;
 }
+// 两点连线穿不穿过 y 高度上的防撞墙（高架护栏、中央隔离墙）：穿过的话开车直冲是过不去的
+const side = (ax, az, bx, bz, cx, cz) => (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
+export function wallBetween(x1, z1, x2, z2, y) {
+  const list = grid.query(Math.min(x1, x2), Math.min(z1, z2), Math.max(x1, x2), Math.max(z1, z2), tmpList);
+  for (let i = 0; i < list.length; i++) {
+    const b = list[i];
+    if (!b.seg || y > b.h - 0.05 || y + 1.6 < b.y0) continue;
+    if (side(b.ax, b.az, b.bx, b.bz, x1, z1) * side(b.ax, b.az, b.bx, b.bz, x2, z2) < 0 &&
+        side(x1, z1, x2, z2, b.ax, b.az) * side(x1, z1, x2, z2, b.bx, b.bz) < 0) return true;
+  }
+  return false;
+}
 // 相机射线：返回最近命中距离
 export function rayHit(ox, oy, oz, dx, dy, dz, maxT) {
   const ex = ox + dx * maxT, ez = oz + dz * maxT;
   const list = grid.query(Math.min(ox, ex), Math.min(oz, ez), Math.max(ox, ex), Math.max(oz, ez), tmpList);
-  let best = maxT;
+  // 高架桥的桥面板（相机在桥下时不要穿到桥面上去）
+  let best = deckRay(ox, oy, oz, dx, dy, dz, maxT);
   for (const b of list) {
-    if ((b.x1 - b.x0 < 1.2 && b.z1 - b.z0 < 1.2) || b.h >= 199) continue;
+    if (b.seg || (b.x1 - b.x0 < 1.2 && b.z1 - b.z0 < 1.2) || b.h >= 199) continue;
     let t0 = 0, t1 = best;
     const sl = (o, d, lo, hi) => {
       if (Math.abs(d) < 1e-9) return o >= lo && o <= hi;
@@ -579,10 +651,14 @@ export function rampHeight(x, z) {
   }
   return 0;
 }
-// 地面高度：栈桥、跳台、山区地形、人行道（路缘石 15 厘米，车开上去也会颠一下）。
-// y 是查询者现在的高度（以后有了高架桥，按它判断在桥上还是桥下）
+// 地面高度：栈桥、跳台、山区地形、人行道（路缘石 15 厘米，车开上去也会颠一下）、高架桥面。
+// y 是查询者现在的高度：桥面只算不高于 y + 1.2 米的（在桥上就站在桥上，在桥下就是桥下的地面）
 let CB = null, OUTER = [];
 export function groundAt(x, z, ped, y = 0) {
+  const g = baseAt(x, z, ped), d = deckAt(x, z, y);
+  return d > g ? d : g;
+}
+function baseAt(x, z, ped) {
   if (x < PIER.x1 && x > PLAT.x0) {
     if (z > PIER.z0 && z < PIER.z1 && x > PIER.x0) return x > PIER.rampX ? (PIER.h * (PIER.x1 - x)) / (PIER.x1 - PIER.rampX) : PIER.h;
     if (x <= PIER.x0 + 0.01 && z > PLAT.z0 && z < PLAT.z1) return PIER.h;
@@ -743,6 +819,8 @@ export function buildWorld(scene, quality) {
   }
   // 山区：地形、别墅的院子和泳池、天文台、电视塔、望海台、石头
   buildHills(scene, L);
+  // 高架快速路：桥面板、防撞墙、桥墩、路灯、门架
+  buildFreeway(scene, L.fwy, W);
 
   // ---- 静态地标（合并为一个网格） ----
   const S = new GeoBuilder();

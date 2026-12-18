@@ -752,7 +752,8 @@ if (!pad) {
   // 中线：街道、大道、山路、快速路是双黄线；郊外公路是黄色虚线（可以超车）；单行路左边是黄色边线
   float yl;
   if (one < 0.5) {
-    yl = kind > 4.5 ? aline(lat, 0.07) * aline(abs(fract(along / 9.0) - 0.5) * 9.0, 1.8) : aline(al - 0.2, 0.075);
+    // 快速路中间是隔离墩，内侧路肩上一条黄色实线
+    yl = kind > 4.5 ? aline(lat, 0.07) * aline(abs(fract(along / 9.0) - 0.5) * 9.0, 1.8) : kind > 1.5 && kind < 2.5 ? aline(al - 0.95, 0.08) : aline(al - 0.2, 0.075);
     yl *= step(6.0, de);
   } else yl = aline(lat + edgeL, 0.08) * step(4.6, de);
   // 白色边线、车道分隔虚线（3 米线 6 米空）
@@ -760,7 +761,7 @@ if (!pad) {
   float lw = kind > 0.5 && kind < 1.5 ? 3.7 : kind > 1.5 && kind < 2.5 ? 4.3 : -99.0;
   float dash = aline(al - lw, 0.06) * dash9 * step(6.0, de);
   // 路边停车格
-  float tick = park > 0.5 ? aline((fract(along / 6.5) - 0.5) * 6.5, 0.06) * step(edgeL, al) * step(al, hw - 0.4) * step(8.0, de) : 0.0;
+  float tick = park > 0.5 && kind < 1.5 ? aline((fract(along / 6.5) - 0.5) * 6.5, 0.06) * step(edgeL, al) * step(al, hw - 0.4) * step(8.0, de) : 0.0;
   // 斑马线、停止线（单行路只在出口那头画，横跨整条路）
   float cw = cwk * step(1.6, de) * step(de, 4.6) * step(al, hw - 0.7) * aline(fract(lat / 1.1 + 0.25) - 0.5, 0.25);
   float stp = step(5.0, de) * step(de, 5.5) * step(one > 0.5 ? -edgeL : 0.3, side) * step(side, edgeL) * (one > 0.5 ? step(dB, dA) : 1.0);
@@ -771,6 +772,19 @@ if (!pad) {
   // 路边排水沟：靠近路缘更暗
   if (kind < 1.5) col *= 1.0 - (1.0 - smoothstep(0.0, 0.8, hw - al)) * 0.25;
 }
+// 快速路、匝道的路灯（不在路灯光照图里，按离灯多远直接算）：主线中间每 45 米一根双臂灯，灯头在两边车道上方；
+// 匝道右侧每 40 米一根。park 这一位存的是灯的相位（这一段的 along 加上它，整倍数处有灯）
+float fwl = 0.0;
+if (kind > 1.5 && kind < 3.5 && !pad) {
+  float st = kind < 2.5 ? 45.0 : 40.0;
+  float q = mod(along + park, st);
+  float dq = min(q, st - q);
+  float lx = kind < 2.5 ? abs(al - 2.6) : abs(lat - 2.65);
+  float r2 = dq * dq + lx * lx;
+  fwl = 1123.0 / pow(108.0 + r2, 1.5) * step(6.0, de);
+  lampK = 0.0;
+}
+glow += col * vec3(1.0, 0.9, 0.76) * fwl * 2.2 * uNight;
 // 下雨：路面变深、变光滑，积水的地方像镜子一样映出天空
 float pud = smoothstep(0.45, 0.68, vn(p * 0.11) * 0.7 + vn(p * 0.5) * 0.3);
 float wk = uWet * (0.4 + 0.6 * pud);
@@ -778,7 +792,7 @@ col *= 1.0 - uWet * 0.35 - wk * 0.25;
 diffuseColor.rgb = col;
 rough_ = mix(mix(0.92, 0.7, paint), 0.04 + 0.12 * (1.0 - pud), wk);
 metal_ = 0.0;
-lampK = 1.6;`, {}, { post: sh => {
+if (lampK > 0.5) lampK = 1.6;`, {}, { post: sh => {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 aRd; attribute vec4 aRk; varying vec4 vRd; varying vec4 vRk;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRd = aRd; vRk = aRk;');
@@ -795,6 +809,25 @@ col = mix(col, col * vec3(1.25, 1.1, 0.55), smoothstep(0.6, 0.85, fbm(p * 0.15))
 diffuseColor.rgb = col * mix(0.7, 1.0, step(0.6, n.y));
 rough_ = 0.95;
 lampK = 1.4;`);
+}
+
+// 高架桥的水泥：桥面板侧面、桥底、防撞墙、桥墩。顶点色 × 世界坐标的深浅，竖面上一道道水渍，桥底更暗
+export function concreteMat() {
+  return patched('concrete', `
+vec3 n_ = normalize(vWN);
+vec3 an = abs(n_);
+vec2 q = an.y > 0.6 ? vWP.xz : (an.x > an.z ? vWP.zy : vWP.xy);
+float lod_ = 1.0 - smoothstep(60.0, 220.0, distance(vWP, uCam));
+vec3 col = diffuseColor.rgb * (0.84 + 0.26 * vn(q * 0.35)) * (0.94 + 0.1 * vn(q * 2.7) * lod_);
+float side_ = 1.0 - step(0.6, an.y);
+float streak = smoothstep(0.5, 0.9, vn(vec2((an.x > an.z ? vWP.z : vWP.x) * 1.3, vWP.y * 0.12))) * side_;
+col *= 1.0 - 0.22 * streak;
+col *= mix(1.0, 0.72, step(0.6, -n_.y));
+float wk = uWet * (0.6 + 0.4 * step(0.6, n_.y));
+col *= 1.0 - wk * 0.28;
+diffuseColor.rgb = col;
+rough_ = mix(0.92, 0.45, wk * step(0.6, n_.y));
+lampK = 1.0;`, { vertexColors: true });
 }
 
 export function pavingMat() {

@@ -411,7 +411,7 @@ function moveChar(ch, dx, dz, spd, dt, turn = 10) {
   tmp.x = ch.x; tmp.z = ch.z;
   const hit = collideCircle(tmp, 0.32, ch.y);
   ch.x = tmp.x; ch.z = tmp.z;
-  const g = groundAt(ch.x, ch.z, true);
+  const g = groundAt(ch.x, ch.z, true, ch.y);
   if (g - ch.y > 0.5) { ch.x -= ch.vx * dt; ch.z -= ch.vz * dt; }
   else ch.y = damp(ch.y, g, 20, dt);
   gaitStep(ch, dt);
@@ -491,7 +491,7 @@ function updateDown(ch, dt, G) {
   const hit = collideCircle(tmp, 0.35, ch.y);
   if (hit) { const vn = ch.vx * hit.nx + ch.vz * hit.nz; if (vn < 0) { ch.vx -= 1.6 * vn * hit.nx; ch.vz -= 1.6 * vn * hit.nz; } }
   ch.x = tmp.x; ch.z = tmp.z;
-  const g = groundAt(ch.x, ch.z, true);
+  const g = groundAt(ch.x, ch.z, true, ch.y);
   if (ch.y <= g) { ch.y = g; ch.vy = 0; ch.grounded = true; ch.vx *= Math.exp(-5 * dt); ch.vz *= Math.exp(-5 * dt); }
   else ch.grounded = false;
   ch.fall = damp(ch.fall, -Math.PI / 2, 9, dt);

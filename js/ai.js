@@ -2,7 +2,7 @@
 import { CITY } from './city.js';
 import { NET } from './roads.js';
 import { clamp, damp, rand, pick, chance, wrapAngle, d2 } from './util.js';
-import { losBlocked, pointBlocked } from './world.js';
+import { losBlocked, pointBlocked, wallBetween } from './world.js';
 import { Car, TRAFFIC_MIX } from './vehicles.js';
 import { Char, randomLook, COP_LOOK } from './people.js';
 
@@ -96,7 +96,7 @@ function choose(ai, nid, opts) {
       if (o) return o;
       const F = net.field(r);
       let best = opts[0], bd = Infinity;
-      for (const o of opts) { const d = o.e.len + F[net.far(o.e, o.dir)]; if (d < bd) { bd = d; best = o; } }
+      for (const o of opts) { const d = F[net.dirId(o.e, o.dir)]; if (d < bd) { bd = d; best = o; } }
       return best;
     }
   }
@@ -107,7 +107,7 @@ function choose(ai, nid, opts) {
     for (const o of opts) {
       const n = farN(o);
       let sc = (Math.hypot(n.x - f.x, n.z - f.z) / 64) * (F ? 0.35 : 1) + Math.random() * 1.5 + (Math.abs(o.turn) < 0.5 ? 0.4 : 0);
-      if (F) sc -= (F[n.id] + o.e.len) / 64;
+      if (F) sc -= Math.min(F[net.dirId(o.e, o.dir)], 6400) / 64;
       else {
         sc += Math.min((n.x - CITY.x0) / 64, (CITY.x1 - n.x) / 64, (n.z - CITY.z0) / 64, (CITY.z1 - n.z) / 64, 2) * 0.6;
         if (n.deg === 1) sc -= 3;
@@ -121,20 +121,22 @@ function choose(ai, nid, opts) {
     const tq = ai.target;
     if (!ai.tc || d2(ai.tc.x, ai.tc.z, tq.x, tq.z) > 400) {
       ai.tc = { x: tq.x, z: tq.z };
-      const q = net.nearest(tq.x, tq.z, 60);
-      ai.tn = q ? (q.u < q.e.len / 2 ? q.e.a : q.e.b) : -1;
+      // 目标在高架上还是桥下：按高度找它所在的那条路；在快速路上只能从它那半边（同一行驶方向）追上去
+      const q = (tq.y !== undefined && net.nearest(tq.x, tq.z, 60, { y: tq.y, dy: 4 })) || net.nearest(tq.x, tq.z, 60);
+      ai.tq = q ? { e: q.e, u: q.u, dirs: q.e.oneway ? [1] : q.e.median ? [q.lat >= 0 ? 1 : -1] : [1, -1] } : null;
     }
     let best = opts[0], bd = Infinity;
-    const F = ai.tn >= 0 ? net.field(ai.tn) : null;
+    const F = ai.tq ? net.field(ai.tq) : null;
     for (const o of opts) {
       const n = farN(o);
-      const d = (F ? o.e.len + F[n.id] : Math.hypot(n.x - tq.x, n.z - tq.z)) - (Math.abs(o.turn) < 0.5 ? 6 : 0);
+      const d = (F ? F[net.dirId(o.e, o.dir)] : Math.hypot(n.x - tq.x, n.z - tq.z)) - (Math.abs(o.turn) < 0.5 ? 6 : 0);
       if (d < bd) { bd = d; best = o; }
     }
     return best;
   }
-  // 普通车流：多半直走，有时右转、左转；尽头是断头路的少去
-  return weighted(opts, opts.map(o => (Math.abs(o.turn) < 0.5 ? 0.56 : o.turn < 0 ? 0.24 : 0.2) * (farN(o).deg === 1 ? 0.3 : 1)));
+  // 普通车流：多半直走，有时右转、左转；尽头是断头路的少去；快速路上大多数车不下匝道
+  const merge = net.nodes[nid].merge;
+  return weighted(opts, opts.map(o => (Math.abs(o.turn) < 0.5 ? 0.56 : o.turn < 0 ? 0.24 : 0.2) * (farN(o).deg === 1 ? 0.3 : 1) * (merge && o.e.kind === 'ramp' ? 0.35 : 1)));
 }
 
 function planNext(car) {
@@ -178,7 +180,7 @@ export function resetRoute(car) {
 // opts.route：一串路口编号；opts.goal：逃跑的终点路口；opts.li：车道（0 里侧，1 外侧）
 export function makeAI(car, opts = {}) {
   car.ai = {
-    e: null, dir: 1, path: [], prev: { x: car.x, z: car.z }, target: null, tc: null, tn: -1,
+    e: null, dir: 1, path: [], prev: { x: car.x, z: car.z }, target: null, tc: null, tq: null,
     li: opts.li ?? (chance(0.6) ? 1 : 0), lj: rand(-0.25, 0.25), fastLane: false,
     cruise: opts.cruise ?? rand(10, 13.5), turnMul: 1,
     off: 0, offT: 0, blocked: 0, stuck: 0, push: 0, rev: 0, honk: 0, police: !!opts.police, direct: false,
@@ -208,6 +210,7 @@ function obstacle(car, G, range, width) {
   const test = (x, z, w, obj, sp) => {
     const dx = x - car.x, dz = z - car.z;
     if (dx > range || dx < -range || dz > range || dz < -range) return;
+    if (Math.abs(obj.y - car.y) > 3) return;   // 高架桥上下的车、人互不相干
     const fd = dx * s + dz * c;
     if (fd <= 0.5 || fd >= OB.dist) return;
     const ld = -dx * c + dz * s;
@@ -319,7 +322,7 @@ function pursuitDrive(car, dt, G, tgt, seen, hot, ram) {
   const dx = tgt.x - car.x, dz = tgt.z - car.z, dist = Math.hypot(dx, dz);
   ai.target = tgt;
   if (ai.rev > 0) { ai.rev -= dt; car.ctl.thr = -0.8; car.ctl.steer = -ai.revSteer; car.ctl.hb = false; if (ai.rev <= 0) { ai.direct = false; resetRoute(car); } return; }
-  const los = dist < 70 && seen && !losBlocked(car.x, car.z, tgt.x, tgt.z);
+  const los = dist < 70 && seen && Math.abs((tgt.y || 0) - car.y) < 3 && !losBlocked(car.x, car.z, tgt.x, tgt.z) && !wallBetween(car.x, car.z, tgt.x, tgt.z, car.y);
   if (dist < 48 && los) {
     ai.direct = true;
     const pv = G.playerVel, lead = Math.min(dist / 22, 1.1);

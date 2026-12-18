@@ -105,6 +105,8 @@ export class RoadNet {
       });
       nd.deg = ends.length;
       nd.junc = false;
+      // 快速路上匝道分流、合流的地方不是路口：路面连着铺，没有停止线
+      if (nd.merge) continue;
       if (ends.length >= 3) nd.junc = true;
       else if (ends.length === 2) {
         const c = ends[0].u[0] * ends[1].u[0] + ends[0].u[1] * ends[1].u[1];
@@ -167,7 +169,8 @@ export class RoadNet {
       if (o.ok && !o.ok(e)) return;
       const r = this.project(e, seg.k, x, z);
       if (r.d >= bd) return;
-      if (o.y !== undefined && Math.abs(r.py - o.y) > (o.dy || 3.5)) return;
+      // 高架桥面和匝道：点得就在桥面上（差 1.6 米以内），桥下的点不算在桥上
+      if (o.y !== undefined && Math.abs(r.py - o.y) > (e.deck ? 1.6 : o.dy || 3.5)) return;
       bd = r.d;
       best = { e, k: seg.k, u: r.u, lat: r.lat, d: r.d, x: r.px, y: r.py, z: r.pz };
     };
@@ -241,52 +244,71 @@ export class RoadNet {
   }
   far(e, dir) { return dir > 0 ? e.b : e.a; }
 
-  // 到节点 target 的最短路程（反向 Dijkstra，单行路只能顺着开），结果缓存起来
-  field(target) {
-    let f = this.fields.get(target);
-    if (f) { this.fields.delete(target); this.fields.set(target, f); return f; }
-    f = new Float64Array(this.nodes.length).fill(Infinity);
-    f[target] = 0;
-    const h = new Heap();
-    h.push(0, target);
-    while (h.size) {
-      const v = h.pop(), dv = f[v];
-      for (const id of this.nodes[v].edges) {
-        const e = this.edges[id];
-        let u = -1;
-        if (e.b === v) u = e.a;
-        else if (!e.oneway) u = e.b;
-        if (u < 0) continue;
-        const du = dv + e.len;
-        if (du < f[u]) { f[u] = du; h.push(du, u); }
+  // 有向路段编号：e.id*2 是 a→b，e.id*2+1 是 b→a
+  dirId(e, dir) { return e.id * 2 + (dir < 0 ? 1 : 0); }
+  // 每条有向路段开完以后能接着开哪些（规则和 exits 一样：单行只能顺着、不原路掉头、不急转超过 150°，
+  // 所以快速路汇合点上不会从匝道直接掉头到对面车道）
+  turns() {
+    if (this.succ) return;
+    const n = this.edges.length * 2;
+    this.succ = new Array(n).fill(null).map(() => []);
+    this.pred = new Array(n).fill(null).map(() => []);
+    for (const e of this.edges) for (const dir of [1, -1]) {
+      if (e.oneway && dir < 0) continue;
+      const d = this.dirId(e, dir);
+      for (const o of this.exits(this.far(e, dir), e, dir)) {
+        const z = this.dirId(o.e, o.dir);
+        this.succ[d].push(z); this.pred[z].push(d);
       }
     }
-    this.fields.set(target, f);
+  }
+  // 去目标还要开多远的表（反向 Dijkstra，按有向路段算），结果缓存起来：
+  // F[有向路段] = 从这段路的起点开进去，一直开到目标的路程。
+  // target：节点编号；或者 { e, u, dirs }：某条路上 u 处的一点，dirs 是能从哪个方向开到它（快速路只算它所在的那半边）
+  field(target) {
+    const node = typeof target === 'number';
+    const key = node ? target : 'e' + target.e.id + ':' + Math.round(target.u / 16) + ':' + target.dirs.join(',');
+    let f = this.fields.get(key);
+    if (f) { this.fields.delete(key); this.fields.set(key, f); return f; }
+    this.turns();
+    f = new Float64Array(this.edges.length * 2).fill(Infinity);
+    const h = new Heap();
+    const seed = (d, c) => { if (c < f[d]) { f[d] = c; h.push(c, d); } };
+    if (node) {
+      for (const id of this.nodes[target].edges) {
+        const e = this.edges[id];
+        if (e.b === target) seed(this.dirId(e, 1), e.len);
+        if (e.a === target && !e.oneway) seed(this.dirId(e, -1), e.len);
+      }
+    } else {
+      const { e, u, dirs } = target;
+      for (const dir of dirs) seed(this.dirId(e, dir), dir > 0 ? u : e.len - u);
+    }
+    while (h.size) {
+      const d = h.pop(), c = f[d];
+      for (const x of this.pred[d]) { const cx = c + this.edges[x >> 1].len; if (cx < f[x]) { f[x] = cx; h.push(cx, x); } }
+    }
+    this.fields.set(key, f);
     if (this.fields.size > 24) this.fields.delete(this.fields.keys().next().value);
     return f;
   }
 
-  // 从某条路上的点出发的最短路（导航用）：返回每个节点的路程和来路
-  fromPoint(e, u) {
-    const N = this.nodes.length;
-    const D = new Float64Array(N).fill(Infinity), via = new Int32Array(N).fill(-1);
+  // 从某条路上 u 处出发的最短路（导航用），dirs：能往哪个方向开（单行只能 1；快速路按在哪半边）。
+  // C[有向路段] = 开到这段路起点的路程，via[有向路段] = 从哪段开过来的（-2 / -3：出发时往 a→b / b→a 开）
+  fromPoint(e, u, dirs = e.oneway ? [1] : [1, -1]) {
+    this.turns();
+    const n = this.edges.length * 2;
+    const C = new Float64Array(n).fill(Infinity), via = new Int32Array(n).fill(-1);
     const h = new Heap();
-    const seed = (nid, d) => { if (d < D[nid]) { D[nid] = d; via[nid] = -2; h.push(d, nid); } };
-    seed(e.b, e.len - u);
-    if (!e.oneway) seed(e.a, u);
-    while (h.size) {
-      const v = h.pop(), dv = D[v];
-      for (const id of this.nodes[v].edges) {
-        const g = this.edges[id];
-        let w = -1;
-        if (g.a === v) w = g.b;
-        else if (!g.oneway) w = g.a;
-        if (w < 0) continue;
-        const dw = dv + g.len;
-        if (dw < D[w]) { D[w] = dw; via[w] = id; h.push(dw, w); }
-      }
+    for (const dir of dirs) {
+      const c0 = dir > 0 ? e.len - u : u;
+      for (const z of this.succ[this.dirId(e, dir)]) if (c0 < C[z]) { C[z] = c0; via[z] = dir > 0 ? -2 : -3; h.push(c0, z); }
     }
-    return { D, via };
+    while (h.size) {
+      const d = h.pop(), c = C[d] + this.edges[d >> 1].len;
+      for (const z of this.succ[d]) if (c < C[z]) { C[z] = c; via[z] = d; h.push(c, z); }
+    }
+    return { C, via };
   }
 
   // 一段路上从 u0 到 u1 的折线点（按 u0→u1 的顺序，含两端）

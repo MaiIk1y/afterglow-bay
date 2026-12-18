@@ -154,7 +154,18 @@ export function layoutHills(L, net, col) {
   }
 
   // ---- 烘焙地形（路面、平台、别墅车道都压平） ----
-  const roads = net.edges.filter(e => e.pts.some(p => p[2] < -5)).map(e => ({ pts: e.pts, hw: e.hw }));
+  const roads = [];
+  for (const e of net.edges) {
+    if (!e.pts.some(p => p[2] < -5)) continue;
+    if (!e.deck) { roads.push({ pts: e.pts, hw: e.hw }); continue; }
+    // 快速路：只压平贴着地面的那几段；高出自然地形 1 米以上的是桥，桥下的地形不动
+    let run = [];
+    for (const p of e.pts) {
+      if (p[1] - naturalH(p[0], p[2]) < 1.0) run.push(p);
+      else { if (run.length >= 2) roads.push({ pts: run, hw: e.hw }); run = []; }
+    }
+    if (run.length >= 2) roads.push({ pts: run, hw: e.hw });
+  }
   for (const v of H.villas) {
     const F = frame(v), [sx, sz] = F.W(v.da, v.b0), [ex, ez] = F.W(v.da, 0.6);
     roads.push({ pts: [[sx, v.ys, sz], [ex, v.y, ez]], hw: 2.9 });

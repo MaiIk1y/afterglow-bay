@@ -1,7 +1,7 @@
 // 玩家：步行、跳跃、上下车与抢车、驾驶输入；第三人称相机
 import { Char, PLAYER_LOOK, knockDown, flee, updatePed, gaitStep } from './people.js';
 import { collideCircle, groundAt, rayHit } from './world.js';
-import { onTerrain, terrainSlope } from './terrain.js';
+import { onTerrain, terrainSlope, terrainH } from './terrain.js';
 import { clamp, damp, dampAngle, lerp, d2, rand } from './util.js';
 import { ZL } from './city.js';
 const T = window.THREE;
@@ -26,7 +26,7 @@ function freeSpot(x, z, y) {
   tmp.x = x; tmp.z = z;
   collideCircle(tmp, 0.4, y + 0.2);
   const moved = Math.hypot(tmp.x - x, tmp.z - z);
-  const g = groundAt(tmp.x, tmp.z, true);
+  const g = groundAt(tmp.x, tmp.z, true, y);
   return moved < 0.25 && g - y < 0.7 ? { x: tmp.x, z: tmp.z } : null;
 }
 
@@ -97,15 +97,15 @@ export class Player {
     tmp.x = ch.x; tmp.z = ch.z;
     collideCircle(tmp, 0.36, ch.y);
     ch.x = tmp.x; ch.z = tmp.z;
-    const g = groundAt(ch.x, ch.z, true);
+    const g = groundAt(ch.x, ch.z, true, ch.y);
     if (g - ch.y > 0.55) { ch.x = ox; ch.z = oz; ch.vx *= 0.3; ch.vz *= 0.3; }
-    // 山上太陡的坡（超过约 45°）爬不上去
-    else if (ch.grounded && onTerrain(ch.x, ch.z)) {
+    // 山上太陡的坡（超过约 45°）爬不上去（站在高架桥上的时候不管桥下的山坡）
+    else if (ch.grounded && onTerrain(ch.x, ch.z) && ch.y - terrainH(ch.x, ch.z) < 0.5) {
       const sl = terrainSlope(ch.x, ch.z), sp = Math.hypot(ch.vx, ch.vz);
       if (sl && sp > 0.2 && (sl[0] * ch.vx + sl[1] * ch.vz) / sp > 1.0) { ch.x = ox; ch.z = oz; ch.vx *= 0.3; ch.vz *= 0.3; }
     }
 
-    const g2 = groundAt(ch.x, ch.z, true);
+    const g2 = groundAt(ch.x, ch.z, true, ch.y);
     if (ch.grounded) {
       if (st.jumpEdge) { ch.vy = JUMP; ch.grounded = false; G.sfx.step(); }
       else if (g2 < ch.y - 0.35) { ch.grounded = false; ch.vy = 0; }
@@ -192,7 +192,7 @@ export class Player {
     ch.car = null;
     ch.place(spot.x, spot.z, car.h);
     ch.y = Math.max(ch.y, car.y);
-    ch.grounded = ch.y <= groundAt(ch.x, ch.z, true) + 0.05;
+    ch.grounded = ch.y <= groundAt(ch.x, ch.z, true, ch.y) + 0.05;
     ch.state = 'player';
     if (sp > 7 && !force) {
       // 跳车：车继续往前滑，人摔在地上滚
@@ -287,14 +287,13 @@ export class CamRig {
     const d = hit < want + 0.35 ? Math.max(0.9, hit - 0.35) : want;
     this.cur = d < this.cur ? d : damp(this.cur, d, 3.5, dt);
     let cx = tx + dx * this.cur, cy = ty + dy * this.cur, cz = tz + dz * this.cur;
-    const g = groundAt(cx, cz, false) + 0.4;
+    const g = groundAt(cx, cz, false, cy) + 0.4;
     if (cy < g) cy = g;
     // 山里：人和相机之间隔着山包，就把相机抬高到能看见人为止（沿视线取几个点看地面高度）
     if (onTerrain(tx, tz) || onTerrain(cx, cz)) {
       let lift = 0;
       for (let k = 1; k <= 6; k++) {
-        const f = k / 7, gy = groundAt(tx + (cx - tx) * f, tz + (cz - tz) * f, false) + 0.35;
-        const ry = ty + (cy - ty) * f;
+        const f = k / 7, ry = ty + (cy - ty) * f, gy = groundAt(tx + (cx - tx) * f, tz + (cz - tz) * f, false, ry) + 0.35;
         if (gy > ry) lift = Math.max(lift, (gy - ry) / f);
       }
       this.lift = damp(this.lift || 0, Math.min(lift, 8), lift > (this.lift || 0) ? 12 : 3, dt);

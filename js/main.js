@@ -1,6 +1,7 @@
 // 主程序：场景与灯光、各系统装配、游戏循环、昼夜与天气、通缉、死亡与被捕、设置、存档
 import { U, skyMat, glowMat } from './materials.js';
 import { buildWorld, districtAt, losBlocked, groundAt } from './world.js';
+import { onFreeway } from './freeway.js';
 import { Car, Wheels, collideCars, flashPolice, VT, respray, PARK_MIX, CAR_LIGHT } from './vehicles.js';
 import { People, PedManager, updatePed, carCharCollisions, knockDown, flee } from './people.js';
 import { Traffic } from './ai.js';
@@ -167,7 +168,7 @@ function boot(hot) {
     state: 'title', paused: false, mapOpen: false, garageOpen: false, settingsOpen: false, claimed: false, wetGrip: 1,
     save, time: Number.isFinite(hot.time) ? hot.time : 17.33, clock: 0,
     wanted: 0, policeSeen: false, alertT: 0, seeT: 0, evade: 0, bustT: 0, maxStars: 0,
-    lastKnown: { x: 0, z: 0 }, playerPos: { x: 0, y: 0, z: 0 }, playerVel: { x: 0, z: 0 }, focus: { x: 0, z: 0 },
+    lastKnown: { x: 0, y: 0, z: 0 }, playerPos: { x: 0, y: 0, z: 0 }, playerVel: { x: 0, z: 0 }, focus: { x: 0, z: 0 },
     playerHP: 100, lastHurt: -99, hurtFlash: 0, shake: 0, ramCool: 0,
     playerCar: null, lastCar: null, prompt: '', raceHold: false, inp: NEUTRAL, deathT: 0, fee: 0,
   };
@@ -304,7 +305,7 @@ function boot(hot) {
     }
     if (a >= 1 && b < 1) {
       G.alertT = 4; G.policeSeen = true;
-      G.lastKnown.x = G.playerPos.x; G.lastKnown.z = G.playerPos.z;
+      G.lastKnown.x = G.playerPos.x; G.lastKnown.y = G.playerPos.y; G.lastKnown.z = G.playerPos.z;
     }
     if (a < 1) { G.policeSeen = false; G.evade = 0; }
   };
@@ -317,7 +318,7 @@ function boot(hot) {
     G.setWanted(Math.min(5, G.wanted + add));
     if (G.wanted >= 1) {
       G.alertT = Math.max(G.alertT, before >= 1 ? 2 : 3);
-      G.lastKnown.x = p.x; G.lastKnown.z = p.z; G.policeSeen = true; G.evade = 0;
+      G.lastKnown.x = p.x; G.lastKnown.y = p.y; G.lastKnown.z = p.z; G.policeSeen = true; G.evade = 0;
     }
   };
   const updateWanted = dt => {
@@ -330,7 +331,7 @@ function boot(hot) {
     G.alertT -= dt;
     G.seeT -= dt;
     if (G.seeT <= 0) { G.seeT = 0.3; G.policeSeen = G.alertT > 0 || policeNear(p, 46 + Math.floor(G.wanted) * 8); }
-    if (G.policeSeen) { G.lastKnown.x = p.x; G.lastKnown.z = p.z; G.evade = 0; }
+    if (G.policeSeen) { G.lastKnown.x = p.x; G.lastKnown.y = p.y; G.lastKnown.z = p.z; G.evade = 0; }
     else {
       G.evade += dt;
       const stars = Math.floor(G.wanted);
@@ -669,7 +670,7 @@ function boot(hot) {
       if (G.clock - G.lastHurt > 6 && G.playerHP < 100) G.playerHP = Math.min(100, G.playerHP + 5 * dt);
       if (G.playerCar && Math.abs(G.playerCar.vf) * 3.6 >= 200) G.achieve('speed200');
       areaT -= dt;
-      if (areaT <= 0) { areaT = 0.5; G.hud.area(districtAt(p.x, p.z)); }
+      if (areaT <= 0) { areaT = 0.5; G.hud.area(onFreeway(p.x, p.z, p.y) ? '晚霞快速路' : districtAt(p.x, p.z)); }
     }
     G.weather.update(dt);
     G.wetGrip = 1 - 0.22 * G.weather.wet;

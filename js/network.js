@@ -1,7 +1,8 @@
-// 按城市规划搭出道路网：不规则网格上的街道和大道、过河的桥、港口的路、东郊公路
+// 按城市规划搭出道路网：不规则网格上的街道和大道、过河的桥、港口的路、东郊公路、盘山路、高架快速路
 import { RoadNet, setNet } from './roads.js';
 import { XL, ZL, NX, NZ, PROFILE, CITY, hasV, hasH, isBridge } from './city.js';
 import { HILL_ROADS, HILL, spline, profile } from './terrain.js';
+import { addFreeway, FWY_SPLITS } from './freeway.js';
 
 export function buildNet() {
   const net = new RoadNet();
@@ -14,8 +15,19 @@ export function buildNet() {
   for (let i = 0; i <= NX; i++) for (let j = 0; j < NZ; j++) {
     if (hasV(i, j)) net.edge(at(i, j), at(i, j + 1), XL[i].p, { name: XL[i].name || '', axis: 'v', gi: i, gj: j });
   }
+  // 东西向的路：快速路和匝道落地的地方在路中间切出丁字路口
+  const tees = new Map();
   for (let j = 0; j <= NZ; j++) for (let i = 0; i < NX; i++) {
-    if (hasH(i, j)) net.edge(at(i, j), at(i + 1, j), ZL[j].p, { name: ZL[j].name || '', axis: 'h', gi: i, gj: j, bridge: isBridge(i, j) });
+    if (!hasH(i, j)) continue;
+    const o = { name: ZL[j].name || '', axis: 'h', gi: i, gj: j, bridge: isBridge(i, j) };
+    let prev = at(i, j);
+    for (const x of FWY_SPLITS[i + ',' + j] || []) {
+      const n = net.node(x, ZL[j].z, 0, { tee: true });
+      tees.set(x + ',' + ZL[j].z, n);
+      net.edge(prev, n, ZL[j].p, o);
+      prev = n;
+    }
+    net.edge(prev, at(i + 1, j), ZL[j].p, o);
   }
   // 东郊公路：晚霞大道出了东环大道继续往东，略带弯，到地图边上是个掉头的地方
   const jE = ZL.findIndex(l => l.name === '晚霞大道');
@@ -29,6 +41,7 @@ export function buildNet() {
   net.exit = exit;
   net.gridNode = (i, j) => ids.get(i + ',' + j);
   addHillRoads(net, at);
+  addFreeway(net, (x, z) => tees.get(x + ',' + z));
   net.finalize();
   setNet(net);
   return net;
