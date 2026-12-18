@@ -1,120 +1,203 @@
-// 交通与警察 AI：沿车道行驶、路口转弯、避让、超车；警察追捕
-import { N, P, RH, LANE, SIZE, DIRS, rightOf, nodeOk } from './const.js';
+// 交通与警察 AI：沿道路网的车道行驶、路口转弯、断头路掉头、避让、超车；警察追捕
+import { CITY } from './city.js';
+import { NET } from './roads.js';
 import { clamp, damp, rand, pick, chance, wrapAngle, d2 } from './util.js';
 import { losBlocked, pointBlocked } from './world.js';
 import { Car, TRAFFIC_MIX } from './vehicles.js';
 import { Char, randomLook, COP_LOOK } from './people.js';
 
-const E = RH + 4; // 路口进出点到路口中心的距离
-
-function weighted(opts) {
+function weighted(opts, ws) {
   let s = 0;
-  for (const o of opts) s += o[1];
+  for (const w of ws) s += w;
   let r = Math.random() * s;
-  for (const o of opts) { r -= o[1]; if (r <= 0) return o[0]; }
-  return opts[opts.length - 1][0];
+  for (let i = 0; i < opts.length; i++) { r -= ws[i]; if (r <= 0) return opts[i]; }
+  return opts[opts.length - 1];
 }
 
-function pushTurn(ai, Bx, Bz, d, nd) {
-  const lo = ai.lane;
-  const [dx, dz] = DIRS[d], [rx, rz] = rightOf(dx, dz);
-  const [ex, ez] = DIRS[nd], [sx, sz] = rightOf(ex, ez);
-  const inX = Bx - dx * E + rx * lo, inZ = Bz - dz * E + rz * lo;
-  const outX = Bx + ex * E + sx * lo, outZ = Bz + ez * E + sz * lo;
-  const cs = ai.cruise;
-  if (nd === d) {
-    ai.path.push({ x: inX, z: inZ, s: cs }, { x: outX, z: outZ, s: cs });
-    return;
+// 这辆车在这条路上开哪条车道（到路中线的距离，行驶方向右侧为正）
+function laneOf(ai, e) {
+  const L = e.lanes;
+  if (ai.fastLane) return L.length > 1 ? L[0] : e.oneway ? 0 : Math.min(L[0], 1.7);
+  return L[Math.min(ai.li, L.length - 1)] + (e.oneway ? 0 : ai.lj);
+}
+// 路径点：s 是到这一点时的限速（转弯、弯道；直路上没有限制），vk 是开往这一点那段路的速度等级（city.js 的 v），
+// e、lo、hw 是这一点所在的路、车道、路的半宽（超车往旁边让的时候不让开出路面）
+const FREE = 1e4;
+const pt = (x, z, s, vk, e, lo, hw) => ({ x, z, s, vk, e, lo, hw });
+
+// 沿车道从行程 t0 开到 t1：路中间的折点、最后到 t1
+function pushAlong(ai, e, dir, t0, t1) {
+  const net = NET, lo = laneOf(ai, e), n = e.pts.length;
+  for (let q = 1; q < n - 1; q++) {
+    const k = dir > 0 ? q : n - 1 - q;
+    const t = dir > 0 ? e.cum[k] : e.len - e.cum[k];
+    if (t <= t0 + 0.5 || t >= t1 - 0.5) continue;
+    const v = net.vertexLane(e, k, dir, lo);
+    ai.path.push(pt(v.x, v.z, e.vmax[k] < 90 ? e.vmax[k] * ai.turnMul : FREE, e.v, e, lo, e.hw));
   }
-  const ts = (nd === (d + 1) % 4 ? 6.5 : 8.5) * ai.turnMul;
-  const cx = Bx + (rx + sx) * lo, cz = Bz + (rz + sz) * lo;
-  ai.path.push({ x: inX, z: inZ, s: ts });
+  const P = net.lanePt(e, dir, t1, lo);
+  ai.path.push(pt(P.x, P.z, FREE, e.v, e, lo, e.hw));
+}
+
+// 过路口：从进路口那一点到出路口那一点；转弯走一段二次贝塞尔曲线，控制点是两条车道线的交点
+function pushTurn(ai, e1, d1, e2, d2_, turn) {
+  const net = NET, lo1 = laneOf(ai, e1), lo2 = laneOf(ai, e2);
+  const A = net.lanePt(e1, d1, e1.len - net.clear(e1, d1 < 0), lo1);
+  const B = net.lanePt(e2, d2_, net.clear(e2, d2_ > 0), lo2);
+  if (Math.abs(turn) < 0.5) { ai.path.push(pt(B.x, B.z, FREE, e2.v, e2, lo2, e2.hw)); return; }
+  const dx = B.x - A.x, dz = B.z - A.z, chord = Math.hypot(dx, dz);
+  const det = A.tx * B.tz - A.tz * B.tx;
+  let cx = (A.x + B.x) / 2, cz = (A.z + B.z) / 2;
+  if (Math.abs(det) > 0.05) {
+    const a = (dx * B.tz - dz * B.tx) / det;
+    if (a > 0 && a < chord * 1.5) { cx = A.x + A.tx * a; cz = A.z + A.tz * a; }
+  }
+  const ts = (turn < 0 ? 6.5 : 8.5) * ai.turnMul * clamp(chord / 18, 0.75, 1.5);
+  const last = ai.path[ai.path.length - 1];
+  if (last) last.s = Math.min(last.s, ts);
   for (const t of [0.25, 0.5, 0.75]) {
     const u = 1 - t;
-    ai.path.push({ x: u * u * inX + 2 * u * t * cx + t * t * outX, z: u * u * inZ + 2 * u * t * cz + t * t * outZ, s: ts });
+    ai.path.push(pt(u * u * A.x + 2 * u * t * cx + t * t * B.x, u * u * A.z + 2 * u * t * cz + t * t * B.z, ts, e2.v, e2, lo2, 99));
   }
-  ai.path.push({ x: outX, z: outZ, s: ts + 3 });
+  ai.path.push(pt(B.x, B.z, ts + 3, e2.v, e2, lo2, e2.hw));
+}
+
+// 断头路：绕回车圆左转一圈，从另一边开回来
+function pushBulb(ai, e, dir) {
+  const net = NET, nd = net.nodes[net.far(e, dir)], b = nd.bulb, lo = laneOf(ai, e);
+  const B = net.lanePt(e, -dir, 0, lo);
+  const last = ai.path[ai.path.length - 1], s = 5 * ai.turnMul;
+  if (last) last.s = Math.min(last.s, s);
+  if (b && last) {
+    const R = Math.hypot(last.x - b.x, last.z - b.z);
+    const pA = Math.atan2(last.x - b.x, last.z - b.z), pB = Math.atan2(B.x - b.x, B.z - b.z);
+    let sw = pB - pA;
+    while (sw <= 0.3) sw += Math.PI * 2;
+    const n = Math.ceil(sw / 0.5);
+    for (let k = 1; k < n; k++) {
+      const f = pA + (sw * k) / n;
+      ai.path.push(pt(b.x + Math.sin(f) * R, b.z + Math.cos(f) * R, s, e.v, e, lo, 99));
+    }
+  }
+  ai.path.push(pt(B.x, B.z, s + 2, e.v, e, lo, e.hw));
+}
+
+// 在路口挑下一条路
+function choose(ai, nid, opts) {
+  const net = NET;
+  if (opts.length === 1) return opts[0];
+  const farN = o => net.nodes[net.far(o.e, o.dir)];
+  if (ai.route) {
+    // 按给定路线走（一串相邻的路口，比赛对手用）
+    while (ai.ri < ai.route.length && ai.route[ai.ri] === nid) ai.ri++;
+    const r = ai.route[ai.ri];
+    if (r !== undefined) {
+      const o = opts.find(o => net.far(o.e, o.dir) === r);
+      if (o) return o;
+      const F = net.field(r);
+      let best = opts[0], bd = Infinity;
+      for (const o of opts) { const d = o.e.len + F[net.far(o.e, o.dir)]; if (d < bd) { bd = d; best = o; } }
+      return best;
+    }
+  }
+  if (ai.flee) {
+    // 逃跑：挑离追兵最远的方向，带点随机；有终点（goal）时同时往终点跑
+    const f = ai.flee, F = ai.goal != null ? net.field(ai.goal) : null;
+    let best = opts[0], bs = -Infinity;
+    for (const o of opts) {
+      const n = farN(o);
+      let sc = (Math.hypot(n.x - f.x, n.z - f.z) / 64) * (F ? 0.35 : 1) + Math.random() * 1.5 + (Math.abs(o.turn) < 0.5 ? 0.4 : 0);
+      if (F) sc -= (F[n.id] + o.e.len) / 64;
+      else {
+        sc += Math.min((n.x - CITY.x0) / 64, (CITY.x1 - n.x) / 64, (n.z - CITY.z0) / 64, (CITY.z1 - n.z) / 64, 2) * 0.6;
+        if (n.deg === 1) sc -= 3;
+      }
+      if (sc > bs) { bs = sc; best = o; }
+    }
+    return best;
+  }
+  if (ai.target) {
+    // 追目标：目标附近的路口算一张"到这里还有多远"的表，挑最近的那条路
+    const tq = ai.target;
+    if (!ai.tc || d2(ai.tc.x, ai.tc.z, tq.x, tq.z) > 400) {
+      ai.tc = { x: tq.x, z: tq.z };
+      const q = net.nearest(tq.x, tq.z, 60);
+      ai.tn = q ? (q.u < q.e.len / 2 ? q.e.a : q.e.b) : -1;
+    }
+    let best = opts[0], bd = Infinity;
+    const F = ai.tn >= 0 ? net.field(ai.tn) : null;
+    for (const o of opts) {
+      const n = farN(o);
+      const d = (F ? o.e.len + F[n.id] : Math.hypot(n.x - tq.x, n.z - tq.z)) - (Math.abs(o.turn) < 0.5 ? 6 : 0);
+      if (d < bd) { bd = d; best = o; }
+    }
+    return best;
+  }
+  // 普通车流：多半直走，有时右转、左转；尽头是断头路的少去
+  return weighted(opts, opts.map(o => (Math.abs(o.turn) < 0.5 ? 0.56 : o.turn < 0 ? 0.24 : 0.2) * (farN(o).deg === 1 ? 0.3 : 1)));
 }
 
 function planNext(car) {
-  const ai = car.ai, d = ai.d;
-  const opts = [];
-  for (const [nd, w] of [[d, 0.56], [(d + 1) % 4, 0.24], [(d + 3) % 4, 0.2]]) {
-    const [ex, ez] = DIRS[nd];
-    if (nodeOk(ai.ni + ex, ai.nj + ez)) opts.push([nd, w]);
+  const ai = car.ai, net = NET, e = ai.e, dir = ai.dir;
+  const nid = net.far(e, dir);
+  const opts = net.exits(nid, e, dir);
+  if (!opts.length) {
+    pushBulb(ai, e, dir);
+    ai.dir = -dir;
+    pushAlong(ai, e, -dir, 0, e.len - net.clear(e, -dir < 0));
+    return;
   }
-  let nd;
-  if (!opts.length) nd = (d + 2) % 4;
-  else if (ai.route) {
-    // 按给定路线走（一串相邻路口，比赛对手用）
-    while (ai.ri < ai.route.length && ai.route[ai.ri].i === ai.ni && ai.route[ai.ri].j === ai.nj) ai.ri++;
-    const r = ai.route[ai.ri];
-    nd = -1;
-    if (r) for (const [o] of opts) if (ai.ni + DIRS[o][0] === r.i && ai.nj + DIRS[o][1] === r.j) nd = o;
-    if (nd < 0) nd = weighted(opts);
-  } else if (ai.flee) {
-    // 逃跑：挑离追兵最远的方向，带点随机；有终点（goal）时同时往终点跑
-    const fi = ai.flee.x / P, fj = ai.flee.z / P, g = ai.goal;
-    let best = -1e9;
-    nd = opts[0][0];
-    for (const [o] of opts) {
-      const ni = ai.ni + DIRS[o][0], nj = ai.nj + DIRS[o][1];
-      let sc = Math.hypot(ni - fi, nj - fj) * (g ? 0.35 : 1) + Math.random() * 1.5 + (o === d ? 0.4 : 0);
-      if (g) sc -= Math.abs(ni - g.i) + Math.abs(nj - g.j);
-      else sc += Math.min(ni, nj, N - ni, N - nj, 2) * 0.6;
-      if (sc > best) { best = sc; nd = o; }
-    }
-  } else if (ai.target) {
-    const ti = Math.round(ai.target.x / P), tj = Math.round(ai.target.z / P);
-    let best = 1e9;
-    nd = opts[0][0];
-    for (const [o] of opts) {
-      const ni = ai.ni + DIRS[o][0], nj = ai.nj + DIRS[o][1];
-      const dd = Math.abs(ni - ti) + Math.abs(nj - tj) + (o === d ? -0.1 : 0);
-      if (dd < best) { best = dd; nd = o; }
-    }
-  } else nd = weighted(opts);
-  pushTurn(ai, ai.ni * P, ai.nj * P, d, nd);
-  ai.d = nd;
-  ai.ni += DIRS[nd][0];
-  ai.nj += DIRS[nd][1];
+  const o = choose(ai, nid, opts);
+  pushTurn(ai, e, dir, o.e, o.dir, o.turn);
+  ai.e = o.e; ai.dir = o.dir;
+  pushAlong(ai, o.e, o.dir, net.clear(o.e, o.dir > 0), o.e.len - net.clear(o.e, o.dir < 0));
 }
 
-function nextNodeFor(x, z, d) {
-  const [dx, dz] = DIRS[d];
-  if (dx !== 0) return [dx > 0 ? Math.floor(x / P + 0.15) + 1 : Math.ceil(x / P - 0.15) - 1, Math.round(z / P)];
-  return [Math.round(x / P), dz > 0 ? Math.floor(z / P + 0.15) + 1 : Math.ceil(z / P - 0.15) - 1];
-}
-
+// 从车现在的位置重新规划：找最近的路，按车头朝向定行驶方向，先并进车道
 export function resetRoute(car) {
-  const ai = car.ai;
-  const s = Math.sin(car.h), c = Math.cos(car.h);
-  let d = 0, bd = -2;
-  for (let k = 0; k < 4; k++) { const v = DIRS[k][0] * s + DIRS[k][1] * c; if (v > bd) { bd = v; d = k; } }
-  let [ni, nj] = nextNodeFor(car.x, car.z, d);
-  if (!nodeOk(ni, nj)) { d = (d + 2) % 4; [ni, nj] = nextNodeFor(car.x, car.z, d); }
-  ai.d = d; ai.ni = clamp(ni, 0, N); ai.nj = clamp(nj, 0, N);
+  const ai = car.ai, net = NET;
+  const q = net.nearest(car.x, car.z, 60, { y: car.y, dy: 4 }) || net.nearest(car.x, car.z, 2000);
   ai.path.length = 0;
   ai.prev = { x: car.x, z: car.z };
+  if (!q) return;
+  const e = q.e, P = net.pointAt(e, q.u);
+  let dir = P.tx * Math.sin(car.h) + P.tz * Math.cos(car.h) >= 0 ? 1 : -1;
+  if (e.oneway) dir = 1;
+  ai.e = e; ai.dir = dir;
+  const t = dir > 0 ? q.u : e.len - q.u, tIn = e.len - net.clear(e, dir < 0);
+  if (t + 9 < tIn - 2) {
+    const lo = laneOf(ai, e), M = net.lanePt(e, dir, t + 9, lo);
+    ai.path.push(pt(M.x, M.z, FREE, e.v, e, lo, e.hw));
+  }
+  pushAlong(ai, e, dir, t + 9, tIn);
   planNext(car);
   planNext(car);
 }
 
 // opts.mode：null 普通车流；'flee' 逃跑（opts.flee 是追兵位置）；'race' 按路线比赛；'hunt' 追着玩家撞
+// opts.route：一串路口编号；opts.goal：逃跑的终点路口；opts.li：车道（0 里侧，1 外侧）
 export function makeAI(car, opts = {}) {
   car.ai = {
-    d: 0, ni: 0, nj: 0, path: [], prev: { x: car.x, z: car.z }, target: null,
-    lane: LANE + rand(-0.25, 0.25), cruise: opts.cruise ?? rand(10, 13.5), turnMul: 1,
+    e: null, dir: 1, path: [], prev: { x: car.x, z: car.z }, target: null, tc: null, tn: -1,
+    li: opts.li ?? (chance(0.6) ? 1 : 0), lj: rand(-0.25, 0.25), fastLane: false,
+    cruise: opts.cruise ?? rand(10, 13.5), turnMul: 1,
     off: 0, offT: 0, blocked: 0, stuck: 0, push: 0, rev: 0, honk: 0, police: !!opts.police, direct: false,
     mode: opts.mode || null, fast: opts.fast || 20, rubber: 1, hold: !!opts.hold,
-    flee: opts.flee || null, goal: opts.goal || null, route: opts.route || null, ri: 0,
+    flee: opts.flee || null, goal: opts.goal ?? null, route: opts.route || null, ri: 0,
   };
   resetRoute(car);
   return car.ai;
 }
 // 任务结束后把车交还给普通车流
 export function calmAI(ai) {
-  Object.assign(ai, { mode: null, flee: null, goal: null, route: null, hold: false, target: null, direct: false, cruise: rand(10, 13.5), turnMul: 1, lane: LANE, rubber: 1 });
+  Object.assign(ai, { mode: null, flee: null, goal: null, route: null, hold: false, target: null, direct: false, cruise: rand(10, 13.5), turnMul: 1, fastLane: false, rubber: 1 });
+}
+// 超车往哪边让：两车道的路换到另一条车道；一条车道的双向路借对面车道；单行路不超
+function passOff(ai, e) {
+  if (!e) return 3.6;
+  const L = e.lanes;
+  if (L.length > 1) return ai.li >= 1 ? L[1] - L[0] : -(L[1] - L[0]);
+  return e.oneway ? 0 : 3.6;
 }
 
 // 前方障碍检测
@@ -147,7 +230,8 @@ function pursue(car, dt, G) {
     break;
   }
   let guard = 0;
-  while (path.length < 7 && guard++ < 4) planNext(car);
+  while (path.length < 7 && guard++ < 4 && ai.e) planNext(car);
+  if (!path.length) return [car.x + Math.sin(car.h) * 10, car.z + Math.cos(car.h) * 10, 0];
   const spd = Math.max(car.vf, 0);
   const look = 4.5 + spd * 0.42;
   let ax = ai.prev.x, az = ai.prev.z, bx = path[0].x, bz = path[0].z;
@@ -161,13 +245,24 @@ function pursue(car, dt, G) {
   rem = Math.min(rem, len);
   const ux = sx / len, uz = sz / len;
   let tx = ax + ux * rem, tz = az + uz * rem;
-  if (ai.off) { tx += uz * ai.off; tz += -ux * ai.off; }
-  let ts = ai.cruise;
+  if (ai.off) {
+    // 往左偏 off 米（超车、避让），但不出路面；快速路不越过中间
+    const pe = path[i];
+    let o = ai.off;
+    if (pe.hw < 50) o = clamp(o, pe.lo - pe.hw + 1.2, pe.lo + pe.hw - 1.2);
+    if (pe.e && pe.e.median) o = Math.min(o, pe.lo - 1.2);
+    tx += uz * o; tz += -ux * o;
+  }
+  // 巡航车速按这段路的等级（普通车在大道上快一些，郊外公路更快；追车的本来就开得快，等级差别小一些）；
+  // 前面要转弯、掉头：按刹车距离（减速度 4 m/s²）提前减速
+  const vk = path[0].vk || 1;
+  let ts = Math.min(ai.cruise * (ai.cruise > 16 ? Math.sqrt(vk) : vk), car.t.max * 0.95);
+  const scan = 30 + spd * 2.5;
   for (let k = 0; k < path.length; k++) {
     const p = path[k];
     const dd = Math.hypot(p.x - car.x, p.z - car.z);
-    if (dd > 30) break;
-    ts = Math.min(ts, p.s + dd * 0.32);
+    if (dd > scan) break;
+    if (p.s < FREE) ts = Math.min(ts, Math.sqrt(p.s * p.s + 8 * dd));
   }
   return [tx, tz, ts];
 }
@@ -203,7 +298,7 @@ function driveTraffic(car, dt, G) {
     if (ob.slow && ob.dist < 14) {
       ai.blocked += dt;
       if (isPlayer && ai.blocked > 1.6 && ai.honk <= 0 && G.onHonk) { ai.honk = rand(2.5, 4); G.onHonk(car); }
-      if (ai.blocked > 2.6 && ob.who instanceof Car && ob.ld > -0.5) { ai.off = 3.6; ai.offT = 4; ai.blocked = 0; }
+      if (ai.blocked > 2.6 && ob.who instanceof Car && ob.ld > -0.5) { ai.off = passOff(ai, ai.path[0] && ai.path[0].e); ai.offT = 4; ai.blocked = 0; }
     } else ai.blocked = Math.max(0, ai.blocked - dt);
   } else ai.blocked = Math.max(0, ai.blocked - dt * 2);
   ai.honk -= dt;
@@ -250,7 +345,7 @@ function pursuitDrive(car, dt, G, tgt, seen, hot, ram) {
     applySpeed(car, ts, dt);
   } else {
     if (ai.direct) { ai.direct = false; resetRoute(car); }
-    ai.cruise = hot ? 26 : 21; ai.turnMul = 1.45; ai.lane = 1.6;
+    ai.cruise = hot ? 26 : 21; ai.turnMul = 1.45; ai.fastLane = true;
     let [tx, tz, ts] = pursue(car, dt, G);
     car.ctl.steer = steerTo(car, tx, tz);
     const ob = obstacle(car, G, 18, 2.2);
@@ -260,8 +355,8 @@ function pursuitDrive(car, dt, G, tgt, seen, hot, ram) {
     }
     if (ai.offT > 0) ai.offT -= dt; else ai.off = damp(ai.off, 0, 2, dt);
     if (!seen && dist < 20) ts = Math.min(ts, 9);
-    // 目标在路网外面（码头、沙滩）又看不见：在附近路上守着，不在城里乱转
-    if (ram && dist < 60 && (tgt.x < -6 || tgt.x > SIZE + 6 || tgt.z < -6 || tgt.z > SIZE + 6)) ts = 0;
+    // 目标在路网外面（沙滩、公园里、栈桥上）又看不见：在附近路上守着，不在城里乱转
+    if (ram && dist < 60 && !NET.nearest(tgt.x, tgt.z, 14)) ts = 0;
     applySpeed(car, ts, dt);
   }
   unstick(car, dt, 1.6, 1.1);
@@ -277,7 +372,7 @@ function unstick(car, dt, after, back) {
 
 function drivePolice(car, dt, G) {
   const ai = car.ai;
-  if (G.wanted < 1 || car.dead) { ai.target = null; ai.cruise = 11; ai.turnMul = 1; ai.lane = LANE; car.siren = false; driveTraffic(car, dt, G); return; }
+  if (G.wanted < 1 || car.dead) { ai.target = null; ai.cruise = 11; ai.turnMul = 1; ai.fastLane = false; car.siren = false; driveTraffic(car, dt, G); return; }
   car.siren = true;
   const seen = G.policeSeen;
   pursuitDrive(car, dt, G, seen ? G.playerPos : G.lastKnown, seen, G.wanted >= 3, false);
@@ -301,7 +396,7 @@ function driveRun(car, dt, G) {
   }
   const race = ai.mode === 'race';
   if (!race) ai.flee = G.playerPos;
-  ai.turnMul = race ? 1.75 : 1.4; ai.lane = 1.7;
+  ai.turnMul = race ? 1.75 : 1.4; ai.fastLane = true;
   let near = 1;
   if (!race) {
     const dp = Math.hypot(G.playerPos.x - car.x, G.playerPos.z - car.z);
@@ -383,40 +478,29 @@ export class Traffic {
     if (G.peds.add(ch)) this.officers.push(ch);
   }
   spawn(police, force = false) {
-    const G = this.G, f = G.focus;
+    const G = this.G, f = G.focus, net = NET;
     for (let t = 0; t < 14; t++) {
       const a = Math.random() * Math.PI * 2, r = police ? rand(95, 150) : rand(55, 185);
-      const x = f.x + Math.cos(a) * r, z = f.z + Math.sin(a) * r;
-      const vert = chance(0.5);
-      let px, pz, d;
-      if (vert) {
-        px = clamp(Math.round(x / P), 0, N) * P; pz = clamp(z, 4, SIZE - 4);
-        const l = pz - Math.floor(pz / P) * P;
-        if (l < 16 || l > P - 16) continue;
-        d = chance(0.5) ? 1 : 3;
-      } else {
-        pz = clamp(Math.round(z / P), 0, N) * P; px = clamp(x, 4, SIZE - 4);
-        const l = px - Math.floor(px / P) * P;
-        if (l < 16 || l > P - 16) continue;
-        d = chance(0.5) ? 0 : 2;
-      }
-      let [ni, nj] = nextNodeFor(px, pz, d);
-      if (!nodeOk(ni, nj)) d = (d + 2) % 4;
-      const [dx, dz] = DIRS[d], [rx, rz] = rightOf(dx, dz);
-      px += rx * LANE; pz += rz * LANE;
-      if (d2(px, pz, f.x, f.z) < 45 * 45) continue;
-      if (!force && G.inView(px, pz, 8) && d2(px, pz, G.camera.position.x, G.camera.position.z) < 160 * 160) continue;
+      const q = net.nearest(f.x + Math.cos(a) * r, f.z + Math.sin(a) * r, 40, { ok: e => e.kind !== 'ramp' });
+      if (!q) continue;
+      const e = q.e;
+      if (q.u < e.ra + 6 || q.u > e.len - e.rb - 6) continue;
+      const dir = e.oneway || chance(0.5) ? 1 : -1;
+      const li = police ? 0 : e.lanes.length > 1 && chance(0.6) ? 1 : 0;
+      const p = net.lanePt(e, dir, dir > 0 ? q.u : e.len - q.u, e.lanes[Math.min(li, e.lanes.length - 1)]);
+      if (d2(p.x, p.z, f.x, f.z) < 45 * 45) continue;
+      if (!force && G.inView(p.x, p.z, 8) && d2(p.x, p.z, G.camera.position.x, G.camera.position.z) < 160 * 160) continue;
       let clear = true;
-      for (const c of G.cars) if (d2(c.x, c.z, px, pz) < 144) { clear = false; break; }
+      for (const c of G.cars) if (d2(c.x, c.z, p.x, p.z) < 144) { clear = false; break; }
       if (!clear) continue;
       const type = police ? 'police' : pick(TRAFFIC_MIX);
       const car = new Car(G.scene, type);
-      car.reset(px, pz, Math.atan2(dx, dz));
+      car.reset(p.x, p.z, p.h, p.y);
       car.kind = police ? 'police' : 'traffic';
       car.sleep = false;
-      const ai = makeAI(car, { police, cruise: police ? 11 : undefined });
+      const ai = makeAI(car, { police, cruise: police ? 11 : undefined, li });
       const sp = Math.min(ai.cruise, 9);
-      car.vx = dx * sp; car.vz = dz * sp;
+      car.vx = p.tx * sp; car.vz = p.tz * sp;
       const drv = new Char(police ? COP_LOOK : randomLook(), police ? 'cop' : 'driver');
       drv.state = 'seated'; drv.car = car;
       if (G.peds.add(drv)) car.driver = drv;

@@ -411,14 +411,14 @@ export function buildFlora(scene, L, hi) {
   // 阔叶树（行道树、公园、住宅区）
   const BV = [broadleaf(101), broadleaf(202), broadleaf(303)];
   group(L.trees, 3).forEach((list, v) => {
-    const place = (o, t) => { o.position.set(t.x, 0.1, t.z); o.rotation.y = t.x * 1.7 + t.z * 0.9; o.scale.setScalar(t.s); };
+    const place = (o, t) => { o.position.set(t.x, (t.y || 0) + 0.1, t.z); o.rotation.y = t.x * 1.7 + t.z * 0.9; o.scale.setScalar(t.s); };
     shadow(inst(scene, BV[v].crown, leafM, list, place, true, true));
     inst(scene, BV[v].wood, bark, plain(list), place, hi, true);
   });
   // 松树（郊外、灯塔边）
   const CV = [conifer(11), conifer(22)];
   group(L.pines, 2).forEach((list, v) => {
-    const place = (o, t) => { o.position.set(t.x, 0, t.z); o.rotation.y = t.x * 2.3; o.scale.setScalar(t.s); };
+    const place = (o, t) => { o.position.set(t.x, t.y || 0, t.z); o.rotation.y = t.x * 2.3; o.scale.setScalar(t.s); };
     shadow(inst(scene, CV[v].crown, pineM, list, place, hi, true));
     inst(scene, CV[v].wood, bark, plain(list), place, false, true);
   });
@@ -427,13 +427,13 @@ export function buildFlora(scene, L, hi) {
   inst(scene, palmTrunk(), pbark, plain(L.palms), (o, t) => {
     ax.set(Math.cos(t.a), 0, -Math.sin(t.a));
     q.setFromAxisAngle(ax, t.lean);
-    o.position.set(t.x, 0, t.z); o.quaternion.copy(q); o.scale.set(t.s, t.h, t.s);
+    o.position.set(t.x, t.y || 0, t.z); o.quaternion.copy(q); o.scale.set(t.s, t.h, t.s);
   }, true, true);
   const PV = [palmCrown(7), palmCrown(8), palmCrown(9)];
   group(L.palms, 3).forEach((list, v) => {
     shadow(inst(scene, PV[v], palmM, list, (o, t) => {
       const sl = Math.sin(t.lean) * t.h, cl = Math.cos(t.lean) * t.h;
-      o.position.set(t.x + Math.sin(t.a) * sl, cl, t.z + Math.cos(t.a) * sl);
+      o.position.set(t.x + Math.sin(t.a) * sl, (t.y || 0) + cl, t.z + Math.cos(t.a) * sl);
       o.rotation.y = t.a * 3.1;
       o.scale.setScalar(t.s);
     }, true, true));

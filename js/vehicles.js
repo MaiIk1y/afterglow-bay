@@ -80,8 +80,9 @@ export class Car {
     this.ai = null;
     this.reset(0, 0, 0);
   }
-  reset(x, z, h) {
-    this.x = x; this.z = z; this.h = h; this.y = groundAt(x, z, false);
+  // y：大概的高度（路面高度）；高架桥上下的路靠它分开
+  reset(x, z, h, y = 0) {
+    this.x = x; this.z = z; this.h = h; this.y = groundAt(x, z, false, y);
     this.vx = 0; this.vz = 0; this.vy = 0; this.av = 0;
     this.steer = 0; this.vf = 0; this.slip = 0; this.spin = 0;
     this.roll = 0; this.pitch = 0; this.tpitch = 0; this.accP = 0;
@@ -139,12 +140,12 @@ export class Car {
     this.z += this.vz * dt;
 
     // 高度：跳台、栈桥；台阶太高视为墙
-    let g = groundAt(this.x, this.z, false);
+    let g = groundAt(this.x, this.z, false, this.y);
     if (g - this.y > 0.6) {
       this.x = ox; this.z = oz;
       this.impact(Math.hypot(this.vx, this.vz), G);
       this.vx *= -0.3; this.vz *= -0.3;
-      g = groundAt(this.x, this.z, false);
+      g = groundAt(this.x, this.z, false, this.y);
     }
     if (this.grounded) {
       if (g >= this.y - 0.25) { this.vy = (g - this.y) / Math.max(dt, 1e-3); this.y = g; }
@@ -210,7 +211,7 @@ export class Car {
     // 车身俯仰：按前后轮下方地面高度
     const s = Math.sin(this.h), co = Math.cos(this.h), hl = t.len * 0.4;
     if (this.grounded) {
-      const gF = groundAt(this.x + s * hl, this.z + co * hl, false), gB = groundAt(this.x - s * hl, this.z - co * hl, false);
+      const gF = groundAt(this.x + s * hl, this.z + co * hl, false, this.y), gB = groundAt(this.x - s * hl, this.z - co * hl, false, this.y);
       this.tpitch = -Math.atan2(gF - gB, hl * 2);
     } else {
       this.tpitch = damp(this.tpitch, clamp(-this.vy * 0.025, -0.35, 0.35), 3, 1 / 60);

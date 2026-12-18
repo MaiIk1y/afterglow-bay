@@ -1,7 +1,7 @@
 // 材质与着色器：建筑立面、路面与标线、海面、天空、夜间光晕（全部程序化生成，写实风格）
 // 颜色约定：代码里的十六进制颜色按 sRGB 写，进材质前用 lin() 转成线性；
 // 着色器里的颜色常量直接按线性写（大约是 sRGB 数值的 2.2 次方）。
-import { N, P, RH, SIZE } from './const.js';
+import { CITY } from './city.js';
 const T = window.THREE;
 
 export const lin = hex => new T.Color(hex).convertSRGBToLinear();
@@ -29,6 +29,8 @@ export const U = {
   uSunC: { value: new T.Color(1, 1, 1) },
   // 画质：1 高（窗后画出房间），0 低（窗户只用平均色，GPU 负担小很多）
   uQ: { value: 1 },
+  // 广场喷泉的位置（广场地砖围着它铺一圈圈的花纹）
+  uPlaza: { value: new T.Vector2(0, 0) },
 };
 
 const HASH = `
@@ -506,10 +508,10 @@ export function buildingMat(kind) {
   return patched('bld-' + kind, BUILDING[kind], {}, { defines: { USE_ISEED: '' } });
 }
 
-// 地面：沥青路面、磨损的标线、斑马线、沙滩、码头、草地（全部程序化生成）
+// 地面：沙滩、码头混凝土、城外草地；城里路面下面垫一层沥青色（路面、人行道各有自己的网格盖在上面）
 export function groundMat() {
-  const S = SIZE.toFixed(1), Pf = P.toFixed(1), H = (P / 2).toFixed(1), R = RH.toFixed(1);
-  return patched('ground', `
+  const f = v => v.toFixed(1);
+  const m = patched('ground', `
 vec2 p = vWP.xz;
 float dcam = distance(vWP, uCam);
 vec2 paa = fwidth(p) + 1e-4;
@@ -517,74 +519,35 @@ float fade = 1.0 - smoothstep(150.0, 320.0, dcam);
 vec3 col;
 float hard = 1.0;
 float rg_ = 0.9;
-float paint = 0.0;
-if (p.x < -${R}) {
-  if (p.y < 300.0) {
-    // 码头：大块混凝土板、油渍、黄色标线
-    vec2 g = fract(p / 6.0);
-    float seam = 1.0 - rect(g, vec2(0.01), vec2(0.99), paa / 6.0);
-    col = vec3(0.21, 0.205, 0.19) * (0.9 + 0.2 * h21(floor(p / 6.0))) * (0.88 + 0.24 * vn(p * 0.4));
-    col *= 1.0 - seam * 0.25 * fade;
-    col *= 1.0 - 0.35 * smoothstep(0.62, 0.8, fbm(p * 0.12));
-    float ln = aline(p.x + 44.0, 0.12) + aline(p.x + 28.0, 0.12);
-    col = mix(col, vec3(0.62, 0.42, 0.04), clamp(ln, 0.0, 1.0) * (0.6 + 0.4 * vn(p * 2.0)));
-    rg_ = 0.88;
-  } else {
-    // 沙滩：干沙到湿沙，细小沙纹
-    float wet = smoothstep(-56.0, -69.0, p.x);
-    col = mix(vec3(0.68, 0.56, 0.36), vec3(0.36, 0.3, 0.2), wet);
-    col *= 0.93 + 0.07 * vn(p * 5.0) + 0.05 * vn(p * 0.3);
-    float rip = sin(p.x * 3.1 + vn(p * 0.5) * 6.0);
-    bumpW = vec3(rip * 0.08 * (1.0 - wet), 0.0, 0.0) * fade;
-    rg_ = mix(0.95, 0.35, wet);
-    hard = 0.3;
-  }
-} else if (p.x > ${S} + ${R} || p.y < -${R} || p.y > ${S} + ${R}) {
-  // 城外草地
+if ((p.y > ${f(CITY.portZ)} && p.x < ${f(CITY.eastX + 4)}) || (p.x < ${f(CITY.beachX)} && p.y > ${f(CITY.portZ - 5)})) {
+  // 码头：大块混凝土板、油渍、岸边的黄色安全线
+  vec2 g = fract(p / 6.0);
+  float seam = 1.0 - rect(g, vec2(0.01), vec2(0.99), paa / 6.0);
+  col = vec3(0.21, 0.205, 0.19) * (0.9 + 0.2 * h21(floor(p / 6.0))) * (0.88 + 0.24 * vn(p * 0.4));
+  col *= 1.0 - seam * 0.25 * fade;
+  col *= 1.0 - 0.35 * smoothstep(0.62, 0.8, fbm(p * 0.12));
+  float ln = (aline(p.y - ${f(CITY.quayZ - 3)}, 0.12) + aline(p.y - ${f(CITY.quayZ - 25)}, 0.1)) * step(${f(CITY.quayZ - 26)}, p.y);
+  col = mix(col, vec3(0.62, 0.42, 0.04), clamp(ln, 0.0, 1.0) * (0.6 + 0.4 * vn(p * 2.0)));
+  rg_ = 0.88;
+} else if (p.x < ${f(CITY.beachX)}) {
+  // 沙滩：干沙到湿沙，细小沙纹
+  float wet = smoothstep(-56.0, -69.0, p.x);
+  col = mix(vec3(0.68, 0.56, 0.36), vec3(0.36, 0.3, 0.2), wet);
+  col *= 0.93 + 0.07 * vn(p * 5.0) + 0.05 * vn(p * 0.3);
+  float rip = sin(p.x * 3.1 + vn(p * 0.5) * 6.0);
+  bumpW = vec3(rip * 0.08 * (1.0 - wet), 0.0, 0.0) * fade;
+  rg_ = mix(0.95, 0.35, wet);
+  hard = 0.3;
+} else if (p.x > ${f(CITY.eastX)} || p.y < ${f(CITY.northZ)}) {
+  // 城外草地，夹着一片片枯黄
   col = vec3(0.12, 0.2, 0.05) * (0.8 + 0.3 * vn(p * 0.2)) * (0.9 + 0.2 * vn(p * 2.0));
   col = mix(col, vec3(0.2, 0.17, 0.08), smoothstep(0.55, 0.8, fbm(p * 0.05)) * 0.6);
   rg_ = 0.95;
   hard = 0.0;
 } else {
-  vec2 l = mod(p, ${Pf});
-  vec2 lc = l - step(${H}, l) * ${Pf};
-  vec2 d = abs(lc);
-  bool rx = d.x < ${R};
-  bool rz = d.y < ${R};
-  // 沥青：大块色差、补丁、细颗粒，车道中间有油渍
-  float lat = rx ? lc.x : lc.y;
-  float along = rx ? p.y : p.x;
-  col = vec3(0.034, 0.035, 0.037);
-  col *= 0.82 + 0.36 * vn(p * 0.06);
-  col *= 0.9 + 0.2 * vn(p * 0.9);
-  col *= 0.92 + 0.16 * vn(p * 9.0) * fade;
-  vec2 pc = floor(p / vec2(7.0, 5.0));
-  float patchM = step(0.86, h21(pc)) * rect(fract(p / vec2(7.0, 5.0)), vec2(0.15), vec2(0.8, 0.75), paa / vec2(7.0, 5.0));
-  col = mix(col, col * 0.7, patchM);
-  float crack = smoothstep(0.035, 0.0, abs(fbm(p * 0.35) - 0.5)) * fade;
-  col *= 1.0 - crack * 0.45;
-  if (rx != rz) {
-    float di = rx ? d.y : d.x;
-    float side = rx ? lc.y : -lc.x;
-    float oil = (1.0 - smoothstep(0.0, 0.7, abs(abs(lat) - 3.0))) * 0.25;
-    col *= 1.0 - oil * step(16.0, di);
-    float worn = 0.7 + 0.3 * vn(p * vec2(3.0, 0.7));
-    float yl = aline(abs(lat) - 0.2, 0.08) * step(14.0, di);
-    float wl = aline(abs(lat) - 5.2, 0.07) * step(12.6, di);
-    float tick = aline(abs(fract(along / 6.5) - 0.5) * 6.5, 0.06) * step(5.2, abs(lat)) * step(abs(lat), 7.7) * step(16.0, di);
-    float cw = step(9.6, di) * step(di, 12.6) * step(abs(lat), 7.3) * aline(fract(lat / 1.1 + 0.25) - 0.5, 0.25);
-    float stp = step(13.0, di) * step(di, 13.5) * step(0.3, lat * sign(side)) * step(abs(lat), 5.2);
-    float white = clamp(max(max(wl, tick), max(cw, stp)), 0.0, 1.0) * worn;
-    col = mix(col, vec3(0.6, 0.38, 0.03), yl * worn);
-    col = mix(col, vec3(0.5), white);
-    paint = clamp(yl * worn + white, 0.0, 1.0);
-  }
-  // 路边排水沟：靠近路缘更暗
-  float gut = 1.0 - smoothstep(0.0, 0.8, ${R} - min(rx ? d.x : 99.0, rz ? d.y : 99.0));
-  col *= 1.0 - gut * 0.25 * float(rx != rz);
-  rg_ = mix(0.92, 0.7, paint);
+  col = vec3(0.034, 0.035, 0.037) * (0.85 + 0.3 * vn(p * 0.06));
+  rg_ = 0.92;
 }
-// 下雨：路面变深、变光滑，积水的地方像镜子一样映出天空
 float pud = smoothstep(0.45, 0.68, vn(p * 0.11) * 0.7 + vn(p * 0.5) * 0.3);
 float wk = uWet * hard * (0.4 + 0.6 * pud);
 col *= 1.0 - uWet * hard * 0.35 - wk * 0.25;
@@ -592,11 +555,13 @@ diffuseColor.rgb = col;
 rough_ = mix(rg_, 0.04 + 0.12 * (1.0 - pud), wk);
 metal_ = 0.0;
 lampK = 1.6;`);
+  // 地面在最底下：往后推一点，路面、院子贴在它上面也不会闪
+  m.polygonOffset = true; m.polygonOffsetFactor = 2; m.polygonOffsetUnits = 4;
+  return m;
 }
 
-// 人行道：方砖缝、每块砖深浅不同、路缘石
+// 人行道：方砖缝、每块砖深浅不同；每块人行道四边一圈路缘石
 export function slabMat() {
-  const Pf = P.toFixed(1), H = (P / 2).toFixed(1), R = RH.toFixed(1);
   return patched('slab', `
 vec3 n = normalize(vWN);
 float topF = step(0.6, n.y);
@@ -607,8 +572,8 @@ float seam = 1.0 - rect(fract(g), vec2(0.02), vec2(0.98), aa);
 vec3 col = diffuseColor.rgb * (0.9 + 0.16 * h21(floor(g))) * (0.92 + 0.16 * vn(p * 0.5));
 col *= 1.0 - seam * 0.3 * clamp(1.0 - max(aa.x, aa.y) * 2.0, 0.0, 1.0);
 col *= 1.0 - 0.3 * smoothstep(0.7, 0.85, fbm(p * 0.6));
-vec2 l = mod(p, ${Pf}); vec2 lc = l - step(${H}, l) * ${Pf}; vec2 d = abs(lc);
-float curb = 1.0 - step(0.35, min(d.x, d.y) - ${R});
+float de = min(vSize.x * 0.5 - abs(vLoc.x), vSize.z * 0.5 - abs(vLoc.z));
+float curb = 1.0 - step(0.35, de);
 col = mix(col, vec3(0.3, 0.295, 0.28), curb * topF * 0.8);
 col *= mix(0.7, 1.0, topF);
 float wk = uWet * (0.5 + 0.5 * smoothstep(0.5, 0.7, vn(p * 0.3)));
@@ -616,6 +581,106 @@ col *= 1.0 - wk * 0.3;
 diffuseColor.rgb = col;
 rough_ = mix(0.88, 0.15, wk * topF);
 lampK = 1.6;`);
+}
+
+// 港口堆场、工厂院子：大块水泥地，油渍、轮胎印、褪色的黄色停车线
+export function yardMat() {
+  return patched('yard', `
+vec2 p = vWP.xz;
+vec2 paa = fwidth(p) + 1e-4;
+float fade = 1.0 - smoothstep(120.0, 300.0, distance(vWP, uCam));
+vec2 g = fract(p / 5.0);
+float seam = 1.0 - rect(g, vec2(0.012), vec2(0.988), paa / 5.0);
+vec3 col = vec3(0.2, 0.196, 0.185) * (0.9 + 0.2 * h21(floor(p / 5.0))) * (0.86 + 0.28 * vn(p * 0.35));
+col *= 1.0 - seam * 0.3 * fade;
+col *= 1.0 - 0.4 * smoothstep(0.6, 0.82, fbm(p * 0.15 + 3.0));
+col *= 1.0 - 0.25 * smoothstep(0.55, 0.75, vn(p * vec2(0.08, 1.3))) * fade;
+float ln = aline(fract(p.x / 15.5) * 15.5 - 1.5, 0.08) * step(0.3, fract(p.y / 15.0)) * fade;
+col = mix(col, vec3(0.5, 0.36, 0.05), ln * 0.6 * (0.5 + 0.5 * vn(p * 1.7)));
+float pud = smoothstep(0.45, 0.68, vn(p * 0.11) * 0.7 + vn(p * 0.5) * 0.3);
+float wk = uWet * (0.4 + 0.6 * pud);
+col *= 1.0 - uWet * 0.3 - wk * 0.2;
+diffuseColor.rgb = col;
+rough_ = mix(0.9, 0.06 + 0.12 * (1.0 - pud), wk);
+lampK = 1.6;`);
+}
+
+// 路面：按这条路自己的断面画标线。vRd = (横向位置, 离 a 端路口外沿, 离 b 端路口外沿, 半宽)；
+// vRk = (路的种类, 标志位, 停车位位置, 边线位置)。种类：0 街道 1 大道 2 快速路 3 匝道 4 山路 5 郊外公路 6 路口铺面。
+// 标志位：1 a 端是路口，2 b 端是路口，4 单行，8 路口画斑马线
+export function roadMat() {
+  return patched('road', `
+vec2 p = vWP.xz;
+float dcam = distance(vWP, uCam);
+float fade = 1.0 - smoothstep(150.0, 320.0, dcam);
+vec2 paa = fwidth(p) + 1e-4;
+float kind = floor(vRk.x + 0.5);
+float fl = floor(vRk.y + 0.5);
+float jA = mod(fl, 2.0), jB = mod(floor(fl * 0.5), 2.0), one = mod(floor(fl * 0.25), 2.0), cwk = mod(floor(fl * 0.125), 2.0);
+float lat = vRd.x, al = abs(lat), hw = vRd.w, edgeL = vRk.w, park = vRk.z;
+float dA = jA > 0.5 ? vRd.y : 1e4, dB = jB > 0.5 ? vRd.z : 1e4;
+float de = min(dA, dB);
+// 开往最近那个路口的半边（停止线画在这边）
+float side = dA < dB ? -lat : lat;
+float along = vRd.y;
+bool pad = kind > 5.5;
+bool conc = kind > 1.5 && kind < 3.5;
+// 沥青（快速路是浅色的水泥路面）：大块色差、补丁、细颗粒、裂缝
+vec3 col = conc ? vec3(0.085, 0.085, 0.082) : vec3(0.034, 0.035, 0.037);
+col *= 0.82 + 0.36 * vn(p * 0.06);
+col *= 0.9 + 0.2 * vn(p * 0.9);
+col *= 0.92 + 0.16 * vn(p * 9.0) * fade;
+vec2 pc = floor(p / vec2(7.0, 5.0));
+float patchM = step(0.86, h21(pc)) * rect(fract(p / vec2(7.0, 5.0)), vec2(0.15), vec2(0.8, 0.75), paa / vec2(7.0, 5.0));
+col = mix(col, col * 0.7, patchM * (conc ? 0.4 : 1.0));
+float crack = smoothstep(0.035, 0.0, abs(fbm(p * 0.35) - 0.5)) * fade;
+col *= 1.0 - crack * 0.45;
+float paint = 0.0;
+if (!pad) {
+  vec2 rc = vec2(along, lat);
+  if (conc) col *= 1.0 - aline((fract(along / 4.5) - 0.5) * 4.5, 0.025) * 0.3 * fade;
+  // 车道中间的油渍
+  float l1 = kind < 0.5 ? 3.0 : kind < 1.5 ? 2.0 : kind < 2.5 ? 2.6 : kind < 3.5 ? 0.0 : kind < 4.5 ? 1.8 : 2.0;
+  float l2 = kind > 0.5 && kind < 1.5 ? 5.4 : kind > 1.5 && kind < 2.5 ? 6.0 : -99.0;
+  float oil = (1.0 - smoothstep(0.0, 0.7, abs(al - l1))) + (1.0 - smoothstep(0.0, 0.7, abs(al - l2)));
+  col *= 1.0 - oil * 0.22 * step(8.0, de);
+  float worn = 0.7 + 0.3 * vn(rc * vec2(0.7, 3.0));
+  float dash9 = aline(abs(fract(along / 9.0) - 0.5) * 9.0, 1.5);
+  // 中线：街道、大道、山路、快速路是双黄线；郊外公路是黄色虚线（可以超车）；单行路左边是黄色边线
+  float yl;
+  if (one < 0.5) {
+    yl = kind > 4.5 ? aline(lat, 0.07) * aline(abs(fract(along / 9.0) - 0.5) * 9.0, 1.8) : aline(al - 0.2, 0.075);
+    yl *= step(6.0, de);
+  } else yl = aline(lat + edgeL, 0.08) * step(4.6, de);
+  // 白色边线、车道分隔虚线（3 米线 6 米空）
+  float wl = aline(al - edgeL, 0.07) * step(4.6, de) * (one > 0.5 ? step(0.0, lat) : 1.0);
+  float lw = kind > 0.5 && kind < 1.5 ? 3.7 : kind > 1.5 && kind < 2.5 ? 4.3 : -99.0;
+  float dash = aline(al - lw, 0.06) * dash9 * step(6.0, de);
+  // 路边停车格
+  float tick = park > 0.5 ? aline((fract(along / 6.5) - 0.5) * 6.5, 0.06) * step(edgeL, al) * step(al, hw - 0.4) * step(8.0, de) : 0.0;
+  // 斑马线、停止线（单行路只在出口那头画，横跨整条路）
+  float cw = cwk * step(1.6, de) * step(de, 4.6) * step(al, hw - 0.7) * aline(fract(lat / 1.1 + 0.25) - 0.5, 0.25);
+  float stp = step(5.0, de) * step(de, 5.5) * step(one > 0.5 ? -edgeL : 0.3, side) * step(side, edgeL) * (one > 0.5 ? step(dB, dA) : 1.0);
+  float white = clamp(max(max(wl, tick), max(cw, stp)) + dash, 0.0, 1.0) * worn;
+  col = mix(col, vec3(0.6, 0.38, 0.03), yl * worn);
+  col = mix(col, vec3(0.5), white);
+  paint = clamp(yl * worn + white, 0.0, 1.0);
+  // 路边排水沟：靠近路缘更暗
+  if (kind < 1.5) col *= 1.0 - (1.0 - smoothstep(0.0, 0.8, hw - al)) * 0.25;
+}
+// 下雨：路面变深、变光滑，积水的地方像镜子一样映出天空
+float pud = smoothstep(0.45, 0.68, vn(p * 0.11) * 0.7 + vn(p * 0.5) * 0.3);
+float wk = uWet * (0.4 + 0.6 * pud);
+col *= 1.0 - uWet * 0.35 - wk * 0.25;
+diffuseColor.rgb = col;
+rough_ = mix(mix(0.92, 0.7, paint), 0.04 + 0.12 * (1.0 - pud), wk);
+metal_ = 0.0;
+lampK = 1.6;`, {}, { post: sh => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 aRd; attribute vec4 aRk; varying vec4 vRd; varying vec4 vRk;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRd = aRd; vRk = aRk;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vRd; varying vec4 vRk;');
+  } });
 }
 
 export function grassMat() {
@@ -639,12 +704,15 @@ float s = 1.0 - rect(fract(g), vec2(0.04), vec2(0.96), aa);
 float lod = clamp(1.0 - max(aa.x, aa.y) * 1.5, 0.0, 1.0);
 vec3 col = diffuseColor.rgb * (0.86 + 0.24 * h21(floor(g)) * lod);
 col *= 1.0 - s * 0.3 * lod;
-float ring = 0.5 + 0.5 * sin(length(vWP.xz - vec2(416.0, 416.0)) * 1.2);
+float ring = 0.5 + 0.5 * sin(length(vWP.xz - uPlaza) * 1.2);
 col *= (0.95 + 0.05 * ring) * mix(0.75, 1.0, step(0.6, n.y));
 col *= 1.0 - uWet * 0.3;
 diffuseColor.rgb = col;
 rough_ = mix(0.8, 0.2, uWet);
-lampK = 1.6;`);
+lampK = 1.6;`, {}, { post: sh => {
+    sh.uniforms.uPlaza = U.uPlaza;
+    sh.fragmentShader = 'uniform vec2 uPlaza;\n' + sh.fragmentShader;
+  } });
 }
 
 // 顶点色 + 自发光属性（车灯、霓虹）的通用材质；顶点色已经是线性值
@@ -988,13 +1056,15 @@ void main(){
   vec3 sky = mix(uSky, uTop, pow(clamp(r.y, 0.0, 1.0), 0.5));
   vec3 deep = mix(vec3(0.004, 0.035, 0.05), vec3(0.0015, 0.003, 0.008), uNight);
   vec3 shallow = vec3(0.02, 0.17, 0.17) * (1.0 - uNight * 0.85);
-  vec3 body = mix(deep, shallow, smoothstep(-100.0, -66.0, p.x) * 0.6);
+  float beach = 1.0 - smoothstep(${(CITY.portZ - 10).toFixed(1)}, ${(CITY.portZ + 10).toFixed(1)}, p.y);
+  float west = smoothstep(-100.0, -66.0, p.x) * (1.0 - step(-65.0, p.x));
+  vec3 body = mix(deep, shallow, west * (0.25 + 0.35 * beach) + smoothstep(${(CITY.quayZ + 30).toFixed(1)}, ${CITY.quayZ.toFixed(1)}, p.y) * step(-65.0, p.x) * 0.2);
   vec3 col = mix(body, sky, fr);
   vec3 h = normalize(uSun + v);
   float sp = pow(max(dot(n, h), 0.0), 300.0);
   col += uSunCol * sp * 6.0 * step(0.0, uSun.y);
   col += vec3(0.6, 0.65, 0.8) * pow(max(dot(n, normalize(-uSun + v)), 0.0), 300.0) * uNight * 1.5;
-  float foam = smoothstep(-70.5, -67.5, p.x) * (0.6 + 0.4 * sin(t * 1.5 + p.y * 0.25));
+  float foam = smoothstep(-70.5, -67.5, p.x) * (1.0 - step(-65.0, p.x)) * beach * (0.6 + 0.4 * sin(t * 1.5 + p.y * 0.25));
   col = mix(col, vec3(0.8, 0.83, 0.83) * (1.0 - uNight * 0.85), foam * 0.6);
   col = mix(col, uFog, smoothstep(fogNear, fogFar, vD));
   gl_FragColor = vec4(col, 1.0);

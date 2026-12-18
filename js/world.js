@@ -1,10 +1,13 @@
-// 城市生成：街区、建筑、道路、海滩、码头、地标，以及碰撞与地面高度查询
-import { N, P, RH, SIZE, LANE, PARK_LAT, PIER, PLAT, WHEEL, BOUNDS, RAMPS } from './const.js';
+// 城市生成：街区、建筑、海滩、港口、地标，以及碰撞与地面高度查询。道路网在 network.js 里搭，路面在 roadmesh.js 里画。
+import { PIER, PLAT, WHEEL, BOUNDS, RAMPS } from './const.js';
+import { XL, ZL, NX, NZ, CITY, RIVER_I, PORT_J, CORE, DNAME, hasV, hasH, cellKind, colAt, rowAt } from './city.js';
+import { buildNet } from './network.js';
 import { mulberry32, clamp } from './util.js';
-import { GeoBuilder, UNIT_BOX, BOX0, inst } from './geo.js';
-import { U, buildingMat, groundMat, slabMat, grassMat, pavingMat, vcMat, haloMat, waterMat, beamMat, std, lin } from './materials.js';
+import { GeoBuilder, BOX0, inst } from './geo.js';
+import { U, buildingMat, groundMat, slabMat, grassMat, pavingMat, yardMat, vcMat, haloMat, waterMat, beamMat, std, lin } from './materials.js';
 import { buildDetails } from './details.js';
 import { buildFlora } from './flora.js';
+import { buildRoadMeshes } from './roadmesh.js';
 const T = window.THREE;
 
 const PAL = {
@@ -22,29 +25,24 @@ const PAL = {
   umb: [0xff6a4d, 0xf4f1ea, 0x1aa6b7, 0xffcf4a, 0xf08ab0],
 };
 
-const SPECIAL = {
-  '4,7': 'park', '8,3': 'park', '2,10': 'park', '10,6': 'park', '6,9': 'park',
-  '6,6': 'plaza', '3,4': 'police', '9,8': 'hospital', '1,2': 'garage',
-};
-export function blockKind(bi, bj) {
-  const s = SPECIAL[bi + ',' + bj];
-  if (s) return s;
-  if (bi <= 1 && bj <= 4) return 'port';
-  if (bi === 0) return 'beach';
-  if (Math.hypot(bi - 6.5, bj - 6.0) < 2.4) return 'downtown';
-  if (bi >= 10 || bj >= 10 || (bi >= 8 && bj <= 1)) return 'res';
-  return 'mid';
+// 街区在地图上的范围：两边有路就到路边，路没修（并进了大街区）就到路的中线
+function cellRect(i, j) {
+  const xa = XL[i].x, xb = XL[i + 1].x, za = ZL[j].z, zb = ZL[j + 1].z;
+  return {
+    bx0: hasV(i, j) ? xa + XL[i].p.hw : xa, bx1: hasV(i + 1, j) ? xb - XL[i + 1].p.hw : xb,
+    bz0: hasH(i, j) ? za + ZL[j].p.hw : za, bz1: hasH(i, j + 1) ? zb - ZL[j + 1].p.hw : zb,
+  };
 }
-const DNAME = {
-  port: '旧港码头', beach: '金沙海滩', downtown: '天际中心', mid: '老城街区', res: '棕榈住宅区',
-  park: '绿荫公园', plaza: '晚霞广场', police: '老城街区', hospital: '天际中心', garage: '旧港码头',
-};
+const BIG_PARK = { i0: 1, j0: 8, i1: 2, j1: 9 };
 export function districtAt(x, z) {
   if (x < PIER.x1 && z > PLAT.z0 - 4 && z < PLAT.z1 + 4 && x < -60) return '晚霞栈桥';
-  if (x < -8) return z < 300 ? '旧港码头' : '金沙海滩';
-  if (x > SIZE + 8 || z < -8 || z > SIZE + 8) return '东郊荒野';
-  const bi = clamp(Math.floor(x / P), 0, N - 1), bj = clamp(Math.floor(z / P), 0, N - 1);
-  return DNAME[blockKind(bi, bj)];
+  if (z > CITY.portZ - 2) return x > CITY.eastX ? '东郊荒野' : '旧港码头';
+  if (x < CITY.beachX + 2) return z < CITY.northZ ? '云顶山' : '金沙海滩';
+  if (z < CITY.northZ) return '云顶山';
+  if (x > CITY.eastX) return '东郊荒野';
+  const i = clamp(colAt(x), 0, NX - 1), j = clamp(rowAt(z), 0, NZ - 1);
+  if (i >= BIG_PARK.i0 && i <= BIG_PARK.i1 && j >= BIG_PARK.j0 && j <= BIG_PARK.j1) return '海风公园';
+  return DNAME[cellKind(i, j)];
 }
 
 // ---------- 布局（纯数据，固定种子） ----------
@@ -52,15 +50,20 @@ export function layout() {
   const R = mulberry32(20261216);
   const r = (a, b) => a + R() * (b - a);
   const pk = a => a[Math.floor(R() * a.length)];
+  const net = buildNet();
   const L = {
-    blocks: [], bld: { tower: [], normal: [], house: [], rib: [] }, roofs: [], props: [],
-    trees: [], palms: [], pines: [], lamps: [], umbrellas: [], slabs: [], grass: [], paving: [],
-    ponds: [], boxes: [], parking: [], signs: [], hills: [], places: { givers: [] },
+    blocks: [], cellBlk: [], bld: { tower: [], normal: [], house: [], rib: [] }, roofs: [], props: [],
+    trees: [], palms: [], pines: [], lamps: [], umbrellas: [], slabs: [], grass: [], paving: [], yards: [],
+    ponds: [], boxes: [], parking: [], signs: [], hills: [], places: { givers: [] }, outer: [], net,
   };
+  let curK = 'mid';
   const col = (x0, z0, x1, z1, h, y0 = 0) => L.boxes.push({ x0, z0, x1, z1, h, y0 });
-  const B = (kind, x, z, w, d, h, c, base = 0.15, solid = true) => {
-    L.bld[kind].push({ x, z, w, d, h, base, c });
+  const B = (kind, x, z, w, d, h, c, base = 0.15, solid = true, extra) => {
+    const b = { x, z, w, d, h, base, c, kind: curK };
+    if (extra) Object.assign(b, extra);
+    L.bld[kind].push(b);
     if (solid) col(x - w / 2, z - d / 2, x + w / 2, z + d / 2, base + h);
+    return b;
   };
   const tree = (x, z, s = 1, solid = true) => {
     L.trees.push({ x, z, s, c: pk(PAL.leaf) });
@@ -71,6 +74,13 @@ export function layout() {
     col(x - 0.3, z - 0.3, x + 0.3, z + 0.3, 6);
   };
   const pine = (x, z, s = 1) => L.pines.push({ x, z, s, c: pk([0xffffff, 0xeef4f0, 0xf4f6e6, 0xe4ece8]) });
+  const slab = (blk, x0, z0, x1, z1) => {
+    if (x1 - x0 < 0.5 || z1 - z0 < 0.5) return;
+    L.slabs.push({ x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0 });
+    if (blk) blk.slabs.push({ x0, z0, x1, z1 });
+    else L.outer.push({ x0, z0, x1, z1 });
+  };
+  const box = (x0, z0, x1, z1) => ({ x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0 });
 
   function tower(x, z, w, d, H, c) {
     const split = H > 45 && R() < 0.7;
@@ -94,109 +104,194 @@ export function layout() {
     if (H > 85 && R() < 0.65) L.props.push({ x, y: top, z, w: 0.6, h: r(10, 22), d: 0.6, c: 0xd8d8d8 });
     return { top, tw, td };
   }
+  // 一排集装箱（沿 x 摆，每个 12.2 × 2.45 米）
+  const containers = (x, z, n, base = 0.02) => {
+    for (let k = 0; k < n; k++) L.bld.rib.push({ x: x + 6.1, z, w: 12.2, d: 2.45, h: 2.6, base: base + k * 2.6, c: pk(PAL.cont), kind: curK });
+    col(x, z - 1.25, x + 12.2, z + 1.25, base + n * 2.6);
+  };
 
-  let tallest = null;
-  for (let bi = 0; bi < N; bi++) for (let bj = 0; bj < N; bj++) {
-    const kind = blockKind(bi, bj);
-    const bx0 = bi * P + RH, bz0 = bj * P + RH, bx1 = bx0 + P - 2 * RH, bz1 = bz0 + P - 2 * RH;
-    const x0 = bx0 + 4, z0 = bz0 + 4, x1 = bx1 - 4, z1 = bz1 - 4;
-    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
-    const blk = { bi, bj, kind, x0, z0, x1, z1, cx, cz, bx0, bz0, bx1, bz1 };
-    L.blocks.push(blk);
-    L.slabs.push({ x: (bx0 + bx1) / 2, z: (bz0 + bz1) / 2, w: bx1 - bx0, d: bz1 - bz0 });
-    const streetTrees = () => {
-      for (const s of [-15, 15]) {
-        tree(cx + s, bz0 + 1.0, 0.72); tree(cx + s, bz1 - 1.0, 0.72);
-        tree(bx0 + 1.0, cz + s, 0.72); tree(bx1 - 1.0, cz + s, 0.72);
-      }
+  // ---- 街区分组：路没修的两边连成一块 ----
+  const par = new Map();
+  const key = (i, j) => i * 100 + j;
+  const find = k => { while (par.get(k) !== k) { par.set(k, par.get(par.get(k))); k = par.get(k); } return k; };
+  for (let i = 0; i < NX; i++) for (let j = 0; j < NZ; j++) par.set(key(i, j), key(i, j));
+  for (let i = 0; i < NX; i++) for (let j = 0; j < NZ; j++) {
+    if (i + 1 < NX && !hasV(i + 1, j)) par.set(find(key(i, j)), find(key(i + 1, j)));
+    if (j + 1 < NZ && !hasH(i, j + 1)) par.set(find(key(i, j)), find(key(i, j + 1)));
+  }
+  const groups = new Map();
+  for (let i = 0; i < NX; i++) for (let j = 0; j < NZ; j++) {
+    const g = find(key(i, j));
+    if (!groups.has(g)) groups.set(g, { i0: i, j0: j, i1: i, j1: j });
+    const o = groups.get(g);
+    o.i0 = Math.min(o.i0, i); o.j0 = Math.min(o.j0, j); o.i1 = Math.max(o.i1, i); o.j1 = Math.max(o.j1, j);
+  }
+  for (let i = 0; i < NX; i++) L.cellBlk.push(new Array(NZ).fill(null));
+  const order = [...groups.values()].sort((a, b) => a.i0 - b.i0 || a.j0 - b.j0);
+  for (const g of order) {
+    const a = cellRect(g.i0, g.j0), c = cellRect(g.i1, g.j1);
+    const kind = cellKind(g.i0, g.j0);
+    const blk = {
+      bi: g.i0, bj: g.j0, i0: g.i0, j0: g.j0, i1: g.i1, j1: g.j1, kind,
+      bx0: a.bx0, bz0: a.bz0, bx1: c.bx1, bz1: c.bz1, slabs: [],
     };
+    blk.x0 = blk.bx0 + 4; blk.z0 = blk.bz0 + 4; blk.x1 = blk.bx1 - 4; blk.z1 = blk.bz1 - 4;
+    blk.cx = (blk.x0 + blk.x1) / 2; blk.cz = (blk.z0 + blk.z1) / 2;
+    // 四边是不是临街（取那条边中间那个格子）
+    const im = (g.i0 + g.i1) >> 1, jm = (g.j0 + g.j1) >> 1;
+    blk.road = [hasH(im, g.j0), hasV(g.i1 + 1, jm), hasH(im, g.j1 + 1), hasV(g.i0, jm)];
+    L.blocks.push(blk);
+    for (let i = g.i0; i <= g.i1; i++) for (let j = g.j0; j <= g.j1; j++) L.cellBlk[i][j] = blk;
+  }
+  const blkAt = (i, j) => L.cellBlk[i][j];
+
+  // ---- 每个街区按用途盖楼 ----
+  let tallest = null;
+  const ringSlab = (b, gapN, gapS) => {
+    // 一圈 4 米宽的人行道，中间是水泥院子；gapN/gapS：北边、南边开的车道口（x 坐标）
+    const strip = (x0, x1, z0, z1, gap) => {
+      if (gap === null || gap === undefined) return slab(b, x0, z0, x1, z1);
+      slab(b, x0, z0, gap - 6, z1); slab(b, gap + 6, z0, x1, z1);
+    };
+    strip(b.bx0, b.bx1, b.bz0, b.bz0 + 4, gapN);
+    strip(b.bx0, b.bx1, b.bz1 - 4, b.bz1, gapS);
+    slab(b, b.bx0, b.bz0 + 4, b.bx0 + 4, b.bz1 - 4);
+    slab(b, b.bx1 - 4, b.bz0 + 4, b.bx1, b.bz1 - 4);
+    L.yards.push(box(b.x0, b.z0, b.x1, b.z1));
+  };
+  const DOCK = { x: 300, z: 894 };
+  for (const b of L.blocks) {
+    const kind = b.kind;
+    curK = kind;
+    const W = b.x1 - b.x0, D = b.z1 - b.z0, cx = b.cx, cz = b.cz;
+    if (kind === 'port' || kind === 'ind') ringSlab(b, kind === 'port' ? cx : null, kind === 'port' ? cx : (R() < 0.5 ? cx : null));
+    else slab(b, b.bx0, b.bz0, b.bx1, b.bz1);
+
     if (kind === 'downtown') {
+      const dc = Math.hypot(cx - CORE.x, cz - CORE.z);
+      const c = 1 - clamp(dc / 380, 0, 1);
+      const Hb = 40 + 110 * Math.pow(c, 1.5);
       const t = R();
-      if (t < 0.3) {
-        const H = r(80, 150);
-        const res = tower(cx, cz, 40 - r(4, 8), 40 - r(4, 8), H, pk(PAL.glass));
+      if (t < 0.32) {
+        const H = clamp(Hb * r(0.72, 1.05), 30, 160);
+        const res = tower(cx, cz, W - r(4, 8), D - r(4, 8), H, pk(PAL.glass));
         if (!tallest || H > tallest.H) tallest = { x: cx, z: cz, H, top: res.top, w: res.tw, d: res.td };
-      } else if (t < 0.65) {
-        const ax = R() < 0.5;
+      } else if (t < 0.66) {
+        const ax = W >= D;
         for (let k = 0; k < 2; k++) {
-          const w = ax ? 17 : 40 - r(2, 6), d = ax ? 40 - r(2, 6) : 17;
-          tower(ax ? x0 + 10 + k * 20 : cx, ax ? cz : z0 + 10 + k * 20, w - r(0, 2), d, r(35, 110), pk(PAL.glass));
+          const w = ax ? W / 2 - r(2.5, 3.5) : W - r(2, 6), d = ax ? D - r(2, 6) : D / 2 - r(2.5, 3.5);
+          const x = ax ? b.x0 + (W * (k + 0.5)) / 2 : cx, z = ax ? cz : b.z0 + (D * (k + 0.5)) / 2;
+          tower(x, z, w, d, clamp(Hb * r(0.35, 0.85), 24, 130), pk(PAL.glass));
         }
       } else {
-        for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++)
-          tower(x0 + 10 + a * 20, z0 + 10 + b * 20, r(13, 17), r(13, 17), r(26, 85), pk(R() < 0.6 ? PAL.glass : PAL.warm));
+        for (let a = 0; a < 2; a++) for (let q = 0; q < 2; q++)
+          tower(b.x0 + (W * (a + 0.5)) / 2, b.z0 + (D * (q + 0.5)) / 2, W / 2 - r(3, 7), D / 2 - r(3, 7), clamp(Hb * r(0.2, 0.62), 18, 95), pk(R() < 0.6 ? PAL.glass : PAL.warm));
       }
-      streetTrees();
     } else if (kind === 'mid' || kind === 'beach') {
-      const t = R();
+      const t = R(), lx = W >= D, Lg = Math.max(W, D);
       let parts;
-      if (kind === 'beach') parts = [[0, 0, 40, 20], [0, 20, 40, 40]];
-      else if (t < 0.3) parts = [[0, 0, 40, 40]];
-      else if (t < 0.65) parts = R() < 0.5 ? [[0, 0, 20, 40], [20, 0, 40, 40]] : [[0, 0, 40, 20], [0, 20, 40, 40]];
-      else parts = [[0, 0, 20, 20], [20, 0, 40, 20], [0, 20, 20, 40], [20, 20, 40, 40]];
-      for (const [a0, b0, a1, b1] of parts) {
+      if (kind === 'beach') parts = [[0, 0, 1, 0.5], [0, 0.5, 1, 1]];
+      else if (t < 0.28) parts = [[0, 0, 1, 1]];
+      else if (t < 0.6) parts = lx ? [[0, 0, 0.5, 1], [0.5, 0, 1, 1]] : [[0, 0, 1, 0.5], [0, 0.5, 1, 1]];
+      else if (t < 0.82 || Lg < 50) parts = [[0, 0, 0.5, 0.5], [0.5, 0, 1, 0.5], [0, 0.5, 0.5, 1], [0.5, 0.5, 1, 1]];
+      else parts = lx ? [[0, 0, 1 / 3, 1], [1 / 3, 0, 2 / 3, 1], [2 / 3, 0, 1, 1]] : [[0, 0, 1, 1 / 3], [0, 1 / 3, 1, 2 / 3], [0, 2 / 3, 1, 1]];
+      for (const [u0, v0, u1, v1] of parts) {
         const m = r(1, 2.6);
-        const w = a1 - a0 - 2 * m, d = b1 - b0 - 2 * m;
+        const w = (u1 - u0) * W - 2 * m, d = (v1 - v0) * D - 2 * m;
         const h = kind === 'beach' ? r(14, 30) : r(10, 32) * (parts.length === 1 ? 1.25 : 1);
-        const x = x0 + (a0 + a1) / 2, z = z0 + (b0 + b1) / 2;
+        const x = b.x0 + ((u0 + u1) / 2) * W, z = b.z0 + ((v0 + v1) / 2) * D;
         B('normal', x, z, w, d, h, pk(kind === 'beach' ? PAL.pastel : PAL.warm));
         if (R() < 0.45) L.props.push({ x: x + r(-w / 4, w / 4), y: 0.15 + h, z: z + r(-d / 4, d / 4), w: r(2, 4), h: r(1.2, 2.4), d: r(2, 4), c: 0x9a9286 });
       }
-      if (kind === 'mid') streetTrees();
     } else if (kind === 'res') {
-      for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) {
-        const hx = x0 + 10 + a * 20 + r(-1.5, 1.5), hz = z0 + 10 + b * 20 + r(-1.5, 1.5);
-        const w = r(9, 12.5), d = r(8, 11), h = R() < 0.4 ? r(6, 7) : r(3.6, 4.4);
-        B('house', hx, hz, w, d, h, pk(PAL.house));
+      const na = W >= 50 ? 3 : 2, nb = D >= 50 ? 3 : 2, sw = W / na, sd = D / nb;
+      const lot = { x0: b.x0, z0: b.z0, x1: b.x1, z1: b.z1, key: b.bi + ',' + b.bj };
+      for (let a = 0; a < na; a++) for (let q = 0; q < nb; q++) {
+        if (a > 0 && a < na - 1 && q > 0 && q < nb - 1) continue;
+        const hx = b.x0 + (a + 0.5) * sw + r(-1.5, 1.5), hz = b.z0 + (q + 0.5) * sd + r(-1.5, 1.5);
+        const w = Math.min(sw - 7, r(9, 12.5)), d = Math.min(sd - 7, r(8, 11)), h = R() < 0.4 ? r(6, 7) : r(3.6, 4.4);
+        B('house', hx, hz, w, d, h, pk(PAL.house), 0.15, true, { lot });
         const rot = R() < 0.5 ? 0 : Math.PI / 2;
         L.roofs.push({ x: hx, z: hz, w: (rot ? d : w) + 0.8, d: (rot ? w : d) + 0.8, h: r(1.8, 2.8), base: 0.15 + h, c: pk(PAL.roof), rot });
         for (let k = 0; k < 3; k++) {
-          const tx = x0 + a * 20 + r(1.5, 18.5), tz = z0 + b * 20 + r(1.5, 18.5);
+          const tx = b.x0 + a * sw + r(1.5, sw - 1.5), tz = b.z0 + q * sd + r(1.5, sd - 1.5);
           if (Math.abs(tx - hx) > w / 2 + 1.6 || Math.abs(tz - hz) > d / 2 + 1.6) tree(tx, tz, r(0.8, 1.15));
         }
       }
+    } else if (kind === 'ind') {
+      // 工业区：一两座大厂房，院子里堆着集装箱
+      const north = R() < 0.5, dd = D * r(0.45, 0.58);
+      const sz = north ? b.z0 + dd / 2 + 2 : b.z1 - dd / 2 - 2;
+      if (W > 48 && R() < 0.5) {
+        for (const s of [-1, 1]) B('rib', cx + s * W / 4, sz, W / 2 - 5, dd, r(8, 12.5), pk(PAL.ware), 0.02);
+      } else B('rib', cx, sz, W - r(6, 12), dd, r(8.5, 13), pk(PAL.ware), 0.02);
+      const oz0 = north ? b.z0 + dd + 8 : b.z0 + 4, oz1 = north ? b.z1 - 4 : b.z1 - dd - 8;
+      for (let z = oz0; z + 2.5 < oz1; z += 2.6 * (R() < 0.3 ? 3 : 1)) {
+        if (R() < 0.45) continue;
+        const x = b.x0 + 4 + R() * Math.max(0, W - 22);
+        containers(x, z + 1.25, 1 + Math.floor(R() * 2));
+      }
     } else if (kind === 'port') {
-      B('rib', cx, z0 + 9.5, 38, 17, r(9, 12.5), pk(PAL.ware));
-      for (let row = 0; row < 3; row++) for (let c = 0; c < 3; c++) {
-        const n = 1 + Math.floor(R() * 3);
-        const x = x0 + 1.4 + c * 13 + 6.1, z = z0 + 23 + row * 5.5;
-        for (let k = 0; k < n; k++) L.bld.rib.push({ x, z, w: 12.2, d: 2.45, h: 2.6, base: 0.15 + k * 2.6, c: pk(PAL.cont) });
-        col(x - 6.1, z - 1.25, x + 6.1, z + 1.25, 0.15 + n * 2.6);
+      // 港口堆场：北边一排仓库，南边一片片集装箱，中间留出走卡车的路
+      const hasDock = DOCK.x > b.x0 && DOCK.x < b.x1;
+      const inDock = (x0, z0, x1, z1) => hasDock && x1 > DOCK.x - 26 && x0 < DOCK.x + 26 && z1 > DOCK.z - 40 && z0 < DOCK.z + 16;
+      if (hasDock) {
+        const wb = B('rib', DOCK.x, b.z0 + 13, 44, 22, 11.5, 0x5f6f7c, 0.02);
+        L.places.dockShed = wb;
+        L.signs.push({ text: '七号仓', sub: 'WAREHOUSE 7', x: DOCK.x, y: 8.6, z: b.z0 + 24 + 0.06, w: 9, h: 2.6, ry: 0, bg: '#f4f1ea', fg: '#1d2a36' });
+      }
+      let x = b.x0 + 4;
+      while (x < b.x1 - 24) {
+        const w = r(28, 44);
+        if (x + w > b.x1 - 4) break;
+        if (!inDock(x, b.z0, x + w, b.z0 + 26) && (x > cx + 8 || x + w < cx - 8)) B('rib', x + w / 2, b.z0 + 13, w, 22, r(9, 12.5), pk(PAL.ware), 0.02);
+        x += w + r(12, 18);
+      }
+      for (let z = b.z0 + 36; z < b.z1 - 12; z += 15) {
+        for (let x2 = b.x0 + 8; x2 < b.x1 - 20; x2 += 15.5) {
+          if (Math.abs(x2 + 6 - cx) < 12) continue;          // 中间那条路（对着车道口）
+          if (R() < 0.2 || inDock(x2, z - 2, x2 + 12.2, z + 10)) continue;
+          for (let row = 0; row < 4; row++) containers(x2, z + row * 2.5, 1 + Math.floor(R() * 3));
+        }
       }
     } else if (kind === 'park') {
-      L.grass.push({ x: cx, z: cz, w: 40, d: 40 });
-      const pond = R() < 0.6 ? { x: cx + r(-5, 5), z: cz + r(-5, 5), r: r(5, 8) } : null;
+      const big = b.i1 > b.i0 || b.j1 > b.j0;
+      L.grass.push(box(b.x0, b.z0, b.x1, b.z1));
+      const pond = big ? { x: cx + r(-12, 12), z: cz + r(-8, 8), r: r(12, 16) } : R() < 0.6 ? { x: cx + r(-5, 5), z: cz + r(-5, 5), r: r(5, 8) } : null;
       if (pond) L.ponds.push(pond);
-      for (let k = 0; k < 18; k++) {
-        const tx = r(x0 + 2, x1 - 2), tz = r(z0 + 2, z1 - 2);
+      if (big) {
+        // 大公园里两条十字小路
+        L.paving.push(box(b.x0, cz - 1.6, b.x1, cz + 1.6), box(cx - 1.6, b.z0, cx + 1.6, b.z1));
+      }
+      const n = Math.round((W * D) / 90);
+      for (let k = 0; k < n; k++) {
+        const tx = r(b.x0 + 2, b.x1 - 2), tz = r(b.z0 + 2, b.z1 - 2);
         if (pond && Math.hypot(tx - pond.x, tz - pond.z) < pond.r + 2.5) continue;
+        if (big && (Math.abs(tx - cx) < 3.5 || Math.abs(tz - cz) < 3.5)) continue;
         tree(tx, tz, r(0.9, 1.5));
       }
+    } else if (kind === 'river') {
+      // 河道（以后挖成排洪渠）：现在先是一条长长的绿化带
+      L.grass.push(box(b.x0, b.z0, b.x1, b.z1));
+      for (let z = b.z0 + 6; z < b.z1 - 4; z += 13) for (const x of [b.x0 + 3, b.x1 - 3]) tree(x + r(-0.6, 0.6), z + r(-2, 2), r(0.85, 1.25));
     } else if (kind === 'plaza') {
-      L.paving.push({ x: cx, z: cz, w: 40, d: 40 });
+      L.paving.push(box(b.x0, b.z0, b.x1, b.z1));
       L.places.fountain = { x: cx, z: cz };
       col(cx - 7, cz - 7, cx + 7, cz + 7, 1.1);
-      for (const [ax, az] of [[-15, -15], [15, -15], [-15, 15], [15, 15], [0, -16], [0, 16], [-16, 0], [16, 0]]) tree(cx + ax, cz + az, 1.0);
+      for (const [ax, az] of [[-15, -15], [15, -15], [-15, 15], [15, 15], [0, -16], [0, 16], [-16, 0], [16, 0]]) tree(cx + ax, cz + az * Math.min(1, D / 40), 1.0);
     } else if (kind === 'police') {
-      B('normal', cx, z0 + 10, 34, 16, 11, 0xdfe6ee);
-      L.signs.push({ text: '警察局', sub: 'POLICE', x: cx, y: 8.3, z: z0 + 2 - 0.06, w: 13, h: 3.4, ry: Math.PI, bg: '#1d4f91', fg: '#ffffff' });
-      L.places.police = { x: cx, z: bz0 + 2, h: Math.PI };
-      L.parking.push({ x: cx - 6, z: z0 + 28, h: 0, police: true }, { x: cx + 6, z: z0 + 28, h: 0, police: true });
-      streetTrees();
+      B('normal', cx, b.z0 + 10, Math.min(34, W - 4), 16, 11, 0xdfe6ee);
+      L.signs.push({ text: '警察局', sub: 'POLICE', x: cx, y: 8.3, z: b.z0 + 2 - 0.06, w: 13, h: 3.4, ry: Math.PI, bg: '#1d4f91', fg: '#ffffff' });
+      L.places.police = { x: cx, z: b.bz0 + 2, h: Math.PI };
+      L.parking.push({ x: cx - 6, z: b.z0 + 28, h: 0, police: true }, { x: cx + 6, z: b.z0 + 28, h: 0, police: true });
     } else if (kind === 'hospital') {
-      B('normal', cx, z0 + 13, 32, 24, 19, 0xf2f2ee);
-      L.signs.push({ text: '+ 晚霞医院', sub: 'HOSPITAL', x: cx, y: 15.5, z: z0 + 1 - 0.06, w: 16, h: 3.6, ry: Math.PI, bg: '#ffffff', fg: '#d8312a' });
-      L.places.hospital = { x: cx, z: bz0 + 2, h: Math.PI, roof: 0.15 + 19 };
-      streetTrees();
+      B('normal', cx, b.z0 + 13, Math.min(32, W - 4), 24, 19, 0xf2f2ee);
+      L.signs.push({ text: '+ 晚霞医院', sub: 'HOSPITAL', x: cx, y: 15.5, z: b.z0 + 1 - 0.06, w: 16, h: 3.6, ry: Math.PI, bg: '#ffffff', fg: '#d8312a' });
+      L.places.hospital = { x: cx, z: b.bz0 + 2, h: Math.PI, roof: 0.15 + 19 };
     } else if (kind === 'garage') {
-      B('rib', x0 + 11, cz, 20, 30, 7.5, 0xc94f3c);
-      L.signs.push({ text: '快喷车行', sub: '喷漆换色 · 甩掉通缉 $300', x: x0 + 21 + 0.06, y: 6, z: cz, w: 14, h: 3.6, ry: Math.PI / 2, bg: '#ffcf4a', fg: '#10202b' });
-      L.places.garage = { x: x1 - 9, z: cz, r: 6.5 };
-    }
-    // 路灯：每边中点
-    for (const [x, z, dx, dz] of [[cx, bz0 + 0.7, 0, -1], [cx, bz1 - 0.7, 0, 1], [bx0 + 0.7, cz, -1, 0], [bx1 - 0.7, cz, 1, 0]]) {
-      L.lamps.push({ x, z, dx, dz });
-      col(x - 0.2, z - 0.2, x + 0.2, z + 0.2, 7);
+      B('rib', b.x0 + 11, cz, 20, 30, 7.5, 0xc94f3c);
+      L.signs.push({ text: '快喷车行', sub: '喷漆换色 · 甩掉通缉 $300', x: b.x0 + 21 + 0.06, y: 6, z: cz, w: 14, h: 3.6, ry: Math.PI / 2, bg: '#ffcf4a', fg: '#10202b' });
+      L.places.garage = { x: b.x1 - 9, z: cz, r: 6.5 };
     }
   }
   L.tallest = tallest;
@@ -204,44 +299,80 @@ export function layout() {
     for (const s of [-1, 1]) L.signs.push({ text: '晚霞湾', sub: 'AFTERGLOW BAY', x: tallest.x, y: tallest.top + 4.2, z: tallest.z + s * 0.12, w: Math.min(tallest.w * 0.9, 22), h: 7, ry: s < 0 ? Math.PI : 0, bg: '#ff6a4d', fg: '#fff6ea', neon: true });
   }
 
-  // 外围人行道
-  L.slabs.push({ x: -10, z: SIZE / 2, w: 4, d: SIZE + 24 }, { x: SIZE + 10, z: SIZE / 2, w: 4, d: SIZE + 24 });
-  L.slabs.push({ x: SIZE / 2, z: -10, w: SIZE + 16, d: 4 }, { x: SIZE / 2, z: SIZE + 10, w: SIZE + 16, d: 4 });
-
-  // 路边停车位
-  for (let i = 0; i <= N; i++) for (let j = 0; j < N; j++) for (const s of [-1, 1]) for (let k = 0; k < 3; k++) {
-    if (R() > 0.075) continue;
-    const a = j * P + 20 + k * 12 + r(-1, 1);
-    // 竖向道路（沿 z）：x = i*P
-    if (R() < 0.5) L.parking.push({ x: i * P + s * PARK_LAT, z: a, h: s > 0 ? Math.PI : 0 });
-    else L.parking.push({ x: a, z: i * P + s * PARK_LAT, h: s > 0 ? Math.PI / 2 : -Math.PI / 2 });
-  }
-
-  // ---- 西海岸：码头（南） + 沙滩（北） ----
-  for (let z = -40; z < 292; z += 14) {
-    if (R() < 0.18) continue;
-    for (const xr of [-53, -50, -47, -25, -22, -19, -16]) {
-      if (R() < 0.25) continue;
-      const n = 1 + Math.floor(R() * 3);
-      for (let k = 0; k < n; k++) L.bld.rib.push({ x: xr, z: z + 6.1, w: 2.45, d: 12.2, h: 2.6, base: k * 2.6, c: pk(PAL.cont) });
-      col(xr - 1.25, z, xr + 1.25, z + 12.2, n * 2.6);
+  // ---- 路灯、行道树：每个格子临街的边上，大约每 34 米一盏灯 ----
+  const TREES = new Set(['downtown', 'mid', 'police', 'hospital', 'beach']);
+  for (let i = 0; i < NX; i++) for (let j = 0; j < NZ; j++) {
+    const c = cellRect(i, j), kind = cellKind(i, j);
+    const sides = [
+      [hasH(i, j), c.bx0, c.bz0 + 0.7, c.bx1, c.bz0 + 0.7, 0, -1],
+      [hasV(i + 1, j), c.bx1 - 0.7, c.bz0, c.bx1 - 0.7, c.bz1, 1, 0],
+      [hasH(i, j + 1), c.bx0, c.bz1 - 0.7, c.bx1, c.bz1 - 0.7, 0, 1],
+      [hasV(i, j), c.bx0 + 0.7, c.bz0, c.bx0 + 0.7, c.bz1, -1, 0],
+    ];
+    for (const [ok, x0, z0, x1, z1, dx, dz] of sides) {
+      if (!ok) continue;
+      const len = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(len / 34));
+      const at = [];
+      for (let k = 0; k < n; k++) {
+        const f = (k + 0.5) / n, x = x0 + (x1 - x0) * f, z = z0 + (z1 - z0) * f;
+        L.lamps.push({ x, z, dx, dz });
+        col(x - 0.2, z - 0.2, x + 0.2, z + 0.2, 7);
+        at.push(f * len);
+      }
+      if (!TREES.has(kind)) continue;
+      for (let s = 8; s < len - 7; s += 15) {
+        if (at.some(a => Math.abs(a - s) < 4)) continue;
+        const f = s / len;
+        tree(x0 + (x1 - x0) * f - dx * 0.3, z0 + (z1 - z0) * f - dz * 0.3, 0.72);
+      }
     }
   }
-  L.cranes = [60, 150, 240];
-  for (const zc of L.cranes) for (const lx of [-66, -57]) for (const lz of [-6, 6]) col(lx - 0.7, zc + lz - 0.7, lx + 0.7, zc + lz + 0.7, 24);
-  const clearBeach = (x, z) => !(z > 528 && z < 576) && !(x > -42 && x < -22 && z > 318 && z < 446) && !(z > 770);
-  for (let z = 312; z < 800; z += 17) if (clearBeach(-15, z)) palm(-15, z, r(0.9, 1.1));
-  for (let k = 0; k < 40; k++) {
-    const x = r(-62, -22), z = r(310, 790);
+
+  // ---- 外围人行道（海边、山脚、东边、码头路南边） ----
+  const xw = CITY.beachX, xe = CITY.eastX, zn = CITY.northZ;
+  const zq0 = ZL[NZ].z + ZL[NZ].p.hw, zq1 = zq0 + 4;
+  slab(null, xw, zn, xw + 4, zq1);
+  slab(null, xw + 4, zn, xe - 4, zn + 4);
+  const zHwy = ZL.find(l => l.name === '晚霞大道').z;
+  slab(null, xe - 4, zn, xe, zHwy - 7);
+  slab(null, xe - 4, zHwy + 7, xe, zq1);
+  slab(null, xw + 4, zq0, xe - 4, zq1);
+
+  // ---- 路边停车位：街道和大道两边，每 12 米一个车位，大约 7% 停着车 ----
+  for (const e of net.edges) {
+    if (!e.park || e.bridge) continue;
+    const u0 = e.ra + 14, u1 = e.len - e.rb - 14;
+    for (let u = u0; u < u1; u += 12) for (const dir of [1, -1]) {
+      if (R() > 0.075) continue;
+      const p = net.lanePt(e, dir, dir > 0 ? u : e.len - u, e.park);
+      L.parking.push({ x: p.x, z: p.z, h: p.h });
+    }
+  }
+
+  // ---- 西海岸：沙滩、棕榈、遮阳伞、救生员塔 ----
+  const zb0 = zn + 12, zb1 = CITY.portZ - 6;
+  const clearBeach = (x, z) => !(z > 528 && z < 576) && !RAMPS.some(rp => rp.x < 0 && Math.abs(x - rp.x) < 12 && z > rp.z - 10 && z < rp.z + 115) && z > zb0 && z < zb1;
+  for (let z = zb0 + 4; z < zb1; z += 17) if (clearBeach(xw - 6, z)) palm(xw - 6, z, r(0.9, 1.1));
+  for (let k = 0; k < 70; k++) {
+    const x = r(-62, xw - 8), z = r(zb0, zb1);
     if (!clearBeach(x, z)) continue;
     if (R() < 0.4) palm(x, z, r(0.8, 1.1));
     else { L.umbrellas.push({ x, z, c: pk(PAL.umb) }); col(x - 0.2, z - 0.2, x + 0.2, z + 0.2, 2.2); }
   }
-  L.guards = [[-50, 470], [-50, 690]];
+  L.guards = [[-50, 250], [-50, 470], [-50, 700]];
   for (const [x, z] of L.guards) col(x - 1.6, z - 1.6, x + 1.6, z + 1.6, 4.5);
-  L.lighthouse = { x: -54, z: 796 };
-  col(-58, 792, -50, 800, 30);
-  for (let k = 0; k < 9; k++) pine(-40 + r(-14, 14), 786 + r(-8, 18), r(0.7, 1.1));
+  // 灯塔：港口西头的防波堤尽头
+  L.lighthouse = { x: -50, z: CITY.quayZ - 12 };
+  col(L.lighthouse.x - 5, L.lighthouse.z - 5, L.lighthouse.x + 5, L.lighthouse.z + 5, 30);
+  col(L.lighthouse.x - 7.5, L.lighthouse.z - 6.5, L.lighthouse.x + 7.5, L.lighthouse.z + 6.5, 1.4);
+
+  // ---- 码头：岸边一排岸吊（吊臂伸向海面） ----
+  L.cranes = [150, 330, 560, 880, 1050];
+  L.craneZ = CITY.quayZ - 13.5;
+  for (const xc of L.cranes) for (const lz of [-4.5, 4.5]) for (const lx of [-6, 6]) col(xc + lx - 0.7, L.craneZ + lz - 0.7, xc + lx + 0.7, L.craneZ + lz + 0.7, 24);
+  // 码头边上的系缆桩
+  L.bollards = [];
+  for (let x = 20; x < CITY.eastX - 20; x += 18) L.bollards.push({ x, z: CITY.quayZ - 1.2 });
 
   // 栈桥栏杆、平台栏杆
   col(PIER.x0, PIER.z0 - 0.4, PIER.rampX, PIER.z0, PIER.h + 1.2);
@@ -253,64 +384,74 @@ export function layout() {
   col(PLAT.x1, PIER.z1, PLAT.x1 + 0.4, PLAT.z1, PIER.h + 1.2);
   col(WHEEL.x - 3, WHEEL.z - 10, WHEEL.x + 3, WHEEL.z + 10, 40);
 
-  // 地图边界（隐形墙）
-  const BIG = 60;
-  col(BOUNDS.x0 - BIG, BOUNDS.z0 - BIG, BOUNDS.x0, PIER.z0, 200);
-  col(BOUNDS.x0 - BIG, PIER.z1, BOUNDS.x0, BOUNDS.z1 + BIG, 200);
-  col(BOUNDS.x1, BOUNDS.z0 - BIG, BOUNDS.x1 + BIG, BOUNDS.z1 + BIG, 200);
-  col(BOUNDS.x0 - BIG, BOUNDS.z0 - BIG, BOUNDS.x1 + BIG, BOUNDS.z0, 200);
-  col(BOUNDS.x0 - BIG, BOUNDS.z1, BOUNDS.x1 + BIG, BOUNDS.z1 + BIG, 200);
+  // 地图边界（隐形墙）：西边是海（栈桥那里留口），南边是码头岸线
+  const BIGW = 60;
+  col(BOUNDS.x0 - BIGW, BOUNDS.z0 - BIGW, BOUNDS.x0, PIER.z0, 200);
+  col(BOUNDS.x0 - BIGW, PIER.z1, BOUNDS.x0, BOUNDS.z1 + BIGW, 200);
+  col(BOUNDS.x1, BOUNDS.z0 - BIGW, BOUNDS.x1 + BIGW, BOUNDS.z1 + BIGW, 200);
+  col(BOUNDS.x0 - BIGW, BOUNDS.z0 - BIGW, BOUNDS.x1 + BIGW, BOUNDS.z0, 200);
+  col(BOUNDS.x0 - BIGW, BOUNDS.z1, BOUNDS.x1 + BIGW, BOUNDS.z1 + BIGW, 200);
 
-  // 郊外树林与远山
+  // ---- 郊外树林、北边的山坡、远山 ----
   const rampClear = (x, z) => !RAMPS.some(rp => Math.abs(x - rp.x) < 14 && z > rp.z - 8 && z < rp.z + 110);
-  for (let k = 0; k < 230; k++) {
-    const side = Math.floor(R() * 3);
+  const hwyClear = (x, z) => !(x > xe && Math.abs(z - zHwy) < 16);
+  for (let k = 0; k < 520; k++) {
     let x, z;
-    if (side === 0) { x = r(SIZE + 16, 900); z = r(-120, 900); }
-    else if (side === 1) { x = r(-20, 900); z = r(SIZE + 16, 900); }
-    else { x = r(-20, 900); z = r(-130, -16); }
-    if (!rampClear(x, z)) continue;
-    const inside = x < BOUNDS.x1 - 1 && z > BOUNDS.z0 + 1 && z < BOUNDS.z1 - 1;
-    if (inside && R() < 0.6) continue;
-    if (R() < 0.6) { pine(x, z, r(0.8, 1.5)); if (inside) col(x - 0.35, z - 0.35, x + 0.35, z + 0.35, 4); }
-    else tree(x, z, r(1, 1.6), inside);
+    if (k % 3 === 0) { x = r(xe + 6, BOUNDS.x1 - 4); z = r(BOUNDS.z0 + 4, CITY.quayZ - 6); }
+    else { x = r(-60, BOUNDS.x1 - 4); z = r(BOUNDS.z0 + 4, zn - 8); }
+    if (!rampClear(x, z) || !hwyClear(x, z)) continue;
+    if (R() < 0.6) { pine(x, z, r(0.8, 1.5)); col(x - 0.35, z - 0.35, x + 0.35, z + 0.35, 4); }
+    else tree(x, z, r(1, 1.6));
   }
-  for (let k = 0; k < 26; k++) {
-    const a = (k / 26) * Math.PI * 1.25 - Math.PI * 0.62;
-    const rad = r(620, 760);
-    L.hills.push({ x: SIZE / 2 + Math.cos(a) * rad + 120, z: SIZE / 2 + Math.sin(a) * rad, s: r(90, 170), h: r(30, 75), c: pk([0x4b6b45, 0x5a7650, 0x6b7a55, 0x56684c]) });
+  for (let k = 0; k < 34; k++) {
+    const a = -Math.PI * 0.68 + (k / 33) * Math.PI * 0.86;
+    const rad = r(1000, 1200);
+    L.hills.push({ x: 600 + Math.cos(a) * rad, z: 300 + Math.sin(a) * rad, s: r(130, 230), h: r(45, 110), c: pk([0x4b6b45, 0x5a7650, 0x6b7a55, 0x56684c]) });
   }
 
-  // 任务联系人
-  const blkAt = (bi, bj) => L.blocks.find(b => b.bi === bi && b.bj === bj);
-  const b55 = blkAt(5, 5), b77 = blkAt(7, 7), b94 = blkAt(9, 4), b23 = blkAt(2, 3), b62 = blkAt(6, 2), b37 = blkAt(3, 7);
-  L.places.start = { x: b55.cx - 4, z: b55.bz1 - 2, h: -Math.PI / 2 };
-  L.parking.push({ x: b55.cx - 12, z: (5 + 1) * P - PARK_LAT, h: -Math.PI / 2, start: true });
+  // ---- 地点：起点、任务联系人 ----
+  const b47 = blkAt(4, 7), b66 = blkAt(6, 6), b123 = blkAt(12, 3), b312 = blkAt(3, 12), b72 = blkAt(7, 2), b310 = blkAt(3, 10);
+  L.places.start = { x: b47.cx - 4, z: b47.bz1 - 2, h: -Math.PI / 2 };
+  const sc = { x: b47.cx - 12, z: ZL[8].z - ZL[8].p.park, h: -Math.PI / 2, start: true };
+  L.parking = L.parking.filter(sp => Math.hypot(sp.x - sc.x, sp.z - sc.z) > 8);
+  L.parking.push(sc);
   L.places.givers.push(
-    { id: 'courier', name: '阿强快递', x: b55.bx0 + 4, z: b55.bz1 - 2, h: Math.PI / 2, color: 0xffcf4a },
-    { id: 'ride', name: '晚霞约车', x: b77.bx0 + 2, z: b77.cz + 7, h: -Math.PI / 2, color: 0x1aa6b7 },
-    { id: 'race', name: '飙车党 · 小雷', x: b94.bx1 - 2, z: b94.cz - 6, h: Math.PI / 2, color: 0xff6a4d },
-    { id: 'heist', name: '车贩子 · 老K', x: b23.bx0 + 2, z: b23.cz + 4, h: -Math.PI / 2, color: 0xb97cff },
-    { id: 'takedown', name: '保险调查员 · 阿梅', x: b62.bx1 - 2, z: b62.cz + 5, h: Math.PI / 2, color: 0xff5fa2 },
-    { id: 'food', name: '夜宵档 · 胖姐', x: b37.bx0 + 2, z: b37.cz - 4, h: -Math.PI / 2, color: 0x7bd84f },
+    { id: 'courier', name: '阿强快递', x: b47.bx0 + 4, z: b47.bz1 - 2, h: Math.PI / 2, color: 0xffcf4a },
+    { id: 'ride', name: '晚霞约车', x: b66.bx0 + 2, z: b66.cz + 7, h: -Math.PI / 2, color: 0x1aa6b7 },
+    { id: 'race', name: '飙车党 · 小雷', x: b123.bx1 - 2, z: b123.cz - 6, h: Math.PI / 2, color: 0xff6a4d },
+    { id: 'heist', name: '车贩子 · 老K', x: b312.bx0 + 2, z: b312.cz + 4, h: -Math.PI / 2, color: 0xb97cff },
+    { id: 'takedown', name: '保险调查员 · 阿梅', x: b72.bx1 - 2, z: b72.cz + 5, h: Math.PI / 2, color: 0xff5fa2 },
+    { id: 'food', name: '夜宵档 · 胖姐', x: b310.bx0 + 2, z: b310.cz - 4, h: -Math.PI / 2, color: 0x7bd84f },
   );
+  // 主线：旧港码头的七号仓（交车点）、五金铺
+  L.places.dock = { x: DOCK.x, z: DOCK.z, district: '旧港码头 7 号仓', label: '交车点' };
+  // 东郊公路尽头：回车场外面一排路障，挂着"道路封闭"的牌子
+  {
+    const bb = net.nodes[net.exit].bulb, bx = bb.x + bb.r + 1.2;
+    L.exitBar = { x: bx, z: bb.z, half: bb.r };
+    col(bx - 0.3, bb.z - bb.r, bx + 0.3, bb.z + bb.r, 1.1);
+    L.signs.push({ text: '道路封闭', sub: 'ROAD CLOSED', x: bx + 0.35, y: 1.75, z: bb.z, w: 4, h: 1.2, ry: -Math.PI / 2, bg: '#f4f1ea', fg: '#c8321f' });
+  }
+  L.places.hardware = sidewalkPoint(blkAt(8, 12), 3, 0.36);
 
   // 以下都在随机数用完之后才加，不会改变城市其余部分的布局
   // 车库：快喷车行隔壁，卷帘门朝东开向马路
-  const b12 = blkAt(1, 2);
-  const gx = b12.x1 - 8, gz = b12.z0 + 7;
+  curK = 'garage';
+  const bg = blkAt(1, 12);
+  const gx = bg.x1 - 8, gz = bg.z0 + 7;
   B('rib', gx, gz, 16, 12, 6, 0x6f7f8c);
-  L.signs.push({ text: '车库', sub: '存车 · 3 个车位', x: b12.x1 + 0.06, y: 5.1, z: gz, w: 6.4, h: 1.6, ry: Math.PI / 2, bg: '#10202b', fg: '#ffcf4a' });
-  L.places.lockup = { x: b12.bx1 + 0.5, z: gz, r: 5.5, door: { x: b12.x1, z: gz }, spawn: { x: b12.bx1 + 1.5, z: gz, h: 0 } };
-  // 车库门口不停别的车
-  L.parking = L.parking.filter(sp => !(Math.abs(sp.x - (b12.bx1 + 1.5)) < 6 && Math.abs(sp.z - gz) < 9));
+  L.signs.push({ text: '车库', sub: '存车 · 3 个车位', x: bg.x1 + 0.06, y: 5.1, z: gz, w: 6.4, h: 1.6, ry: Math.PI / 2, bg: '#10202b', fg: '#ffcf4a' });
+  L.places.lockup = { x: bg.bx1 + 0.5, z: gz, r: 5.5, door: { x: bg.x1, z: gz }, spawn: { x: bg.bx1 + 1.5, z: gz, h: 0 } };
+  // 车库门口、车行门口不停别的车
+  L.parking = L.parking.filter(sp => !(Math.abs(sp.x - (bg.bx1 + 1.5)) < 6 && Math.abs(sp.z - gz) < 9));
   // 海伯：快喷车行老板，站在车行门口的人行道上
-  L.places.haibo = { x: b12.bx1 - 2, z: b12.cz + 10, h: Math.PI / 2 };
+  L.places.haibo = { x: bg.bx1 - 2, z: bg.cz + 10, h: Math.PI / 2 };
   // 晚霞日报社的报亭（主线第五章的目的地）
-  const b76 = blkAt(7, 6);
-  L.places.paper = { x: b76.bx0 - 1.5, z: b76.cz, kiosk: { x: b76.bx0 + 3.35, z: b76.cz } };
-  col(b76.bx0 + 2.7, b76.cz - 1.4, b76.bx0 + 4, b76.cz + 1.4, 2.6);
-  L.signs.push({ text: '晚霞日报', sub: 'AFTERGLOW DAILY', x: b76.bx0 + 2.64, y: 3.3, z: b76.cz, w: 3.4, h: 1.2, ry: -Math.PI / 2, bg: '#f4f1ea', fg: '#1d3f7a' });
+  const bp = blkAt(6, 9);
+  const kz = bp.cz + 9;
+  L.places.paper = { x: bp.bx0 - 1.5, z: kz, kiosk: { x: bp.bx0 + 3.35, z: kz } };
+  col(bp.bx0 + 2.7, kz - 1.4, bp.bx0 + 4, kz + 1.4, 2.6);
+  L.signs.push({ text: '晚霞日报', sub: 'AFTERGLOW DAILY', x: bp.bx0 + 2.64, y: 3.3, z: kz, w: 3.4, h: 1.2, ry: -Math.PI / 2, bg: '#f4f1ea', fg: '#1d3f7a' });
   return L;
 }
 
@@ -420,28 +561,31 @@ export function rampHeight(x, z) {
   }
   return 0;
 }
-// 地面高度：栈桥、跳台；行人还会站上人行道
-export function groundAt(x, z, ped) {
+// 地面高度：栈桥、跳台、人行道（路缘石 15 厘米，车开上去也会颠一下）。
+// y 是查询者现在的高度（以后有了高架桥，按它判断在桥上还是桥下）
+let CB = null, OUTER = [];
+export function groundAt(x, z, ped, y = 0) {
   if (x < PIER.x1 && x > PLAT.x0) {
     if (z > PIER.z0 && z < PIER.z1 && x > PIER.x0) return x > PIER.rampX ? (PIER.h * (PIER.x1 - x)) / (PIER.x1 - PIER.rampX) : PIER.h;
     if (x <= PIER.x0 + 0.01 && z > PLAT.z0 && z < PLAT.z1) return PIER.h;
   }
   const rh = rampHeight(x, z);
   if (rh > 0) return rh;
-  if (ped) {
-    if (z > -12 && z < SIZE + 12 && ((x > -12 && x < -8) || (x > SIZE + 8 && x < SIZE + 12))) return 0.15;
-    if (x > -12 && x < SIZE + 12 && ((z > -12 && z < -8) || (z > SIZE + 8 && z < SIZE + 12))) return 0.15;
-    if (x > 8 && x < SIZE - 8 && z > 8 && z < SIZE - 8) {
-      const lx = x - Math.floor(x / P) * P, lz = z - Math.floor(z / P) * P;
-      if (lx > RH && lx < P - RH && lz > RH && lz < P - RH) return 0.15;
-    }
+  if (CB) {
+    const i = colAt(x), j = rowAt(z);
+    if (i >= 0 && i < NX && j >= 0 && j < NZ) {
+      const b = CB[i][j];
+      if (b) for (const s of b.slabs) if (x > s.x0 && x < s.x1 && z > s.z0 && z < s.z1) return 0.15;
+    } else for (const s of OUTER) if (x > s.x0 && x < s.x1 && z > s.z0 && z < s.z1) return 0.15;
   }
   return 0;
 }
+// 这个点在不在路面上
+let NETR = null;
 export function onRoad(x, z) {
-  if (x < -RH || z < -RH || x > SIZE + RH || z > SIZE + RH) return false;
-  const lx = x - Math.round(x / P) * P, lz = z - Math.round(z / P) * P;
-  return Math.abs(lx) < RH || Math.abs(lz) < RH;
+  if (!NETR) return false;
+  const q = NETR.nearest(x, z, 12);
+  return !!q && Math.abs(q.lat) < q.e.hw;
 }
 
 // ---------- 网格构建 ----------
@@ -471,7 +615,7 @@ function signTexture(s) {
 // 路灯光照图：每盏灯按真实的照度衰减（离灯脚越远越暗，大约是 h / (h² + r²)^1.5），
 // 沿道路方向拉长一些（路灯的配光把光往路上打）。图里的数值是线性光强。
 function lampLightMap(lamps) {
-  const x0 = -40, z0 = -40, w = SIZE + 80, d = SIZE + 80, R = 1024;
+  const x0 = BOUNDS.x0 - 20, z0 = BOUNDS.z0 - 20, w = BOUNDS.x1 - BOUNDS.x0 + 40, d = BOUNDS.z1 - BOUNDS.z0 + 40, R = 2048;
   const cv = document.createElement('canvas');
   cv.width = cv.height = R;
   const g = cv.getContext('2d');
@@ -490,12 +634,12 @@ function lampLightMap(lamps) {
     const cx = (l.x + l.dx * 2.2 - x0) * sx, cz = (l.z + l.dz * 2.2 - z0) * sz;
     g.setTransform(1, 0, 0, 1, cx, cz);
     // 沿道路（垂直于灯臂方向）拉长 1.5 倍
-    if (l.dx !== 0) g.scale(1, 1.5); else g.scale(1.5, 1);
-    const gr = g.createRadialGradient(0, 0, 0, 0, 0, rad * sx);
-    for (const [t, e] of stops) gr.addColorStop(t, `rgba(255,${Math.round(205)},${Math.round(140)},${e.toFixed(3)})`);
+    if (l.dx !== 0) g.scale(sx / sz, 1.5); else g.scale(1.5 * sx / sz, 1);
+    const gr = g.createRadialGradient(0, 0, 0, 0, 0, rad * sz);
+    for (const [t, e] of stops) gr.addColorStop(t, `rgba(255,205,140,${e.toFixed(3)})`);
     g.fillStyle = gr;
     g.beginPath();
-    g.arc(0, 0, rad * sx, 0, Math.PI * 2);
+    g.arc(0, 0, rad * sz, 0, Math.PI * 2);
     g.fill();
   }
   const tex = new T.CanvasTexture(cv);
@@ -508,30 +652,40 @@ function lampLightMap(lamps) {
 export function buildWorld(scene, quality) {
   const L = layout();
   for (const b of L.boxes) grid.add(b);
-  const W = { L, places: L.places, blocks: L.blocks, signMats: [], parking: L.parking, anim: [] };
+  CB = L.cellBlk; OUTER = L.outer; NETR = L.net;
+  if (L.places.fountain) U.uPlaza.value.set(L.places.fountain.x, L.places.fountain.z);
+  const W = { L, places: L.places, blocks: L.blocks, cellBlk: L.cellBlk, net: L.net, signMats: [], parking: L.parking, anim: [] };
+  W.blockAt = (x, z) => blockAt(L.blocks, x, z);
   const hi = quality === 'high';
 
-  // 地面与海
-  const gw = 1700, gd = 2300;
-  const ground = new T.Mesh(new T.PlaneGeometry(gw, gd), groundMat());
+  // 地面与海：西边和南边是海，地面平面盖住城区、沙滩、港口和郊外
+  const gx0 = CITY.seaX - 8, gx1 = BOUNDS.x1 + 340, gz0 = BOUNDS.z0 - 340, gz1 = CITY.quayZ + 8;
+  const ground = new T.Mesh(new T.PlaneGeometry(gx1 - gx0, gz1 - gz0), groundMat());
   ground.rotation.x = -Math.PI / 2;
-  ground.position.set(-74 + gw / 2, 0, SIZE / 2);
+  ground.position.set((gx0 + gx1) / 2, 0, (gz0 + gz1) / 2);
   ground.receiveShadow = true;
   scene.add(ground);
   const wm = waterMat();
-  const water = new T.Mesh(new T.PlaneGeometry(4200, 4200), wm);
+  const water = new T.Mesh(new T.PlaneGeometry(4200, 6000), wm);
   water.rotation.x = -Math.PI / 2;
-  water.position.set(-66 - 2100, 0.03, SIZE / 2);
+  water.position.set(CITY.seaX - 2100, 0.03, 300);
   scene.add(water);
+  const water2 = new T.Mesh(new T.PlaneGeometry(6000, 3000), wm);
+  water2.rotation.x = -Math.PI / 2;
+  water2.position.set(CITY.seaX + 3000, 0.03, CITY.quayZ + 1500);
+  scene.add(water2);
   W.water = wm;
 
-  // 人行道、草地、广场
+  // 道路：路面条带、路口铺面
+  buildRoadMeshes(scene, L.net);
+
+  // 人行道、草地、广场、水泥院子
   inst(scene, BOX0, slabMat(), L.slabs.map(s => Object.assign({ c: 0x938d84 }, s)), (o, s) => { o.position.set(s.x, 0, s.z); o.scale.set(s.w, 0.15, s.d); }, false, true);
   inst(scene, BOX0, grassMat(), L.grass.map(s => Object.assign({ c: 0x6a9a4a }, s)), (o, s) => { o.position.set(s.x, 0, s.z); o.scale.set(s.w, 0.19, s.d); }, false, true);
-  inst(scene, BOX0, pavingMat(), L.paving.map(s => Object.assign({ c: 0xcdb894 }, s)), (o, s) => { o.position.set(s.x, 0, s.z); o.scale.set(s.w, 0.19, s.d); }, false, true);
+  inst(scene, BOX0, pavingMat(), L.paving.map(s => Object.assign({ c: 0xcdb894 }, s)), (o, s) => { o.position.set(s.x, 0, s.z); o.scale.set(s.w, 0.2, s.d); }, false, true);
+  inst(scene, BOX0, yardMat(), L.yards.map(s => Object.assign({ c: 0x8c8880 }, s)), (o, s) => { o.position.set(s.x, 0, s.z); o.scale.set(s.w, 0.02, s.d); }, false, true);
 
   // 建筑：每栋楼带上种子和标志位（阳台朝向、门朝向），细节部件（阳台、空调外机、屋顶设备、坡屋顶、门廊……）按同一套规则摆
-  for (const b of L.bld.normal) b.kind = blockKind(Math.floor(b.x / P), Math.floor(b.z / P));
   const det = buildDetails(scene, L, hi);
   W.anim.push(...det.anim);
   for (const kind of ['tower', 'normal', 'house', 'rib']) {
@@ -602,23 +756,36 @@ export function buildWorld(scene, quality) {
     S.box(bx, PIER.h + dy / 2, (bz + WHEEL.z) / 2, 0.7, Math.hypot(dz, dy), 0.7, 0xf1ebe0, 0, 0, Math.atan2(dz, dy), 0);
   }
   S.box(WHEEL.x, PIER.h + 0.6, WHEEL.z, 6, 1.2, 20, 0x6b5a4a);
-  // 灯塔
+  // 灯塔（防波堤尽头，脚下一圈乱石）
   const lh = L.lighthouse;
   S.geo(cyl, lh.x, 1, lh.z, 5, 2, 5, 0x8a8a84);
   for (let k = 0; k < 6; k++) S.geo(new T.CylinderGeometry(2.6 - k * 0.22, 2.8 - k * 0.22, 4, 16), lh.x, 2 + 4 * k + 2, lh.z, 1, 1, 1, k % 2 ? 0xd8432f : 0xf4f1ea);
   S.geo(cyl, lh.x, 26.6, lh.z, 1.6, 2.4, 1.6, 0xfff0b0, 1.4);
   S.geo(new T.ConeGeometry(2.1, 2, 16), lh.x, 28.8, lh.z, 1, 1, 1, 0xd8432f);
   S.geo(cyl, lh.x, 26.0, lh.z, 2.3, 0.3, 2.3, 0x2b2f36);
-  // 港口吊机
-  for (const zc of L.cranes) {
-    for (const lx of [-66, -57]) for (const lz of [-6, 6]) S.box(lx, 12, zc + lz, 1.2, 24, 1.2, 0xe2552d);
-    for (const lz of [-6, 6]) S.box(-62, 24.5, zc + lz, 70, 1.6, 1.4, 0xe2552d);
-    S.box(-61.5, 24.5, zc, 1.4, 1.6, 13, 0xe2552d);
-    S.box(-61.5, 5, zc, 10, 1, 1, 0xe2552d);
-    S.box(-52, 26.5, zc, 4, 3, 4, 0xf1ebe0);
-    S.box(-85, 22.6, zc, 3, 2.2, 3, 0x30353d);
-    S.box(-40, 27, zc, 1, 4, 13, 0xe2552d);
+  {
+    const RR = mulberry32(77);
+    for (let k = 0; k < 26; k++) {
+      const a = RR() * Math.PI * 2, d = 5.2 + RR() * 2.2, s = 0.8 + RR() * 1.0;
+      S.box(lh.x + Math.cos(a) * d, s * 0.3, lh.z + Math.sin(a) * d * 0.8, s * 1.6, s * 0.9, s * 1.3, 0x6e6a64, 0, a);
+    }
   }
+  // 港口岸吊：两排腿立在码头上，吊臂伸到海面上方
+  const CZ = L.craneZ;
+  for (const xc of L.cranes) {
+    for (const lz of [-4.5, 4.5]) for (const lx of [-6, 6]) S.box(xc + lx, 12, CZ + lz, 1.2, 24, 1.2, 0xe2552d);
+    for (const lx of [-6, 6]) S.box(xc + lx, 24.5, CZ + 0.5, 1.4, 1.6, 70, 0xe2552d);
+    S.box(xc, 24.5, CZ, 13, 1.6, 1.4, 0xe2552d);
+    S.box(xc, 5, CZ, 1, 1, 10, 0xe2552d);
+    S.box(xc, 26.5, CZ - 10, 4, 3, 4, 0xf1ebe0);
+    S.box(xc, 22.6, CZ + 23, 3, 2.2, 3, 0x30353d);
+    S.box(xc, 27, CZ - 22, 13, 4, 1, 0xe2552d);
+    // 轨道
+    for (const lz of [-4.5, 4.5]) S.box(xc, 0.03, CZ + lz, 30, 0.06, 0.25, 0x5a5f63);
+  }
+  // 码头岸边：系缆桩、岸壁
+  for (const bl of L.bollards) S.geo(cyl8, bl.x, 0.35, bl.z, 0.28, 0.7, 0.28, 0x2b2f36);
+  S.box((CITY.seaX + BOUNDS.x1) / 2, -1.2, CITY.quayZ + 0.5, BOUNDS.x1 - CITY.seaX, 2.6, 1, 0x7a7670);
   // 救生员塔
   for (const [x, z] of L.guards) {
     for (const a of [-1, 1]) for (const b of [-1, 1]) S.box(x + a * 1.3, 1.5, z + b * 1.3, 0.2, 3, 0.2, 0xf1ebe0);
@@ -634,6 +801,15 @@ export function buildWorld(scene, quality) {
     g.rotateY(Math.atan2(rp.dx, rp.dz));
     g.translate(rp.x, 0, rp.z);
     S.add(g, new T.Matrix4(), 0xffffff);
+  }
+  // 东郊公路尽头：道路封闭的路障
+  if (L.exitBar) {
+    const eb = L.exitBar, n = Math.floor(eb.half / 2.2);
+    for (let k = -n; k <= n; k++) {
+      S.box(eb.x, 0.55, eb.z + k * 2.2, 0.25, 0.9, 1.9, k % 2 ? 0xf4f1ea : 0xd8432f);
+      S.box(eb.x, 0.2, eb.z + k * 2.2, 0.6, 0.4, 0.3, 0x2b2f36);
+    }
+    for (const s of [-1.6, 1.6]) S.box(eb.x + 0.45, 1.2, eb.z + s, 0.1, 2.4, 0.1, 0x8a8f94);
   }
   // 喷泉
   if (L.places.fountain) {
@@ -658,6 +834,12 @@ export function buildWorld(scene, quality) {
     for (const s of [-1, 1]) S.box(dx + 0.12, 2.2, dz + s * 4.1, 0.2, 4.3, 0.3, 0xffcf4a);
     S.box(dx + 2.0, 0.165, dz, 3.7, 0.03, 9, 0xffcf4a, 0.25);
     S.box(dx + 2.0, 0.175, dz, 3.2, 0.03, 8.4, 0x30353d);
+  }
+  // 七号仓的大门
+  if (L.places.dockShed) {
+    const d = L.places.dockShed;
+    S.box(d.x, 3.2, d.z + d.d / 2 + 0.06, 9, 6, 0.14, 0x3a4048);
+    for (let k = 0; k < 12; k++) S.box(d.x, 0.5 + k * 0.48, d.z + d.d / 2 + 0.14, 8.9, 0.05, 0.04, 0x2a3036);
   }
   // 报亭
   if (L.places.paper) {
@@ -748,7 +930,7 @@ export function buildWorld(scene, quality) {
 }
 
 // ---------- 随机地点 ----------
-// 人行道中线上的一点（离路缘 2 米），供行人和任务使用
+// 人行道中线上的一点（离路缘 2 米），供行人和任务使用；side：0 北、1 东、2 南、3 西
 export function sidewalkPoint(blk, side, f) {
   const o = 2;
   const x0 = blk.bx0 + o, x1 = blk.bx1 - o, z0 = blk.bz0 + o, z1 = blk.bz1 - o;
@@ -759,16 +941,26 @@ export function sidewalkPoint(blk, side, f) {
     default: return { x: x0, z: z1 - (z1 - z0) * f, h: Math.PI };
   }
 }
+// 第 i 列、第 j 行那个格子所在的街区（几个格子并成一块的，返回同一个）；出了城返回 null
+export function cellBlock(i, j) {
+  if (!CB || i < 0 || j < 0 || i >= NX || j >= NZ) return null;
+  return CB[i][j];
+}
+// 某点所在的街区（在路上的话是西北边那个格子所在的街区；城外返回 null）
 export function blockAt(blocks, x, z) {
-  const bi = Math.floor(x / P), bj = Math.floor(z / P);
-  if (bi < 0 || bj < 0 || bi >= N || bj >= N) return null;
-  return blocks[bi * N + bj];
+  if (!CB) return null;
+  const i = colAt(x), j = rowAt(z);
+  if (i < 0 || j < 0 || i >= NX || j >= NZ) return null;
+  return CB[i][j];
 }
 // 任务地址：离给定点一定距离的人行道边（车可以停在旁边）
+const ADDR_OK = new Set(['downtown', 'mid', 'beach', 'res', 'ind', 'plaza', 'park', 'police', 'hospital', 'garage', 'port']);
 export function randomAddress(blocks, x, z, minD, maxD, avoid) {
-  for (let tries = 0; tries < 200; tries++) {
+  for (let tries = 0; tries < 300; tries++) {
     const b = blocks[Math.floor(Math.random() * blocks.length)];
+    if (!ADDR_OK.has(b.kind)) continue;
     const side = Math.floor(Math.random() * 4);
+    if (!b.road[side]) continue;
     const p = sidewalkPoint(b, side, 0.3 + Math.random() * 0.4);
     // 往路缘方向挪 0.8 米，便于停车
     const out = [[0, -1], [1, 0], [0, 1], [-1, 0]][side];
@@ -780,7 +972,6 @@ export function randomAddress(blocks, x, z, minD, maxD, avoid) {
     p.district = districtAt(p.x, p.z);
     return p;
   }
-  const b = blocks[0];
+  const b = blocks.find(o => o.kind === 'mid') || blocks[0];
   return Object.assign(sidewalkPoint(b, 0, 0.5), { road: { x: b.cx, z: b.bz0 - 4 }, district: districtAt(b.cx, b.bz0) });
 }
-export { LANE };

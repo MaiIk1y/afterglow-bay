@@ -1057,6 +1057,8 @@ function boot(hot) {
     renderer.render(scene, camera);
   };
   requestAnimationFrame(frame);
+  // 测试用：不画画面，直接把模拟往前推 dt 秒（自动化测试检查车流、行人用）
+  G.__step = dt => step(dt, NEUTRAL);
   startBtn.disabled = false;
   startBtn.textContent = '进入晚霞湾';
   document.body.classList.add('ready');

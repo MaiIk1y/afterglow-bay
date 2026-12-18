@@ -1,5 +1,6 @@
 // 界面：金钱、通缉星、时间和天气、任务目标、提示、对话字幕、电台、速度表、小地图与大地图
-import { SIZE, PIER, PLAT, RAMPS, WHEEL } from './const.js';
+import { PIER, PLAT, RAMPS, WHEEL } from './const.js';
+import { CITY } from './city.js';
 import { fmtMoney, fmtTime, clamp } from './util.js';
 import { WP_COLOR } from './nav.js';
 
@@ -10,22 +11,36 @@ const MAPC = {
 };
 
 function buildMap(W) {
-  const S = 0.75, X0 = -215, Z0 = -70, X1 = 845, Z1 = 840;
+  const S = 0.75, X0 = -215, Z0 = -400, X1 = 1320, Z1 = 1010;
   const cv = document.createElement('canvas');
   cv.width = Math.round((X1 - X0) * S); cv.height = Math.round((Z1 - Z0) * S);
   const g = cv.getContext('2d');
   const R = (x0, z0, x1, z1, c) => { g.fillStyle = c; g.fillRect((x0 - X0) * S, (z0 - Z0) * S, (x1 - x0) * S, (z1 - z0) * S); };
+  const L = W.L, net = W.net;
   R(X0, Z0, X1, Z1, MAPC.field);
-  R(X0, Z0, -70, Z1, MAPC.water);
-  R(-70, Z0, -8, 300, MAPC.quay);
-  R(-70, 300, -8, Z1, MAPC.sand);
-  R(-12, -12, SIZE + 12, SIZE + 12, '#8d877c');
-  R(-8, -8, SIZE + 8, SIZE + 8, MAPC.road);
+  R(CITY.seaX, Z0, CITY.beachX, CITY.portZ - 5, MAPC.sand);
+  R(CITY.seaX, CITY.portZ - 5, CITY.beachX, CITY.quayZ, MAPC.quay);
+  R(CITY.beachX, CITY.portZ, CITY.eastX + 4, CITY.quayZ, MAPC.quay);
+  R(X0, Z0, CITY.seaX, Z1, MAPC.water);
+  R(CITY.seaX, CITY.quayZ, X1, Z1, MAPC.water);
+  // 道路：每段路按它的宽度画一条粗线（方头，路口处正好补满），断头路尽头画个圆
+  g.lineCap = 'square'; g.lineJoin = 'round'; g.strokeStyle = MAPC.road;
+  for (const e of net.edges) {
+    g.lineWidth = e.hw * 2 * S;
+    g.beginPath();
+    e.pts.forEach((p, i) => { const sx = (p[0] - X0) * S, sy = (p[2] - Z0) * S; if (i) g.lineTo(sx, sy); else g.moveTo(sx, sy); });
+    g.stroke();
+  }
+  g.fillStyle = MAPC.road;
+  for (const nd of net.nodes) if (nd.bulb) { g.beginPath(); g.arc((nd.bulb.x - X0) * S, (nd.bulb.z - Z0) * S, nd.bulb.r * S, 0, Math.PI * 2); g.fill(); }
+  // 人行道、街区
+  for (const o of L.outer) R(o.x0, o.z0, o.x1, o.z1, '#4a535b');
+  const lotC = { park: MAPC.park, river: MAPC.park, plaza: MAPC.plaza, port: '#4d5256', ind: '#4d5256' };
   for (const b of W.blocks) {
     R(b.bx0, b.bz0, b.bx1, b.bz1, '#4a535b');
-    R(b.x0, b.z0, b.x1, b.z1, b.kind === 'park' ? MAPC.park : b.kind === 'plaza' ? MAPC.plaza : MAPC.block);
+    R(b.x0, b.z0, b.x1, b.z1, lotC[b.kind] || MAPC.block);
   }
-  for (const k of ['tower', 'normal', 'house', 'rib']) for (const o of W.L.bld[k]) if (o.base < 1) R(o.x - o.w / 2, o.z - o.d / 2, o.x + o.w / 2, o.z + o.d / 2, k === 'rib' ? '#6a6458' : MAPC.bld);
+  for (const k of ['tower', 'normal', 'house', 'rib']) for (const o of L.bld[k]) if (o.base < 1) R(o.x - o.w / 2, o.z - o.d / 2, o.x + o.w / 2, o.z + o.d / 2, k === 'rib' ? '#6a6458' : MAPC.bld);
   R(PIER.x0, PIER.z0, PIER.x1, PIER.z1, MAPC.pier);
   R(PLAT.x0, PLAT.z0, PLAT.x1, PLAT.z1, MAPC.pier);
   for (const r of RAMPS) R(r.x - r.wid / 2, Math.min(r.z, r.z + r.dz * r.len), r.x + r.wid / 2, Math.max(r.z, r.z + r.dz * r.len), '#f2b632');
@@ -51,8 +66,9 @@ function strokeRoute(g, path, to, w0, w1, col) {
 }
 
 const LABELS = [
-  ['旧港码头', -38, 108], ['金沙海滩', -38, 660], ['晚霞栈桥', -150, 600], ['天际中心', 470, 300], ['晚霞广场', 416, 452],
-  ['老城街区', 224, 470], ['棕榈住宅区', 690, 720], ['东郊荒野', 805, 470],
+  ['天际中心', 397, 262], ['晚霞广场', 363, 500], ['老城街区', 470, 712], ['海风公园', 135, 582], ['金沙海滩', -42, 200],
+  ['晚霞栈桥', -98, 518], ['旧港码头', 600, 905], ['清水河', 710, 440], ['东港工业区', 953, 160], ['棕榈住宅区', 953, 600],
+  ['东郊荒野', 1238, 720], ['云顶山', 580, -200],
 ];
 
 export class HUD {

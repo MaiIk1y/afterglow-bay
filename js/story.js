@@ -1,12 +1,11 @@
 // 主线剧情：六章。地产商大飞想把旧港的老街坊赶走，你帮快喷车行的海伯一步步把他扳倒。
 // 每章从白金色光柱开始（海伯、小雷、老K、阿梅那里），对话放字幕，说完就开始任务。
 // 章节借用任务系统（Missions）显示目标、光柱、导航和计时
-import { N, P, SIZE, DIRS, rightOf, nodeOk } from './const.js';
+import { NET } from './roads.js';
 import { rand, d2, dist, clamp } from './util.js';
-import { blockAt, sidewalkPoint } from './world.js';
 import { Car } from './vehicles.js';
 import { Char, flee, resumeWalk } from './people.js';
-import { roadSpot, spawnRunner, addRider, bail, releaseCar, chaseCheck, hpPct, DOCK_POS } from './missions.js';
+import { roadSpot, raceWalk, spawnRunner, addRider, bail, releaseCar, chaseCheck, hpPct, DOCK_POS } from './missions.js';
 
 const LOOK = {
   haibo: { skin: 0xc68a62, shirt: 0x3a6f8f, pants: 0x3b3b3b, hair: 0xd8d8d0 },
@@ -27,7 +26,7 @@ class Ch1 {
   constructor(M) {
     this.M = M; this.G = M.G;
     const G = this.G;
-    const sp = sidewalkPoint(blockAt(G.W.blocks, 10, 96), 3, 0.36);
+    const sp = G.W.places.hardware;
     this.hw = { x: sp.x - 0.8, z: sp.z };
     this.shop = G.W.places.garage;
     // 五金铺老板站在人行道里侧
@@ -143,26 +142,6 @@ class Ch2 {
   cleanup() { releaseCar(this.car); }
 }
 
-// 比赛路线：从 (x,z) 附近的路口出发，经过 n 个相邻路口，不走回头路
-function raceRoute(x, z, n) {
-  const i0 = clamp(Math.round(x / P), 0, N), j0 = clamp(Math.round(z / P), 0, N);
-  for (let tries = 0; tries < 40; tries++) {
-    let i = i0, j = j0, d = Math.floor(Math.random() * 4);
-    if (!nodeOk(i + DIRS[d][0], j + DIRS[d][1])) continue;
-    const d0 = d, seen = new Set([i + ',' + j]), cps = [];
-    for (let k = 0; k < n; k++) {
-      const opts = k === 0 ? [d0] : [d, (d + 1) % 4, (d + 3) % 4].filter(o => nodeOk(i + DIRS[o][0], j + DIRS[o][1]) && !seen.has(i + DIRS[o][0] + ',' + (j + DIRS[o][1])));
-      if (!opts.length) break;
-      d = k > 0 && Math.random() < 0.5 && opts.includes(d) ? d : opts[Math.floor(Math.random() * opts.length)];
-      i += DIRS[d][0]; j += DIRS[d][1];
-      seen.add(i + ',' + j);
-      cps.push({ i, j, x: i * P, z: j * P });
-    }
-    if (cps.length === n) return { i: i0, j: j0, d0, cps };
-  }
-  return null;
-}
-
 // 第三章 · 街头的消息：和小雷赛一圈，赢了他才肯说
 class Ch3 {
   constructor(M) {
@@ -179,26 +158,27 @@ class Ch3 {
   begin() {
     const G = this.G, car = (this.car = G.playerCar);
     if (!car) return this.M.fail('得开着车才能跟小雷比');
-    const R = raceRoute(car.x, car.z, 9);
-    if (!R) return this.M.fail('这里没法比赛，换个地方再来');
+    const R = raceWalk(car.x, car.z, 9);
+    if (!R || R.cps.length < 9) return this.M.fail('这里没法比赛，换个地方再来');
     this.cps = R.cps;
-    // 起跑线：起点路口往第一个检查点方向 14 米，两辆车并排
-    const [dx, dz] = DIRS[R.d0], [rx, rz] = rightOf(dx, dz), h = Math.atan2(dx, dz);
-    const bx = R.i * P + dx * 14, bz = R.j * P + dz * 14;
+    // 起跑线：起点路口出来第一段路上、过了斑马线 6 米，两辆车并排（小雷在外侧）
+    const net = NET, e0 = R.first.e, d0 = R.first.dir;
+    const t0 = net.clear(e0, d0 > 0) + 6, S = net.lanePt(e0, d0, t0, 0), h = S.h;
+    const dx = S.tx, dz = S.tz, rx = -dz, rz = dx, bx = S.x, bz = S.z;
     for (const c of G.cars.slice()) {
       if (c === car || c.mission || c.kind === 'owned') continue;
       if (d2(c.x, c.z, bx + dx * 15, bz + dz * 15) < 34 * 34) G.removeCar(c);
     }
-    Object.assign(car, { x: bx + rx * 0.9, z: bz + rz * 0.9, y: 0, h, vx: 0, vz: 0, vy: 0, av: 0, grounded: true });
+    Object.assign(car, { x: bx + rx * 0.9, z: bz + rz * 0.9, y: S.y, h, vx: 0, vz: 0, vy: 0, av: 0, grounded: true });
     car.sync();
     G.flash();
     G.cam.yaw = h;
-    this.rival = spawnRunner(G, { x: bx + rx * 4.6, z: bz + rz * 4.6, h }, 'kestrel', 0xff6a4d, LOOK.lei, {
-      mode: 'race', fast: 23.5, hold: true, route: this.cps.map(c => ({ i: c.i, j: c.j })),
+    this.rival = spawnRunner(G, { x: bx + rx * 4.6, z: bz + rz * 4.6, h, y: S.y }, 'kestrel', 0xff6a4d, LOOK.lei, {
+      mode: 'race', fast: 23.5, hold: true, route: this.cps.map(c => c.n),
     });
     this.g.char.visible = false;
-    let total = 14;
-    for (let k = 1; k < this.cps.length; k++) total += P;
+    let total = e0.len - t0;
+    for (let k = 1; k < this.cps.length; k++) total += dist(this.cps[k - 1].x, this.cps[k - 1].z, this.cps[k].x, this.cps[k].z);
     this.timer = Math.round(total / 14 + 16);
     this.k = 0; this.rk = 0; this.count = 3.2;
     G.raceHold = true;
@@ -246,7 +226,7 @@ class Ch3 {
     }
     if (this.rk >= cps.length) return this.M.fail('小雷先冲过了终点');
     // 跟车：小雷领先太多就稍微收着点，落后就拼一把
-    const lead = this.rk - this.k + (dist(car.x, car.z, cps[this.k].x, cps[this.k].z) - dist(rv.x, rv.z, cps[Math.min(this.rk, cps.length - 1)].x, cps[Math.min(this.rk, cps.length - 1)].z)) / P;
+    const lead = this.rk - this.k + (dist(car.x, car.z, cps[this.k].x, cps[this.k].z) - dist(rv.x, rv.z, cps[Math.min(this.rk, cps.length - 1)].x, cps[Math.min(this.rk, cps.length - 1)].z)) / 64;
     if (rv.ai) rv.ai.rubber = clamp(1 - lead * 0.07, 0.8, 1.15);
     this.text = `赢过小雷：检查点 ${this.k + 1}/${cps.length}` + (lead > 0.3 ? '（小雷领先）' : lead < -0.3 ? '（你领先）' : '');
   }
@@ -265,11 +245,12 @@ class Ch4 {
     this.k = M.givers.find(o => o.id === 'heist');
     this.dest = { x: this.k.x - 4.5, z: this.k.z };
     this.truck = new Car(G.scene, 'hauler', 0x2b2b30);
-    this.truck.reset(D.x + 1.5, D.z - 4, Math.PI);
+    // 厢车停在仓库门口，车头朝着堆场中间那条出去的路
+    this.truck.reset(D.x + 1.5, D.z - 7, Math.PI / 2);
     this.truck.kind = 'mission'; this.truck.mission = true;
     G.cars.push(this.truck);
     this.thugs = [];
-    for (const [ox, oz] of [[4.5, -1], [-3.5, -9]]) {
+    for (const [ox, oz] of [[3, 2.5], [-6, -10]]) {
       const ch = new Char(LOOK.thug, 'thug');
       ch.place(D.x + ox, D.z + oz, 0);
       ch.state = 'idle';
@@ -431,10 +412,10 @@ class Ch6 {
   }
   begin() {
     const G = this.G, p = G.playerPos;
-    const spot = roadSpot(G, p.x, p.z, 70, 120, p, x => x < SIZE * 0.5) || roadSpot(G, p.x, p.z, 50, 200);
+    const spot = roadSpot(G, p.x, p.z, 70, 120, p, x => x < 700) || roadSpot(G, p.x, p.z, 50, 200);
     if (!spot) return this.M.fail('附近找不到大飞');
     this.boss = spawnRunner(G, spot, 'thunder', 0xd8322a, LOOK.boss, {
-      mode: 'flee', fast: 19, flee: G.playerPos, goal: { i: N + 2, j: clamp(Math.round(spot.z / P), 1, N - 1) },
+      mode: 'flee', fast: 19, flee: G.playerPos, goal: NET.exit,
     });
     this.boss.takeMul = 2.5;
     addRider(G, this.boss, LOOK.thug);
@@ -471,7 +452,8 @@ class Ch6 {
       return;
     }
     if (r === 'lost') return this.M.fail('跟丢了，大飞跑了');
-    if (car.x > SIZE - 14) return this.M.fail('大飞逃出了城');
+    // 东郊公路开到快尽头（路障外面有条土路能绕出去）就算他跑掉了
+    if (car.x > 1240) return this.M.fail('大飞逃出了城');
   }
   cleanup() {
     releaseCar(this.boss);

@@ -1,7 +1,7 @@
 // 人物：分段的写实人体（实例化渲染，所有人一共十几个 draw call）、走路跑步动作、行人 AI、车撞人
-import { N, P } from './const.js';
+import { NX, NZ, colAt, rowAt } from './city.js';
 import { clamp, damp, dampAngle, rand, pick, chance, d2 } from './util.js';
-import { collideCircle, groundAt, onRoad } from './world.js';
+import { collideCircle, groundAt, cellBlock } from './world.js';
 import { charMat } from './materials.js';
 const T = window.THREE;
 
@@ -352,6 +352,8 @@ function corner(b, k) {
   const o = 2;
   return k === 0 ? [b.bx0 + o, b.bz0 + o] : k === 1 ? [b.bx1 - o, b.bz0 + o] : k === 2 ? [b.bx1 - o, b.bz1 - o] : [b.bx0 + o, b.bz1 - o];
 }
+// 街区某个角所在的格子（几个格子并成的大街区，角在边上那几个格子里）
+const cornerCell = (b, k) => (k === 0 ? [b.i0, b.j0] : k === 1 ? [b.i1, b.j0] : k === 2 ? [b.i1, b.j1] : [b.i0, b.j1]);
 // 从某个角过马路到相邻街区：[di, dj, 对面角编号]
 const CROSS = [
   [[-1, 0, 1], [0, -1, 3]],
@@ -366,8 +368,8 @@ export function setWalk(ch, blocks, blk, k, dir) {
 }
 // 让人物回到最近街区的人行道上继续散步
 export function resumeWalk(ch, blocks) {
-  const bi = clamp(Math.floor(ch.x / P), 0, N - 1), bj = clamp(Math.floor(ch.z / P), 0, N - 1);
-  const b = blocks[bi * N + bj];
+  const b = cellBlock(clamp(colAt(ch.x), 0, NX - 1), clamp(rowAt(ch.z), 0, NZ - 1));
+  if (!b) { ch.state = 'idle'; return; }
   let best = 0, bd = 1e9;
   for (let k = 0; k < 4; k++) { const c = corner(b, k); const d = d2(c[0], c[1], ch.x, ch.z); if (d < bd) { bd = d; best = k; } }
   setWalk(ch, blocks, b, best, chance(0.5) ? 1 : -1);
@@ -375,12 +377,17 @@ export function resumeWalk(ch, blocks) {
 function nextTarget(ch, blocks) {
   const b = ch.blk;
   if (!ch.cross && chance(0.22)) {
-    const opts = CROSS[ch.corner].filter(([di, dj]) => b.bi + di >= 0 && b.bi + di < N && b.bj + dj >= 0 && b.bj + dj < N);
-    if (opts.length) {
-      const [di, dj, k2] = pick(opts);
-      const nb = blocks[(b.bi + di) * N + (b.bj + dj)];
-      ch.blk = nb; ch.corner = k2; ch.cross = true;
+    // 过马路：只去正对面那个街角（并起来的大街区，那个角可能离得很远，就不过去）
+    const [ci, cj] = cornerCell(b, ch.corner), here = corner(b, ch.corner), opts = [];
+    for (const [di, dj, k2] of CROSS[ch.corner]) {
+      const nb = cellBlock(ci + di, cj + dj);
+      if (!nb || nb === b) continue;
       const c = corner(nb, k2);
+      if (d2(c[0], c[1], here[0], here[1]) < 30 * 30) opts.push([nb, k2, c]);
+    }
+    if (opts.length) {
+      const [nb, k2, c] = pick(opts);
+      ch.blk = nb; ch.corner = k2; ch.cross = true;
       ch.tx = c[0]; ch.tz = c[1];
       return;
     }
@@ -601,9 +608,8 @@ export class PedManager {
     for (let t = 0; t < 10; t++) {
       const a = Math.random() * Math.PI * 2, r = rand(40, 150);
       const x = f.x + Math.cos(a) * r, z = f.z + Math.sin(a) * r;
-      const bi = Math.floor(x / P), bj = Math.floor(z / P);
-      if (bi < 0 || bj < 0 || bi >= N || bj >= N) continue;
-      const b = blocks[bi * N + bj];
+      const b = cellBlock(colAt(x), rowAt(z));
+      if (!b) continue;
       if (!force && r < 80 && G.inView(x, z)) continue;
       const ch = new Char(randomLook());
       const k = Math.floor(Math.random() * 4);

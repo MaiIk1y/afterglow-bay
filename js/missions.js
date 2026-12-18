@@ -1,5 +1,5 @@
 // 任务：快递、约车、街头竞速、偷车订单、追车拦截、外卖连送；主线剧情也借用这里的光柱和目标显示
-import { N, P, SIZE, LANE, DIRS, rightOf, nodeOk } from './const.js';
+import { NET } from './roads.js';
 import { rand, pick, chance, d2, dist, clamp } from './util.js';
 import { randomAddress, districtAt } from './world.js';
 import { beamMat } from './materials.js';
@@ -10,7 +10,8 @@ import { ejectChar } from './player.js';
 const T = window.THREE;
 
 const manhattan = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.z - b.z);
-const DOCK = { x: -36, z: 262, district: '旧港码头 7 号仓', label: '交车点' };
+// 交车点（旧港七号仓）：位置在城市布局里定，Missions 建好时填进来
+const DOCK = { x: 0, z: 0, district: '旧港码头 7 号仓', label: '交车点' };
 const INFO = {
   courier: { title: '同城急送', brief: '取件，然后在时限内送达。' },
   ride: { title: '晚霞约车', brief: '开车接上乘客，平稳送到目的地。' },
@@ -22,39 +23,63 @@ const INFO = {
 export const DOCK_POS = DOCK;
 
 // ---------- 追车类任务的公用工具 ----------
-// 在离 (x,z) minD–maxD 米的路上找个车道位置；away 给定时车头朝远离它的方向
+// 在离 (x,z) minD–maxD 米的路上找个车道位置（不在路口里、不上快速路和匝道）；away 给定时车头朝远离它的方向
 export function roadSpot(G, x, z, minD, maxD, away, ok) {
+  const net = NET;
   for (let t = 0; t < 80; t++) {
     const a = Math.random() * Math.PI * 2, r = rand(minD, maxD);
-    let px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r, d;
-    if (chance(0.5)) {
-      px = clamp(Math.round(px / P), 0, N) * P; pz = clamp(pz, 4, SIZE - 4);
-      const l = pz - Math.floor(pz / P) * P;
-      if (l < 18 || l > P - 18) continue;
-      d = chance(0.5) ? 1 : 3;
-    } else {
-      pz = clamp(Math.round(pz / P), 0, N) * P; px = clamp(px, 4, SIZE - 4);
-      const l = px - Math.floor(px / P) * P;
-      if (l < 18 || l > P - 18) continue;
-      d = chance(0.5) ? 0 : 2;
+    const q = net.nearest(x + Math.cos(a) * r, z + Math.sin(a) * r, 40, { ok: e => e.kind !== 'ramp' && e.kind !== 'freeway' });
+    if (!q) continue;
+    const e = q.e;
+    if (q.u < e.ra + 10 || q.u > e.len - e.rb - 10) continue;
+    let dir = e.oneway || chance(0.5) ? 1 : -1;
+    if (away && !e.oneway) {
+      const P = net.pointAt(e, q.u);
+      if (((P.x - away.x) * P.tx + (P.z - away.z) * P.tz) * dir < 0) dir = -dir;
     }
-    if (away && (px - away.x) * DIRS[d][0] + (pz - away.z) * DIRS[d][1] < 0) d = (d + 2) % 4;
-    const [dx, dz] = DIRS[d], [rx, rz] = rightOf(dx, dz);
-    px += rx * LANE; pz += rz * LANE;
-    const dd = dist(px, pz, x, z);
+    const p = net.lanePt(e, dir, dir > 0 ? q.u : e.len - q.u, e.lanes[0]);
+    const dd = dist(p.x, p.z, x, z);
     if (dd < minD * 0.8 || dd > maxD * 1.15) continue;
-    if (ok && !ok(px, pz)) continue;
+    if (ok && !ok(p.x, p.z)) continue;
     let clear = true;
-    for (const c of G.cars) if (d2(c.x, c.z, px, pz) < 81) { clear = false; break; }
+    for (const c of G.cars) if (d2(c.x, c.z, p.x, p.z) < 81) { clear = false; break; }
     if (!clear) continue;
-    return { x: px, z: pz, h: Math.atan2(dx, dz), d };
+    return { x: p.x, z: p.z, h: p.h, y: p.y, e, dir };
   }
   return null;
+}
+// 比赛路线：从 (x,z) 附近的路口出发，沿街道、大道经过 n 个路口，不走回头路。
+// 返回 { start 起点路口, first 第一段路 { e, dir }, cps [{ x, z, n 路口编号 }] }
+const RACE_OK = new Set(['street', 'avenue']);
+export function raceWalk(x, z, n, tries = 30) {
+  const net = NET;
+  const q = net.nearest(x, z, 120, { ok: e => RACE_OK.has(e.kind) });
+  if (!q) return null;
+  const start = q.u < q.e.len / 2 ? q.e.a : q.e.b;
+  let best = null;
+  for (let t = 0; t < tries; t++) {
+    let nid = start, inE = null, inDir = 0, first = null;
+    const seen = new Set([nid]), cps = [];
+    for (let k = 0; k < n; k++) {
+      const opts = net.exits(nid, inE, inDir).filter(o => RACE_OK.has(o.e.kind) && !seen.has(net.far(o.e, o.dir)));
+      if (!opts.length) break;
+      const st = inE ? opts.find(o => Math.abs(o.turn) < 0.5) : null;
+      const o = st && chance(0.5) ? st : pick(opts);
+      if (!first) first = { e: o.e, dir: o.dir };
+      inE = o.e; inDir = o.dir; nid = net.far(o.e, o.dir);
+      seen.add(nid);
+      const nd = net.nodes[nid];
+      cps.push({ x: nd.x, z: nd.z, n: nid });
+    }
+    if (!best || cps.length > best.cps.length) best = { start, first, cps };
+    if (cps.length === n) break;
+  }
+  return best;
 }
 // 放一辆带司机、由 AI 开的任务车（逃跑、比赛、追撞）
 export function spawnRunner(G, spot, type, paint, look, opts = {}) {
   const car = new Car(G.scene, type, paint);
-  car.reset(spot.x, spot.z, spot.h);
+  car.reset(spot.x, spot.z, spot.h, spot.y || 0);
   car.kind = 'mission'; car.mission = true; car.sleep = false;
   makeAI(car, opts);
   const drv = new Char(look || randomLook(), 'driver');
@@ -121,6 +146,7 @@ export class Missions {
     this.G = G;
     this.active = null;
     this.cool = 0;
+    Object.assign(DOCK, G.W.places.dock);
     this.givers = G.W.places.givers.map(g => Object.assign({}, g));
     for (const g of this.givers) {
       const ch = new Char({ skin: pick([0xd4a888, 0xb07c58, 0xe0bca0]), shirt: g.color, pants: 0x2a2f3a, hair: 0x1b1410, sleeves: 'long' }, 'giver');
@@ -334,18 +360,9 @@ class Race {
     this.M = M; this.G = M.G;
     const G = this.G;
     this.car = G.playerCar;
-    let i = clamp(Math.round(g.x / P), 0, N), j = clamp(Math.round(g.z / P), 0, N);
-    let d = Math.floor(Math.random() * 4);
-    const seen = new Set([i + ',' + j]);
-    this.cps = [];
-    for (let k = 0; k < 9; k++) {
-      const opts = [d, (d + 1) % 4, (d + 3) % 4].filter(o => nodeOk(i + DIRS[o][0], j + DIRS[o][1]) && !seen.has(i + DIRS[o][0] + ',' + (j + DIRS[o][1])));
-      if (!opts.length) break;
-      d = chance(0.55) && opts.includes(d) ? d : pick(opts);
-      i += DIRS[d][0]; j += DIRS[d][1];
-      seen.add(i + ',' + j);
-      this.cps.push({ x: i * P, z: j * P });
-    }
+    const R = raceWalk(g.x, g.z, 9);
+    if (!R || R.cps.length < 4) { this.bad = true; return; }
+    this.cps = R.cps;
     let total = dist(g.x, g.z, this.cps[0].x, this.cps[0].z);
     for (let k = 1; k < this.cps.length; k++) total += dist(this.cps[k - 1].x, this.cps[k - 1].z, this.cps[k].x, this.cps[k].z);
     this.par = Math.round(total / 20 + 8);

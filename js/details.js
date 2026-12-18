@@ -3,7 +3,6 @@
 // 平屋顶的女儿墙、楼梯间、空调机组、水箱、太阳能热水器、卫星天线；高楼顶上的机房、桅杆和航空障碍灯；
 // 独栋住宅的坡屋顶（瓦面、山墙、檐板、烟囱、太阳能板）、门廊、门前小路和草坪。
 // 阳台的位置要和墙面着色器里画的阳台门对齐：两边用同一套窗格算法和同一组标志位（见 materials.js 的 normal）。
-import { P, RH } from './const.js';
 import { mulberry32 } from './util.js';
 import { GeoBuilder, UNIT_BOX, BOX0, inst } from './geo.js';
 import { U, detailMat, parapetMat, louverMat, roofTileMat, vcMat, pavingMat, grassMat, haloMat, std, lin } from './materials.js';
@@ -303,18 +302,19 @@ export function buildDetails(scene, L, hi) {
     const b = L.bld.house[i], rf = L.roofs[i];
     const seed = seedOf(b.x, b.z);
     const R = mulberry32(Math.floor(seed * 4294967296));
-    const bi = Math.floor(b.x / P), bj = Math.floor(b.z / P);
-    const x0 = bi * P + RH + 4, x1 = (bi + 1) * P - RH - 4, z0 = bj * P + RH + 4, z1 = (bj + 1) * P - RH - 4;
-    const key = bi + ',' + bj;
+    const { x0, x1, z0, z1, key } = b.lot;
     if (!lawnSeen.has(key)) {
       lawnSeen.add(key);
       K.lawn.push({ x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0, c: 0x6c8c46 });
     }
-    const fid = R() < 0.5 ? (b.x > (x0 + x1) / 2 ? 1 : 3) : (b.z > (z0 + z1) / 2 ? 2 : 0);
+    // 门朝离得最近的那条马路；街角的房子（两边差不多近）随机挑一边
+    const gap = [(b.z - b.d / 2) - z0, x1 - (b.x + b.w / 2), z1 - (b.z + b.d / 2), (b.x - b.w / 2) - x0];
+    const ord = [0, 1, 2, 3].sort((a, c) => gap[a] - gap[c]);
+    const fid = gap[ord[1]] - gap[ord[0]] < 3 && R() < 0.5 ? ord[1] : ord[0];
     seeds.house.push(seed, fid);
     const fw = faceW(b, fid), mid = fw / 2;
     // 门前小路：从台阶通到人行道
-    const dist = [(b.z - b.d / 2) - z0, x1 - (b.x + b.w / 2), z1 - (b.z + b.d / 2), (b.x - b.w / 2) - x0][fid];
+    const dist = gap[fid];
     if (dist > 1.4) K.path.push(faceBox(b, fid, mid - 0.65, mid + 0.65, 1.15, dist + 0.05, 0, 0.2, 0xb8b0a4));
     // 门廊：一级台阶、两根柱子、一块小雨棚、门边一盏壁灯
     const add = (bx, col, emit = 0) => trimB.box(bx.x, bx.y + bx.h / 2, bx.z, bx.w, bx.h, bx.d, col, emit);

@@ -1,70 +1,42 @@
-// 导航：在城市道路网上找最短路线（路口为节点、街道为边），给小地图和大地图画路线
-import { N, P, BOUNDS } from './const.js';
+// 导航：在道路网上找最短路线（单行路只能顺着开），给小地图和大地图画路线
+import { BOUNDS } from './const.js';
+import { NET } from './roads.js';
 import { Beam } from './missions.js';
 
-const NN = N + 1;               // 每边路口数
-const id = (i, j) => j * NN + i;
-const clampC = v => Math.min(N * P, Math.max(0, v));
-
 const dist = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
-
-// 一个点到附近两条道路中线（竖向一条、横向一条）的投影：投影点、离路距离、所在路段两端的路口
-function snaps(x, z) {
-  const cx = clampC(x), cz = clampC(z);
-  const ri = Math.round(cx / P), rj = Math.round(cz / P);
-  const j0 = Math.min(N - 1, Math.floor(cz / P)), i0 = Math.min(N - 1, Math.floor(cx / P));
-  const v = { x: ri * P, z: cz, a: id(ri, j0), b: id(ri, j0 + 1) };
-  const h = { x: cx, z: rj * P, a: id(i0, rj), b: id(i0 + 1, rj) };
-  for (const s of [v, h]) s.off = dist(x, z, s.x, s.z);
-  return [v, h];
-}
-const nx = k => (k % NN) * P, nz = k => ((k / NN) | 0) * P;
+const near = (x, z) => NET.nearest(x, z, 60) || NET.nearest(x, z, 4000);
 
 // 从 (sx,sz) 沿道路到 (tx,tz) 的路线，返回折线点列 [[x,z], ...]
 export function route(sx, sz, tx, tz) {
-  const S = snaps(sx, sz), Tg = snaps(tx, tz);
-  const D = new Float64Array(NN * NN).fill(Infinity), prev = new Int32Array(NN * NN).fill(-1);
-  const seed = new Int8Array(NN * NN).fill(-1), done = new Uint8Array(NN * NN);
-  S.forEach((s, si) => {
-    for (const k of [s.a, s.b]) {
-      const c = s.off + dist(s.x, s.z, nx(k), nz(k));
-      if (c < D[k]) { D[k] = c; seed[k] = si; }
+  const net = NET, S = near(sx, sz), Q = near(tx, tz);
+  if (!S || !Q) return [[sx, sz], [tx, tz]];
+  const { D, via } = net.fromPoint(S.e, S.u);
+  const e = Q.e;
+  // 到终点那条路：从 a 端开进来（顺着 a→b），或者从 b 端开进来（双向路才行）；同一条路上可以直接开过去
+  let best = D[e.a] + Q.u, endN = e.a;
+  if (!e.oneway && D[e.b] + (e.len - Q.u) < best) { best = D[e.b] + (e.len - Q.u); endN = e.b; }
+  let direct = false;
+  if (S.e === e && (Q.u >= S.u || !e.oneway) && Math.abs(Q.u - S.u) <= best) direct = true;
+  const pts = [[sx, sz]];
+  if (direct) net.slice(e, S.u, Q.u, pts);
+  else if (best < Infinity) {
+    // 倒着找回起点：每个节点是从哪条路开过来的
+    const legs = [];
+    let k = endN, guard = 0;
+    while (via[k] >= 0 && guard++ < 4000) {
+      const g = net.edges[via[k]], from = g.a === k ? g.b : g.a;
+      legs.push([g, from, k]);
+      k = from;
     }
-  });
-  for (;;) {
-    let u = -1, best = Infinity;
-    for (let k = 0; k < D.length; k++) if (!done[k] && D[k] < best) { best = D[k]; u = k; }
-    if (u < 0) break;
-    done[u] = 1;
-    const ui = u % NN, uj = (u / NN) | 0;
-    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const vi = ui + di, vj = uj + dj;
-      if (vi < 0 || vj < 0 || vi > N || vj > N) continue;
-      const v = id(vi, vj);
-      if (best + P < D[v]) { D[v] = best + P; prev[v] = u; seed[v] = seed[u]; }
+    // k 现在是起点那条路的某一端
+    net.slice(S.e, S.u, k === S.e.b ? S.e.len : 0, pts);
+    for (let i = legs.length - 1; i >= 0; i--) {
+      const [g, from] = legs[i];
+      net.slice(g, from === g.a ? 0 : g.len, from === g.a ? g.len : 0, pts);
     }
-  }
-  // 最好的终点接法；同一路段上的起终点可以直接沿路走
-  let cost = Infinity, end = -1, ts = null, direct = null;
-  for (const t of Tg) {
-    for (const k of [t.a, t.b]) {
-      const c = D[k] + dist(nx(k), nz(k), t.x, t.z) + t.off;
-      if (c < cost) { cost = c; end = k; ts = t; direct = null; }
-    }
-    for (const s of S) if (s.a === t.a && s.b === t.b) {
-      const c = s.off + dist(s.x, s.z, t.x, t.z) + t.off;
-      if (c <= cost) { cost = c; ts = t; direct = s; }
-    }
-  }
-  let pts;
-  if (direct) pts = [[sx, sz], [direct.x, direct.z], [ts.x, ts.z], [tx, tz]];
-  else {
-    const nodes = [];
-    for (let k = end; k >= 0; k = prev[k]) nodes.push([nx(k), nz(k)]);
-    nodes.reverse();
-    const s = S[seed[end]] || S[0];
-    pts = [[sx, sz], [s.x, s.z], ...nodes, [ts.x, ts.z], [tx, tz]];
-  }
+    net.slice(e, endN === e.a ? 0 : e.len, Q.u, pts);
+  } else pts.push([S.x, S.z], [Q.x, Q.z]);
+  pts.push([tx, tz]);
   // 去掉重合点
   return pts.filter((p, i) => i === 0 || dist(p[0], p[1], pts[i - 1][0], pts[i - 1][1]) > 0.5);
 }

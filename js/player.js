@@ -2,7 +2,7 @@
 import { Char, PLAYER_LOOK, knockDown, flee, updatePed, gaitStep } from './people.js';
 import { collideCircle, groundAt, rayHit } from './world.js';
 import { clamp, damp, dampAngle, lerp, d2, rand } from './util.js';
-import { P } from './const.js';
+import { ZL } from './city.js';
 const T = window.THREE;
 
 const WALK = 3.9, RUN = 7.4, JUMP = 6.2, GRAV = 20;
@@ -230,7 +230,7 @@ export class CamRig {
   orbit(dt, cx, cz) {
     this.orbitA += dt;
     const t = this.orbitA, cam = this.cam;
-    const rz = Math.round(cz / P) * P;
+    const rz = ZL.reduce((b, l) => (Math.abs(l.z - cz) < Math.abs(b - cz) ? l.z : b), ZL[0].z);
     const x = cx + 130 + 115 * Math.cos(t * 0.055);
     cam.position.set(x, 21 + 3 * Math.sin(t * 0.09), rz + 2.5 * Math.sin(t * 0.07));
     cam.lookAt(x - 80, 7, rz - 4 * Math.sin(t * 0.05));
