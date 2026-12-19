@@ -4,14 +4,14 @@ import { NET } from './roads.js';
 import { Beam } from './missions.js';
 
 const dist = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
-// y：这一点的高度（在高架上还是桥下）；不知道高度的点（地图上点的导航点）先找地面上的路
+// y：这一点的高度（在高架上还是桥下）；不知道高度的点（地图上点的导航点）先找地面上的路（不算高架和河道里的维修通道）
 // 知道高度时：只有点真的在桥面上（横向在桥宽以内）才算在高架/匝道上，否则找地面上的路
 const near = (x, z, y) => {
   let q = null;
   if (y !== undefined) {
     q = NET.nearest(x, z, 60, { y, dy: 4 });
     if (q && q.e.deck && q.d > q.e.hw + 1) q = NET.nearest(x, z, 60, { y, dy: 4, ok: e => !e.deck }) || q;
-  } else q = NET.nearest(x, z, 60, { ok: e => !e.deck });
+  } else q = NET.nearest(x, z, 60, { ok: e => !e.deck && e.kind !== 'channel' });
   return q || NET.nearest(x, z, 60) || NET.nearest(x, z, 4000);
 };
 
@@ -27,12 +27,12 @@ export function route(sx, sz, tx, tz, sy, ty) {
   // 到终点那条路：从 a 端开进来（顺着 a→b），或者从 b 端开进来（双向路才行）
   let best = Infinity, endD = -1;
   for (const dir of e.oneway ? [1] : [1, -1]) {
-    const d = net.dirId(e, dir), c = C[d] + (dir > 0 ? Q.u : e.len - Q.u);
+    const d = net.dirId(e, dir), c = C[d] + (dir > 0 ? Q.u : e.len - Q.u) * e.cm;
     if (c < best) { best = c; endD = d; }
   }
   // 同一条路上、终点就在前面：直接开过去
   let direct = false;
-  if (S.e === e) for (const dir of sd) if ((Q.u - S.u) * dir >= 0 && Math.abs(Q.u - S.u) <= best) direct = true;
+  if (S.e === e) for (const dir of sd) if ((Q.u - S.u) * dir >= 0 && Math.abs(Q.u - S.u) * e.cm <= best) direct = true;
   const pts = [[sx, sz]];
   if (direct) net.slice(e, S.u, Q.u, pts);
   else if (best < Infinity) {

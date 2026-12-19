@@ -57,16 +57,17 @@ export function buildRoadMeshes(scene, net) {
     return b;
   };
 
-  // ---- 路段 ----
+  // ---- 路段（河道里的维修通道就是渠底和坡道的混凝土本身，channel.js 画，这里不画） ----
   for (const e of net.edges) {
+    if (e.kind === 'channel') continue;
     const u0 = e.ra, u1 = e.len - e.rb;
     if (u1 - u0 < 0.3) continue;
     const mid = net.pointAt(e, (u0 + u1) / 2);
     const B = at(mid.x, mid.z, e.kind === 'ramp');
     const fl = (net.nodes[e.a].junc ? 1 : 0) | (net.nodes[e.b].junc ? 2 : 0) | (e.oneway ? 4 : 0) | (CROSS.has(e.kind) ? 8 : 0);
-    // 快速路、匝道没有路边停车，那一位存路灯的相位（freeway.js 排的灯）
+    // 快速路、匝道没有路边停车，那一位存路灯的相位（freeway.js 排的灯）；桥上也不画停车格
     const st = e.kind === 'ramp' ? 40 : 45;
-    const ph = e.lampPh !== undefined ? ((((e.ra + e.lampPh) % st) + st) % st) : e.park || 0;
+    const ph = e.lampPh !== undefined ? ((((e.ra + e.lampPh) % st) + st) % st) : e.bridge ? 0 : e.park || 0;
     const K = [KIND[e.kind] ?? 0, fl, ph, e.edge || 0];
     const S = [[u0, -1]];
     for (let k = 1; k < e.pts.length - 1; k++) if (e.cum[k] > u0 + 0.05 && e.cum[k] < u1 - 0.05) S.push([e.cum[k], k]);

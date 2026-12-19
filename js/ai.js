@@ -122,7 +122,7 @@ function choose(ai, nid, opts) {
     if (!ai.tc || d2(ai.tc.x, ai.tc.z, tq.x, tq.z) > 400) {
       ai.tc = { x: tq.x, z: tq.z };
       // 目标在高架上还是桥下：按高度找它所在的那条路；在快速路上只能从它那半边（同一行驶方向）追上去
-      const q = (tq.y !== undefined && net.nearest(tq.x, tq.z, 60, { y: tq.y, dy: 4 })) || net.nearest(tq.x, tq.z, 60);
+      const q = (tq.y !== undefined && net.nearest(tq.x, tq.z, 60, { y: tq.y, dy: 4 })) || net.nearest(tq.x, tq.z, 60, { ok: e => !e.deck }) || net.nearest(tq.x, tq.z, 60);
       ai.tq = q ? { e: q.e, u: q.u, dirs: q.e.oneway ? [1] : q.e.median ? [q.lat >= 0 ? 1 : -1] : [1, -1] } : null;
     }
     let best = opts[0], bd = Infinity;
@@ -134,9 +134,9 @@ function choose(ai, nid, opts) {
     }
     return best;
   }
-  // 普通车流：多半直走，有时右转、左转；尽头是断头路的少去；快速路上大多数车不下匝道
+  // 普通车流：多半直走，有时右转、左转；尽头是断头路的少去；快速路上大多数车不下匝道；不开进河道（已经在河道里的照常开出来）
   const merge = net.nodes[nid].merge;
-  return weighted(opts, opts.map(o => (Math.abs(o.turn) < 0.5 ? 0.56 : o.turn < 0 ? 0.24 : 0.2) * (farN(o).deg === 1 ? 0.3 : 1) * (merge && o.e.kind === 'ramp' ? 0.35 : 1)));
+  return weighted(opts, opts.map(o => (Math.abs(o.turn) < 0.5 ? 0.56 : o.turn < 0 ? 0.24 : 0.2) * (farN(o).deg === 1 ? 0.3 : 1) * (merge && o.e.kind === 'ramp' ? 0.35 : 1) * (o.e.kind === 'channel' ? 0 : 1)));
 }
 
 function planNext(car) {
@@ -484,7 +484,7 @@ export class Traffic {
     const G = this.G, f = G.focus, net = NET;
     for (let t = 0; t < 14; t++) {
       const a = Math.random() * Math.PI * 2, r = police ? rand(95, 150) : rand(55, 185);
-      const q = net.nearest(f.x + Math.cos(a) * r, f.z + Math.sin(a) * r, 40, { ok: e => e.kind !== 'ramp' });
+      const q = net.nearest(f.x + Math.cos(a) * r, f.z + Math.sin(a) * r, 40, { ok: e => e.kind !== 'ramp' && e.kind !== 'channel' });
       if (!q) continue;
       const e = q.e;
       if (q.u < e.ra + 6 || q.u > e.len - e.rb - 6) continue;

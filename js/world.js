@@ -1,6 +1,6 @@
 // 城市生成：街区、建筑、海滩、港口、地标，以及碰撞与地面高度查询。道路网在 network.js 里搭，路面在 roadmesh.js 里画。
 import { PIER, PLAT, WHEEL, BOUNDS, RAMPS } from './const.js';
-import { XL, ZL, NX, NZ, CITY, RIVER_I, PORT_J, CORE, DNAME, hasV, hasH, cellKind, colAt, rowAt } from './city.js';
+import { XL, ZL, NX, NZ, CITY, RIVER_I, PORT_J, CORE, DNAME, CHANNEL, hasV, hasH, cellKind, colAt, rowAt } from './city.js';
 import { buildNet } from './network.js';
 import { mulberry32, clamp } from './util.js';
 import { GeoBuilder, BOX0, inst } from './geo.js';
@@ -11,6 +11,7 @@ import { buildRoadMeshes } from './roadmesh.js';
 import { terrainH, onTerrain } from './terrain.js';
 import { layoutHills, buildHills } from './hills.js';
 import { layoutFreeway, buildFreeway, deckAt, deckRay } from './freeway.js';
+import { layoutChannel, buildChannel, channelGround, chanH, BRIDGES, ACCESS, MOUTH } from './channel.js';
 const T = window.THREE;
 
 const PAL = {
@@ -194,12 +195,30 @@ export function layout() {
     }
     return rs;
   };
+  // 清水河：河道两边坡顶外面的绿化带、桥上的人行道（维修坡道口那一块断开）、河道两头挡墙外面的平地
+  const CX0 = CHANNEL.x0, CX1 = CHANNEL.x1;
+  const riverSlabs = b => {
+    const rs = [[b.bx0, b.bz0, CX0, b.bz1], [CX1, b.bz0, b.bx1, b.bz1]];
+    const walk = (z0, z1, g, mouthSide) => {
+      const m = ACCESS.some(a => a.b === g && a.s === mouthSide);
+      if (m) rs.push([CX0, z0, MOUTH.x0, z1], [MOUTH.x1, z0, CX1, z1]);
+      else rs.push([CX0, z0, CX1, z1]);
+    };
+    const gN = BRIDGES.find(g => Math.abs(g.z + g.hw - b.bz0) < 0.5), gS = BRIDGES.find(g => Math.abs(g.z - g.hw - b.bz1) < 0.5);
+    if (b.bz0 < CHANNEL.z0) rs.push([CX0, b.bz0, CX1, CHANNEL.z0]);
+    else if (gN) walk(b.bz0, b.bz0 + 4, gN, 1);
+    if (b.bz1 > CHANNEL.z1) rs.push([CX0, CHANNEL.z1, CX1, b.bz1]);
+    else if (gS) walk(b.bz1 - 4, b.bz1, gS, -1);
+    for (const [x0, z0, x1, z1] of rs) for (const q of cutLow(x0, z0, x1, z1)) slab(b, q.x0, q.z0, q.x1, q.z1);
+  };
+  // 离高架桥面、匝道很近（桥面下、桥边）
+  const nearDeck = (x, z, m) => { const q = net.nearest(x, z, 20, { ok: e => e.deck }); return !!q && q.d < q.e.hw + m; };
   for (const b of L.blocks) {
     const kind = b.kind;
     curK = kind;
     const W = b.x1 - b.x0, D = b.z1 - b.z0, cx = b.cx, cz = b.cz;
     if (kind === 'port' || kind === 'ind') ringSlab(b, kind === 'port' ? cx : null, kind === 'port' ? cx : (R() < 0.5 ? cx : null));
-    else if (kind === 'river') for (const q of cutLow(b.bx0, b.bz0, b.bx1, b.bz1)) slab(b, q.x0, q.z0, q.x1, q.z1);
+    else if (kind === 'river') riverSlabs(b);
     else slab(b, b.bx0, b.bz0, b.bx1, b.bz1);
 
     if (kind === 'downtown') {
@@ -306,9 +325,19 @@ export function layout() {
         tree(tx, tz, r(0.9, 1.5));
       }
     } else if (kind === 'river') {
-      // 河道（以后挖成排洪渠）：现在先是一条长长的绿化带
-      for (const q of cutLow(b.x0, b.z0, b.x1, b.z1)) L.grass.push(box(q.x0, q.z0, q.x1, q.z1));
-      for (let z = b.z0 + 6; z < b.z1 - 4; z += 13) for (const x of [b.x0 + 3, b.x1 - 3]) tree(x + r(-0.6, 0.6), z + r(-2, 2), r(0.85, 1.25));
+      // 河道两边的绿化带：草地、一排树，靠栏杆一条 3.5 米宽的水泥步道；南头挡墙外面那块平地也种上草和树
+      const grass = (x0, z0, x1, z1) => { for (const q of cutLow(x0, z0, x1, z1)) L.grass.push(box(q.x0, q.z0, q.x1, q.z1)); };
+      grass(b.x0, b.z0, CX0 - 3.5, b.z1);
+      grass(CX1 + 3.5, b.z0, b.x1, b.z1);
+      if (b.z1 > CHANNEL.z1 + 3.5) grass(CX0 - 3.5, CHANNEL.z1 + 3.5, CX1 + 3.5, b.z1);
+      for (let z = b.z0 + 6; z < b.z1 - 4; z += 13) for (const x of [b.x0 + 3, b.x1 - 3]) {
+        const tx = x + r(-0.6, 0.6), tz = z + r(-2, 2), ts = r(0.85, 1.25);
+        if (!nearDeck(tx, tz, 2.5)) tree(tx, tz, ts);
+      }
+      if (b.z1 > CHANNEL.z1 + 10) for (let z = CHANNEL.z1 + 9; z < b.z1 - 4; z += 8) for (const x of [CX0 + 3, CX1 - 3]) {
+        const tx = x + r(-0.8, 0.8), tz = z + r(-1.5, 1.5), ts = r(0.85, 1.2);
+        if (!nearDeck(tx, tz, 3)) tree(tx, tz, ts);
+      }
     } else if (kind === 'plaza') {
       L.paving.push(box(b.x0, b.z0, b.x1, b.z1));
       L.places.fountain = { x: cx, z: cz };
@@ -363,6 +392,16 @@ export function layout() {
         const f = s / len;
         tree(x0 + (x1 - x0) * f - dx * 0.3, z0 + (z1 - z0) * f - dz * 0.3, 0.72);
       }
+    }
+  }
+
+  // ---- 河边步道的路灯：灯臂伸到栏杆外面，夜里照着坡顶 ----
+  for (const b of L.blocks) {
+    if (b.kind !== 'river') continue;
+    for (let z = b.z0 + 12; z < Math.min(b.z1, CHANNEL.z1) - 6; z += 34) for (const [x, dx] of [[CX0 - 1.4, 1], [CX1 + 1.4, -1]]) {
+      if (underDeck(x, z) || nearDeck(x, z, 2.5)) continue;
+      L.lamps.push({ x, z, dx, dz: 0 });
+      col(x - 0.2, z - 0.2, x + 0.2, z + 0.2, 7);
     }
   }
 
@@ -502,11 +541,15 @@ export function layout() {
   layoutHills(L, net, col);
   // 高架快速路：防撞墙、桥墩、路灯（地形烘焙完了才知道桥下的地面有多高）
   L.fwy = layoutFreeway(L, net, col, bareGround);
+  // 清水河：栏杆、桥、挡墙、维修坡道的碰撞和牌子
+  L.chan = layoutChannel(L, net, col);
   return L;
 }
-// 不算桥面、人行道的地面高度：山区按地形，其余是 0
+// 不算桥面、人行道的地面高度：山区按地形，河道里按河道（不管河上的桥），其余是 0
 function bareGround(x, z) {
   if (onTerrain(x, z)) { const h = terrainH(x, z); if (h === h) return h > 0 ? h : 0; }
+  const c = chanH(x, z);
+  if (c === c) return c;
   return 0;
 }
 
@@ -655,10 +698,10 @@ export function rampHeight(x, z) {
 // y 是查询者现在的高度：桥面只算不高于 y + 1.2 米的（在桥上就站在桥上，在桥下就是桥下的地面）
 let CB = null, OUTER = [];
 export function groundAt(x, z, ped, y = 0) {
-  const g = baseAt(x, z, ped), d = deckAt(x, z, y);
+  const g = baseAt(x, z, ped, y), d = deckAt(x, z, y);
   return d > g ? d : g;
 }
-function baseAt(x, z, ped) {
+function baseAt(x, z, ped, y) {
   if (x < PIER.x1 && x > PLAT.x0) {
     if (z > PIER.z0 && z < PIER.z1 && x > PIER.x0) return x > PIER.rampX ? (PIER.h * (PIER.x1 - x)) / (PIER.x1 - PIER.rampX) : PIER.h;
     if (x <= PIER.x0 + 0.01 && z > PLAT.z0 && z < PLAT.z1) return PIER.h;
@@ -668,6 +711,11 @@ function baseAt(x, z, ped) {
   if (onTerrain(x, z)) {
     const h = terrainH(x, z);
     if (h === h) return h > 0 ? h : 0;
+  }
+  // 清水河：桥面以下（y 在桥面板底以下）、不在桥上的地方是河道的岸坡、渠底、维修坡道
+  if (x > CHANNEL.x0 && x < CHANNEL.x1 && z > CHANNEL.z0 && z < CHANNEL.z1) {
+    const h = channelGround(x, z, y);
+    if (h === h) return h;
   }
   if (CB) {
     const i = colAt(x), j = rowAt(z);
@@ -756,13 +804,17 @@ export function buildWorld(scene, quality) {
   W.blockAt = (x, z) => blockAt(L.blocks, x, z);
   const hi = quality === 'high';
 
-  // 地面与海：西边和南边是海，地面平面盖住城区、沙滩、港口和东郊；北边的山和出城以东的远山是地形网格
+  // 地面与海：西边和南边是海，地面平面盖住城区、沙滩、港口和东郊；北边的山和出城以东的远山是地形网格。
+  // 清水河的河道挖下去了：地面平面在那里留个洞（分成四块）
   const gx0 = CITY.seaX - 8, gx1 = 1310, gz0 = CITY.northZ, gz1 = CITY.quayZ + 8;
-  const ground = new T.Mesh(new T.PlaneGeometry(gx1 - gx0, gz1 - gz0), groundMat());
-  ground.rotation.x = -Math.PI / 2;
-  ground.position.set((gx0 + gx1) / 2, 0, (gz0 + gz1) / 2);
-  ground.receiveShadow = true;
-  scene.add(ground);
+  const gmat = groundMat();
+  for (const [x0, z0, x1, z1] of [[gx0, gz0, CHANNEL.x0, gz1], [CHANNEL.x1, gz0, gx1, gz1], [CHANNEL.x0, gz0, CHANNEL.x1, CHANNEL.z0], [CHANNEL.x0, CHANNEL.z1, CHANNEL.x1, gz1]]) {
+    const ground = new T.Mesh(new T.PlaneGeometry(x1 - x0, z1 - z0), gmat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2);
+    ground.receiveShadow = true;
+    scene.add(ground);
+  }
   const wm = waterMat();
   const water = new T.Mesh(new T.PlaneGeometry(4200, 6000), wm);
   water.rotation.x = -Math.PI / 2;
@@ -821,6 +873,8 @@ export function buildWorld(scene, quality) {
   buildHills(scene, L);
   // 高架快速路：桥面板、防撞墙、桥墩、路灯、门架
   buildFreeway(scene, L.fwy, W);
+  // 清水河：岸坡、渠底、桥、挡墙、栏杆、维修坡道、渠底的水
+  buildChannel(scene, L.chan, W);
 
   // ---- 静态地标（合并为一个网格） ----
   const S = new GeoBuilder();

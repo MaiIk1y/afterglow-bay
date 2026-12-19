@@ -11,6 +11,8 @@ export const PROFILE = {
   hill: { kind: 'hill', hw: 5.2, lanes: [1.8], park: 0, edge: 3.7, v: 0.85 },
   freeway: { kind: 'freeway', hw: 9.2, lanes: [2.6, 6.0], park: 0, edge: 7.9, v: 1.9 },
   ramp: { kind: 'ramp', hw: 4.4, lanes: [0], park: 0, edge: 1.9, v: 1.3, oneway: true },
+  // 清水河渠底的维修通道（混凝土渠底本身，不画标线）
+  channel: { kind: 'channel', hw: 3.0, lanes: [1.5], park: 0, edge: 2.4, v: 0.9 },
 };
 const S = PROFILE.street, A = PROFILE.avenue;
 
@@ -43,6 +45,10 @@ export const RIVER = {
   x0: XL[RIVER_I].x + XL[RIVER_I].p.hw + 4, x1: XL[RIVER_I + 1].x - XL[RIVER_I + 1].p.hw - 4,
   z0: CITY.z0 + ZL[0].p.hw + 4, z1: ZL[PORT_J].z - ZL[PORT_J].p.hw - 4,
 };
+// 河道里挖出来的混凝土排洪渠：两岸坡顶（栏杆）在 x0 / x1，坡脚在 t0 / t1，渠底比地面低 -y 米；
+// 北头、南头各一道挡墙（z0 / z1），挡墙外面是平地（南头那块平地上是快速路落地的路堤）
+const RCX = (XL[RIVER_I].x + XL[RIVER_I + 1].x) / 2;
+export const CHANNEL = { cx: RCX, x0: RCX - 20, x1: RCX + 20, t0: RCX - 12.5, t1: RCX + 12.5, y: -5.5, z0: 20, z1: 780 };
 
 // 不修的路段：v = 南北向（第 i 条竖线上，第 j 和 j+1 条横线之间），h = 东西向（第 j 条横线上，第 i 和 i+1 条竖线之间）
 const CUT = new Set();

@@ -2,6 +2,7 @@
 import { Char, PLAYER_LOOK, knockDown, flee, updatePed, gaitStep } from './people.js';
 import { collideCircle, groundAt, rayHit } from './world.js';
 import { onTerrain, terrainSlope, terrainH } from './terrain.js';
+import { inChannel } from './channel.js';
 import { clamp, damp, dampAngle, lerp, d2, rand } from './util.js';
 import { ZL } from './city.js';
 const T = window.THREE;
@@ -289,8 +290,8 @@ export class CamRig {
     let cx = tx + dx * this.cur, cy = ty + dy * this.cur, cz = tz + dz * this.cur;
     const g = groundAt(cx, cz, false, cy) + 0.4;
     if (cy < g) cy = g;
-    // 山里：人和相机之间隔着山包，就把相机抬高到能看见人为止（沿视线取几个点看地面高度）
-    if (onTerrain(tx, tz) || onTerrain(cx, cz)) {
+    // 山里、河道里：人和相机之间隔着山包、岸坡，就把相机抬高到能看见人为止（沿视线取几个点看地面高度）
+    if (onTerrain(tx, tz) || onTerrain(cx, cz) || inChannel(tx, tz) || inChannel(cx, cz)) {
       let lift = 0;
       for (let k = 1; k <= 6; k++) {
         const f = k / 7, ry = ty + (cy - ty) * f, gy = groundAt(tx + (cx - tx) * f, tz + (cz - tz) * f, false, ry) + 0.35;

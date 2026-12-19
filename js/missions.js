@@ -23,12 +23,12 @@ const INFO = {
 export const DOCK_POS = DOCK;
 
 // ---------- 追车类任务的公用工具 ----------
-// 在离 (x,z) minD–maxD 米的路上找个车道位置（不在路口里、不上快速路和匝道）；away 给定时车头朝远离它的方向
+// 在离 (x,z) minD–maxD 米的路上找个车道位置（不在路口里、不上快速路和匝道、不在河道里）；away 给定时车头朝远离它的方向
 export function roadSpot(G, x, z, minD, maxD, away, ok) {
   const net = NET;
   for (let t = 0; t < 80; t++) {
     const a = Math.random() * Math.PI * 2, r = rand(minD, maxD);
-    const q = net.nearest(x + Math.cos(a) * r, z + Math.sin(a) * r, 40, { ok: e => e.kind !== 'ramp' && e.kind !== 'freeway' });
+    const q = net.nearest(x + Math.cos(a) * r, z + Math.sin(a) * r, 40, { ok: e => e.kind !== 'ramp' && e.kind !== 'freeway' && e.kind !== 'channel' });
     if (!q) continue;
     const e = q.e;
     if (q.u < e.ra + 10 || q.u > e.len - e.rb - 10) continue;

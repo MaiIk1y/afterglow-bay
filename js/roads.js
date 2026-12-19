@@ -94,7 +94,10 @@ export class RoadNet {
       const d0x = p[1][0] - p[0][0], d0z = p[1][2] - p[0][2], l0 = Math.hypot(d0x, d0z) || 1;
       const d1x = p[n - 2][0] - p[n - 1][0], d1z = p[n - 2][2] - p[n - 1][2], l1 = Math.hypot(d1x, d1z) || 1;
       e.ua = [d0x / l0, d0z / l0]; e.ub = [d1x / l1, d1z / l1];
-      e.ra = 0; e.rb = 0;
+      e.ra = 0; e.rb = 0; e.ca = 0; e.cb = 0;
+      // 找路的代价：河道维修通道算三倍（除非目的地就在河道里，没人愿意绕下去）
+      e.cm = e.kind === 'channel' ? 3 : 1;
+      e.w = e.len * e.cm;
       for (let k = 0; k < n - 1; k++) this.index(e, k);
     }
     // 路口：三条以上的路相交，或者两条路拐了个大弯，就要铺路口、画斑马线，进路口的车道线从路口外边开始
@@ -112,7 +115,10 @@ export class RoadNet {
         const c = ends[0].u[0] * ends[1].u[0] + ends[0].u[1] * ends[1].u[1];
         nd.junc = c > -0.86;   // 两条路的夹角小于 150° 才算拐弯路口，接近一条直线就直接连上
       }
-      if (!nd.junc) continue;
+      // 路边开出去的车道口（河道维修坡道）：不算路口（路面、标线不断开），但拐进拐出的车照样按路口留出转弯的地方（ca / cb）
+      const drive = !!nd.drive;
+      if (drive) nd.junc = false;
+      else if (!nd.junc) continue;
       for (const a of ends) {
         let r = 0;
         for (const b of ends) {
@@ -123,7 +129,8 @@ export class RoadNet {
           const t = s < 0.17 ? 40 : (b.e.hw + a.e.hw * Math.abs(c)) / s;
           r = Math.max(r, Math.min(40, t));
         }
-        a.e[a.end === 'a' ? 'ra' : 'rb'] = Math.min(r, a.e.len * 0.45);
+        const k = drive ? (a.end === 'a' ? 'ca' : 'cb') : (a.end === 'a' ? 'ra' : 'rb');
+        a.e[k] = Math.min(r, a.e.len * 0.45);
       }
     }
     // 断头路：圆心在路尽头再往前一点，让靠右的车道正好切进这个圆，绕一圈从另一边开回来
@@ -217,7 +224,9 @@ export class RoadNet {
   // 路口处车道线离节点多远（停止线前）
   clear(e, atA) {
     const nd = this.nodes[atA ? e.a : e.b];
-    return nd.junc ? (atA ? e.ra : e.rb) + 1.5 : 0;
+    if (nd.junc) return (atA ? e.ra : e.rb) + 1.5;
+    if (nd.drive) return (atA ? e.ca : e.cb) + 1.5;
+    return 0;
   }
   // 节点处离开这条路的方向（行驶方向）
   heading(e, dir, atStart) {
@@ -263,7 +272,7 @@ export class RoadNet {
     }
   }
   // 去目标还要开多远的表（反向 Dijkstra，按有向路段算），结果缓存起来：
-  // F[有向路段] = 从这段路的起点开进去，一直开到目标的路程。
+  // F[有向路段] = 从这段路的起点开进去，一直开到目标的路程（按代价算：河道维修通道一米算三米）。
   // target：节点编号；或者 { e, u, dirs }：某条路上 u 处的一点，dirs 是能从哪个方向开到它（快速路只算它所在的那半边）
   field(target) {
     const node = typeof target === 'number';
@@ -277,16 +286,16 @@ export class RoadNet {
     if (node) {
       for (const id of this.nodes[target].edges) {
         const e = this.edges[id];
-        if (e.b === target) seed(this.dirId(e, 1), e.len);
-        if (e.a === target && !e.oneway) seed(this.dirId(e, -1), e.len);
+        if (e.b === target) seed(this.dirId(e, 1), e.w);
+        if (e.a === target && !e.oneway) seed(this.dirId(e, -1), e.w);
       }
     } else {
       const { e, u, dirs } = target;
-      for (const dir of dirs) seed(this.dirId(e, dir), dir > 0 ? u : e.len - u);
+      for (const dir of dirs) seed(this.dirId(e, dir), (dir > 0 ? u : e.len - u) * e.cm);
     }
     while (h.size) {
       const d = h.pop(), c = f[d];
-      for (const x of this.pred[d]) { const cx = c + this.edges[x >> 1].len; if (cx < f[x]) { f[x] = cx; h.push(cx, x); } }
+      for (const x of this.pred[d]) { const cx = c + this.edges[x >> 1].w; if (cx < f[x]) { f[x] = cx; h.push(cx, x); } }
     }
     this.fields.set(key, f);
     if (this.fields.size > 24) this.fields.delete(this.fields.keys().next().value);
@@ -301,11 +310,11 @@ export class RoadNet {
     const C = new Float64Array(n).fill(Infinity), via = new Int32Array(n).fill(-1);
     const h = new Heap();
     for (const dir of dirs) {
-      const c0 = dir > 0 ? e.len - u : u;
+      const c0 = (dir > 0 ? e.len - u : u) * e.cm;
       for (const z of this.succ[this.dirId(e, dir)]) if (c0 < C[z]) { C[z] = c0; via[z] = dir > 0 ? -2 : -3; h.push(c0, z); }
     }
     while (h.size) {
-      const d = h.pop(), c = C[d] + this.edges[d >> 1].len;
+      const d = h.pop(), c = C[d] + this.edges[d >> 1].w;
       for (const z of this.succ[d]) if (c < C[z]) { C[z] = c; via[z] = d; h.push(c, z); }
     }
     return { C, via };

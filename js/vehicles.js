@@ -2,6 +2,7 @@
 import { carModel, makeCarMat, setCarPaint, GLASS_MAT, wheelGeos, partMat, contactShadowMat, STYLES } from './carmodel.js';
 import { collideCircle, groundAt } from './world.js';
 import { onTerrain, terrainSlope, terrainH } from './terrain.js';
+import { chanSlope } from './channel.js';
 import { clamp, damp, pick } from './util.js';
 const T = window.THREE;
 
@@ -110,9 +111,10 @@ export class Car {
     const thr = this.dead ? 0 : c.thr, hb = this.dead || c.hb;
     this.steer = damp(this.steer, this.dead ? 0 : c.steer, 8, dt);
     const vf0 = vf;
-    // 山坡、高架的坡道：重力沿坡面的分量（上坡减速、下坡加速）；路面的坡度小于滑行阻力，停在坡上不会自己溜。
-    // 山区里开在高架桥上的时候不算桥下山坡的坡度
-    const onT = onTerrain(this.x, this.z) && this.y - terrainH(this.x, this.z) < 0.5, sl = onT ? terrainSlope(this.x, this.z) : null;
+    // 山坡、高架的坡道、河道的岸坡和维修坡道：重力沿坡面的分量（上坡减速、下坡加速）；路面的坡度小于滑行阻力，停在坡上不会自己溜。
+    // 山区里开在高架桥上的时候不算桥下山坡的坡度；河道的岸坡上横着开，车会往坡下滑
+    const onT = onTerrain(this.x, this.z) && this.y - terrainH(this.x, this.z) < 0.5;
+    const cs = onT ? null : chanSlope(this.x, this.z, this.y), sl = onT ? terrainSlope(this.x, this.z) : cs;
     let up = 0;
     if (this.grounded) {
       if (sl) up = sl[0] * s + sl[1] * co;
@@ -134,6 +136,7 @@ export class Car {
       vf -= vf * Math.abs(vf) * DRAG * dt;
       // 雨天路滑：抓地力按路面湿度打折（G.wetGrip）
       const grip = (hb ? t.grip * 0.16 : t.grip * (Math.abs(vr) > 5 ? 0.55 : 1)) * ((G && G.wetGrip) || 1);
+      if (cs) { const gr = -cs[0] * co + cs[1] * s; vr -= (9.8 * gr) / Math.sqrt(1 + cs[0] * cs[0] + cs[1] * cs[1]) * dt; }
       vr *= Math.exp(-grip * dt);
       const yaw = this.steer * t.turn * Math.tanh(vf / 5) / (1 + Math.abs(vf) / 38) * (hb ? 1.5 : 1);
       this.h -= yaw * dt;
@@ -149,9 +152,9 @@ export class Car {
     this.x += this.vx * dt;
     this.z += this.vz * dt;
 
-    // 山坡太陡（顺着走的方向超过约 33°）车开不上去，像撞上土坡：退回去，往坡上的速度去掉
-    if (this.grounded && onT) {
-      const sl2 = terrainSlope(this.x, this.z), sp = Math.hypot(this.vx, this.vz);
+    // 山坡、河道岸坡太陡（顺着走的方向超过约 33°）车开不上去，像撞上土坡：退回去，往坡上的速度去掉（斜着开可以开上去）
+    if (this.grounded && sl) {
+      const sl2 = onT ? terrainSlope(this.x, this.z) : chanSlope(this.x, this.z, this.y), sp = Math.hypot(this.vx, this.vz);
       if (sl2 && sp > 0.3 && (sl2[0] * this.vx + sl2[1] * this.vz) / sp > 0.65) {
         this.x = ox; this.z = oz;
         const gm = Math.hypot(sl2[0], sl2[1]), nx = sl2[0] / gm, nz = sl2[1] / gm, vu = this.vx * nx + this.vz * nz;
@@ -232,8 +235,8 @@ export class Car {
     if (this.grounded) {
       const gF = groundAt(this.x + s * hl, this.z + co * hl, false, this.y), gB = groundAt(this.x - s * hl, this.z - co * hl, false, this.y);
       this.tpitch = -Math.atan2(gF - gB, hl * 2);
-      // 山坡上横着走：车身跟着左右地面的高低差侧倾
-      if (onTerrain(this.x, this.z) && this.y - terrainH(this.x, this.z) < 0.5) {
+      // 山坡、河道岸坡上横着走：车身跟着左右地面的高低差侧倾
+      if ((onTerrain(this.x, this.z) && this.y - terrainH(this.x, this.z) < 0.5) || chanSlope(this.x, this.z, this.y)) {
         const hw = t.wid * 0.5;
         const gL = groundAt(this.x + co * hw, this.z - s * hw, false, this.y), gR = groundAt(this.x - co * hw, this.z + s * hw, false, this.y);
         this.troll = damp(this.troll, Math.atan2(gL - gR, t.wid), 10, 1 / 60);

@@ -1,7 +1,7 @@
 // 材质与着色器：建筑立面、路面与标线、海面、天空、夜间光晕（全部程序化生成，写实风格）
 // 颜色约定：代码里的十六进制颜色按 sRGB 写，进材质前用 lin() 转成线性；
 // 着色器里的颜色常量直接按线性写（大约是 sRGB 数值的 2.2 次方）。
-import { CITY } from './city.js';
+import { CITY, CHANNEL } from './city.js';
 const T = window.THREE;
 
 export const lin = hex => new T.Color(hex).convertSRGBToLinear();
@@ -830,6 +830,47 @@ rough_ = mix(0.92, 0.45, wk * step(0.6, n_.y));
 lampK = 1.0;`, { vertexColors: true });
 }
 
+// 清水河河道的混凝土：伸缩缝、岸坡上顺坡流下的水渍、坡脚常年潮湿的深色、低水槽两边的青苔
+export function channelMat() {
+  const CX = CHANNEL.cx.toFixed(2), CY = CHANNEL.y.toFixed(2);
+  return patched('channel', `
+vec3 n_ = normalize(vWN);
+vec3 an = abs(n_);
+vec2 q = an.y > 0.6 ? vWP.xz : (an.x > an.z ? vWP.zy : vWP.xy);
+float lod_ = 1.0 - smoothstep(60.0, 220.0, distance(vWP, uCam));
+vec3 col = diffuseColor.rgb * (0.84 + 0.26 * vn(q * 0.35)) * (0.94 + 0.1 * vn(q * 2.7) * lod_);
+float below = 1.0 - smoothstep(-1.2, -0.2, vWP.y);
+float ax = abs(vWP.x - ${CX});
+float jz = aline((fract(vWP.z / 6.0) - 0.5) * 6.0, 0.035);
+float jx = aline((fract((vWP.x - ${CX}) / 3.125) - 0.5) * 3.125, 0.03) * step(0.9, an.y) * step(vWP.y, ${CY} + 0.05);
+col *= 1.0 - max(jz, jx) * 0.35 * below * lod_;
+col *= 0.86 + 0.24 * vn(q * 0.045);
+float bank = step(0.6, an.y) * (1.0 - step(0.95, an.y));
+// 斜坡上顺着坡往下流的雨水印、坡顶压顶下面的滴水黑道、洪水退了留下的一道泥线
+float stain = smoothstep(0.45, 0.85, vn(vec2(vWP.z * 0.9, vWP.y * 0.25))) * bank;
+col = mix(col, col * vec3(0.74, 0.7, 0.62), stain * 0.6);
+float drip = smoothstep(0.55, 0.9, vn(vec2(vWP.z * 2.3, 3.7))) * smoothstep(-2.8, -0.3, vWP.y) * (bank + (1.0 - step(0.6, an.y)) * below);
+col *= 1.0 - 0.22 * drip;
+float hwl = ${CY} + 2.0 + 0.35 * vn(vec2(vWP.z * 0.15, 9.1));
+float silt = (1.0 - smoothstep(hwl - 0.25, hwl, vWP.y)) * below;
+col = mix(col, col * vec3(0.8, 0.76, 0.66), silt * 0.75);
+float moist = (1.0 - smoothstep(${CY}, ${CY} + 1.6, vWP.y)) * below;
+col *= 1.0 - 0.2 * moist;
+float algae = (1.0 - smoothstep(2.2, 5.5, ax)) * step(vWP.y, ${CY} + 0.05) * (0.6 + 0.4 * vn(vWP.xz * 0.7));
+col = mix(col, vec3(0.045, 0.06, 0.03), algae * 0.65);
+float wetE = (1.0 - smoothstep(2.3, 3.6, ax)) * step(vWP.y, ${CY} + 0.05);
+col = mix(col, col * vec3(0.5, 0.56, 0.46), wetE);
+float side_ = 1.0 - step(0.6, an.y);
+float streak = smoothstep(0.5, 0.9, vn(vec2((an.x > an.z ? vWP.z : vWP.x) * 1.3, vWP.y * 0.12))) * side_;
+col *= 1.0 - 0.22 * streak;
+col *= mix(1.0, 0.72, step(0.6, -n_.y));
+float wk = uWet * (0.6 + 0.4 * step(0.6, n_.y));
+col *= 1.0 - wk * 0.28;
+diffuseColor.rgb = col;
+rough_ = mix(mix(0.92, 0.55, max(algae, wetE)), 0.4, wk * step(0.6, n_.y));
+lampK = 1.0 - below * 0.7;`, { vertexColors: true });
+}
+
 export function pavingMat() {
   return patched('paving', `
 vec3 n = normalize(vWN);
@@ -1177,6 +1218,9 @@ uniform float uTime, uNight, fogNear, fogFar; uniform vec3 uSky, uTop, uSun, uSu
 varying vec3 vW; varying float vD;
 void main(){
   vec2 p = vW.xz; float t = uTime;
+  // 清水河渠底那一道水：浅、带点泥色、往南流
+  float chan = step(${(CHANNEL.x0 - 2).toFixed(1)}, p.x) * step(p.x, ${(CHANNEL.x1 + 2).toFixed(1)}) * step(${(CHANNEL.z0 - 5).toFixed(1)}, p.y) * step(p.y, ${(CHANNEL.z1 + 5).toFixed(1)});
+  p.y -= mod(t * 1.4, 4000.0) * chan;
   vec2 g = vec2(0.0);
   g += vec2(0.8, 0.3) * cos(dot(p, vec2(0.11, 0.04)) + t * 1.3);
   g += vec2(-0.3, 0.9) * cos(dot(p, vec2(-0.05, 0.13)) + t * 1.7);
@@ -1184,8 +1228,12 @@ void main(){
   g += vec2(0.2, 0.7) * cos(dot(p, vec2(0.41, -0.33)) + t * 3.1) * 0.3;
   g += vec2(-0.6, 0.2) * cos(dot(p, vec2(0.83, 0.61)) + t * 4.3) * 0.18;
   g += vec2(0.3, -0.4) * cos(dot(p, vec2(-1.31, 1.07)) + t * 5.9) * 0.1;
+  // 渠底浅水：流过混凝土的细碎波纹，太阳一照一闪一闪
+  g += chan * vec2(0.7, 0.5) * cos(dot(p, vec2(2.9, 1.3)) + t * 6.5) * 0.45;
+  g += chan * vec2(-0.5, 0.8) * cos(dot(p, vec2(-2.2, 3.4)) + t * 8.1) * 0.35;
+  g += chan * vec2(0.6, -0.3) * cos(dot(p, vec2(5.3, -4.1)) + t * 11.0) * 0.25;
   float fd = smoothstep(60.0, 400.0, vD);
-  vec3 n = normalize(vec3(g.x * mix(0.08, 0.03, fd), 1.0, g.y * mix(0.08, 0.03, fd)));
+  vec3 n = normalize(vec3(g.x * mix(0.08, 0.03, fd) * (1.0 + chan * 0.5), 1.0, g.y * mix(0.08, 0.03, fd) * (1.0 + chan * 0.5)));
   vec3 v = normalize(cameraPosition - vW);
   float fr = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
   vec3 r = reflect(-v, n);
@@ -1195,7 +1243,10 @@ void main(){
   float beach = 1.0 - smoothstep(${(CITY.portZ - 10).toFixed(1)}, ${(CITY.portZ + 10).toFixed(1)}, p.y);
   float west = smoothstep(-100.0, -66.0, p.x) * (1.0 - step(-65.0, p.x));
   vec3 body = mix(deep, shallow, west * (0.25 + 0.35 * beach) + smoothstep(${(CITY.quayZ + 30).toFixed(1)}, ${CITY.quayZ.toFixed(1)}, p.y) * step(-65.0, p.x) * 0.2);
-  vec3 col = mix(body, sky, fr);
+  float ce = smoothstep(1.5, 2.3, abs(vW.x - ${CHANNEL.cx.toFixed(1)}));
+  vec3 murk = mix(vec3(0.07, 0.082, 0.045), vec3(0.1, 0.1, 0.07), ce) * (1.0 - uNight * 0.88);
+  body = mix(body, murk, chan);
+  vec3 col = mix(body, sky, fr * (1.0 - chan * ce * 0.5));
   vec3 h = normalize(uSun + v);
   float sp = pow(max(dot(n, h), 0.0), 300.0);
   col += uSunCol * sp * 6.0 * step(0.0, uSun.y);

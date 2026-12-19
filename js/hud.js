@@ -1,6 +1,6 @@
 // 界面：金钱、通缉星、时间和天气、任务目标、提示、对话字幕、电台、速度表、小地图与大地图
 import { PIER, PLAT, RAMPS, WHEEL } from './const.js';
-import { CITY } from './city.js';
+import { CITY, CHANNEL } from './city.js';
 import { fmtMoney, fmtTime, clamp } from './util.js';
 import { WP_COLOR } from './nav.js';
 import { terrainH } from './terrain.js';
@@ -42,6 +42,24 @@ function buildMap(W) {
     R(b.bx0, b.bz0, b.bx1, b.bz1, '#4a535b');
     R(b.x0, b.z0, b.x1, b.z1, lotC[b.kind] || MAPC.block);
   }
+  // 清水河：桥和桥之间露出来的混凝土河道、中间一道水，西岸的维修通道画一条细线
+  for (const b of W.blocks) {
+    if (b.kind !== 'river') continue;
+    const z0 = Math.max(b.bz0, CHANNEL.z0), z1 = Math.min(b.bz1, CHANNEL.z1);
+    if (z1 <= z0) continue;
+    R(CHANNEL.x0, z0, CHANNEL.x1, z1, '#8d8a82');
+    R(CHANNEL.t0, z0, CHANNEL.t1, z1, '#7c7972');
+    R(CHANNEL.cx - 2.6, z0, CHANNEL.cx + 2.6, z1, MAPC.water);
+  }
+  g.lineCap = 'butt'; g.strokeStyle = '#b3ab98';
+  for (const e of net.edges) {
+    if (e.kind !== 'channel') continue;
+    g.lineWidth = e.hw * 1.3 * S;
+    g.beginPath();
+    e.pts.forEach((p, i) => { const sx = (p[0] - X0) * S, sy = (p[2] - Z0) * S; if (i) g.lineTo(sx, sy); else g.moveTo(sx, sy); });
+    g.stroke();
+  }
+  g.lineCap = 'square'; g.strokeStyle = MAPC.road;
   for (const k of ['tower', 'normal', 'house', 'rib']) for (const o of L.bld[k]) if (o.base < 1) R(o.x - o.w / 2, o.z - o.d / 2, o.x + o.w / 2, o.z + o.d / 2, k === 'rib' ? '#6a6458' : MAPC.bld);
   R(PIER.x0, PIER.z0, PIER.x1, PIER.z1, MAPC.pier);
   R(PLAT.x0, PLAT.z0, PLAT.x1, PLAT.z1, MAPC.pier);

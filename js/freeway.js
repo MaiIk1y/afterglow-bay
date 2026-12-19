@@ -2,7 +2,7 @@
 // 顺着清水河正上方一直到港口路落地。晚霞大道上有一组菱形立交（南下、北上各一个出口、一个入口）。
 // 这里搭快速路的路网，算防撞墙、桥墩、路灯、指路牌的位置，回答「这一点的桥面有多高」，最后建桥的网格。
 // 桥面就是路面本身（路网里这几条路的折线带着高度）；车和人按自己现在的高度判断在桥上还是桥下。
-import { PROFILE } from './city.js';
+import { PROFILE, CHANNEL as CH } from './city.js';
 import { GeoBuilder, BOX0, inst, CHUNKS } from './geo.js';
 import { concreteMat, haloMat, std, lin } from './materials.js';
 
@@ -13,16 +13,17 @@ const BAR_H = 0.85;           // 防撞墙高度
 const SOLID = 5.5;            // 桥面离地不到这么高：下面是挡土墙填起来的实心路堤
 const NAME = '晚霞快速路';
 // 在哪几段东西向的路上加丁字路口（快速路和匝道落地的地方）：'i,j' → 节点的 x
-export const FWY_SPLITS = { '1,0': [104], '10,7': [690, 730], '10,13': [710] };
 const N1 = 240, N2 = 668;     // 主线上匝道分流、合流的地方（z）
-const RX = 15.2, RL = 80;     // 匝道从主线外侧车道横移 RX 米，用 RL 米长的 S 弯
+const RX = 22.2, RL = 100;    // 匝道从主线外侧车道横移 RX 米，用 RL 米长的 S 弯（落地的地方在河道两岸的绿化带上）
 const RAMP_C = 4.8;           // 匝道起点（终点）中线离主线中线多远：匝道外沿正好接上主线外沿
+const TX = [710 - RAMP_C - RX, 710 + RAMP_C + RX];   // 匝道在晚霞大道上落地的丁字路口
+export const FWY_SPLITS = { '1,0': [104], '10,7': TX, '10,13': [710] };
 
 // 桥面板厚度：匝道薄一点（和主线叠在一起的地方，匝道的板底藏在主线的板里，不会和主线的板底打架）
 export const thOf = e => (e.kind === 'ramp' ? SLAB - 0.1 : SLAB);
 const ss01 = t => { t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * (3 - 2 * t); };
 // 一段坡：s 从 0 到 L，高度从 0 升到 H；两头各 Lt 米是竖曲线（抛物线），中间是直坡
-function climb(s, L, H, Lt) {
+export function climb(s, L, H, Lt) {
   if (s <= 0) return 0;
   if (s >= L) return H;
   const g = H / (L - Lt);
@@ -61,7 +62,7 @@ export function addFreeway(net, tee) {
   // 西头：出了小弯在平地上走几米，再用 170 米爬到桥面；南头：过了合流点开始下，到港口路停止线前落地
   const sD = s[i2] + 4, LD = Lm - 11.5 - sD;
   const pts = P.map((p, k) => [p[0], Math.min(climb(s[k] - 58, 170, DECK, 45), DECK - climb(s[k] - sD, LD, DECK, 40)), p[1]]);
-  const W = tee(104, 0), S = tee(710, 840), T1 = tee(690, 454), T2 = tee(730, 454);
+  const W = tee(104, 0), S = tee(710, 840), T1 = tee(TX[0], 454), T2 = tee(TX[1], 454);
   const n1 = net.node(710, N1, DECK, { merge: true }), n2 = net.node(710, N2, DECK, { merge: true });
   const o = { name: NAME, median: true, deck: true };
   const e1 = net.edge(W, n1, PROFILE.freeway, Object.assign({ pts: pts.slice(0, i1 + 1), s0: 0 }, o));
@@ -254,9 +255,14 @@ export function layoutFreeway(L, net, col, base) {
   }
 
   // ---- 桥墩：桥面板下面每 30 米左右一排；不压在路上，主线两根圆柱 + 盖梁，匝道一根 ----
+  // 过河的桥连人行道、栏杆一起让开；河道里的维修通道只要不压在路面上；河道坡顶的栏杆、两头的挡墙旁边不放
   const nearRoad = (x, z, m) => {
-    const q = net.nearest(x, z, 24, { ok: g => !g.deck });
-    return !!q && q.d < q.e.hw + m;
+    const q = net.nearest(x, z, 24, { ok: g => !g.deck && g.kind !== 'channel' });
+    if (q && q.d < q.e.hw + m + (q.e.bridge ? 4.6 : 0)) return true;
+    const c = net.nearest(x, z, 12, { ok: g => g.kind === 'channel' });
+    if (c && c.d < c.e.hw + 1.1) return true;
+    if (z > CH.z0 - 2 && z < CH.z1 + 2 && (Math.abs(x - CH.x0) < 1.6 || Math.abs(x - CH.x1) < 1.6)) return true;
+    return x > CH.x0 - 1 && x < CH.x1 + 1 && (Math.abs(z - CH.z0) < 2 || Math.abs(z - CH.z1) < 2);
   };
   for (const D of F.decks) {
     const e = D.e, isRamp = e.kind === 'ramp', S = D.S;
