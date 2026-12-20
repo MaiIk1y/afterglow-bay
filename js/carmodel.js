@@ -3,7 +3,9 @@
 // 车窗单独做成半透明玻璃，能看到车里的座椅和人；再加灯组、格栅、后视镜、车牌等细节。
 // 轮胎和轮毂是另一套实例化网格（几种轮毂样式），车底有一块柔和的接触阴影。
 // 车漆用带清漆层的物理材质；每辆车一份材质实例（共用着色器），颜色、刹车灯、车灯、烧毁程度都是 uniform。
+// 轿车（流明、出租车、警车）用 Blender 脚本建好的车身（js/models/sedan.js，见 tools/blender/），近处精细、远处简化两级。
 import { U } from './materials.js';
+import SEDAN from './models/sedan.js';
 const T = window.THREE;
 
 const lin = h => new T.Color(h).convertSRGBToLinear();
@@ -31,6 +33,8 @@ const MT = {
   navy: { c: rgb(0x14305e), m: [0.3, 0.35, 0, 0] },
   sign: { c: rgb(0xfff3c4), m: [0.4, 0, 5, 0] },
   steel: { c: rgb(0x7c8186), m: [0.35, 1, 0, 0] },
+  gloss: { c: rgb(0x060708), m: [0.15, 0, 0, 0] },
+  lens: { c: rgb(0xb8bcc0), m: [0.08, 0.7, 0, 0] },
 };
 
 // 单调三次插值（不会过冲）：pts = [[u, y], ...]
@@ -539,9 +543,68 @@ function buildModel(type, t) {
     height: Math.max(...rows.map(r => r.yTop)),
   };
 }
+// ---------- 预先建好的车身（Blender 脚本导出：右半边 + 不对称部件，位置 int16、法线 int8、每个三角形一个材质） ----------
+const b64 = s => { const t = atob(s), u = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) u[i] = t.charCodeAt(i); return u; };
+// 把一块数据倒进拼装器；sx/sz 按车型的宽、长缩放，mirror = 沿 x 镜像（左半边）
+function unpackInto(pb, d, mts, sx, sz, mirror) {
+  if (!d) return pb;
+  const P = new Int16Array(b64(d.v).buffer), N = new Int8Array(b64(d.n).buffer), M = b64(d.m);
+  const I = d.i32 ? new Uint32Array(b64(d.i).buffer) : new Uint16Array(b64(d.i).buffer);
+  const fx = mirror ? -sx : sx, ord = mirror ? [0, 2, 1] : [0, 1, 2];
+  for (let t = 0; t < M.length; t++) {
+    const mt = mts[M[t]];
+    for (const k of ord) {
+      const j = I[t * 3 + k] * 3;
+      const nx = N[j] / fx, ny = N[j + 1], nz = N[j + 2] / sz, nl = Math.hypot(nx, ny, nz) || 1;
+      pb.v([P[j] * 1e-4 * fx, P[j + 1] * 1e-4, P[j + 2] * 1e-4 * sz], [nx / nl, ny / nl, nz / nl], mt);
+    }
+  }
+  return pb;
+}
+function buildPrebuilt(D, t) {
+  const st = STYLES[t.style];
+  const L = t.len, W = t.wid, HW = W / 2, sx = W / D.meta.wid, sz = L / D.meta.len;
+  // 警车：车门刷深蓝；远处那一级的车窗是不透明的深色玻璃
+  const mts = D.mats.map(n => (n === 'paintDoor' ? (t.police ? MT.navy : MT.paint) : MT[n]));
+  const roof = D.meta.roof;
+  const roofY = z => {
+    const u = z / sz;
+    for (let i = 0; i < roof.length - 1; i++) if (u <= roof[i + 1][0]) return roof[i][1] + (roof[i + 1][1] - roof[i][1]) * Math.max(0, (u - roof[i][0]) / (roof[i + 1][0] - roof[i][0]));
+    return roof[roof.length - 1][1];
+  };
+  // 出租车顶灯、警灯架和推杠（两级都要）
+  let bar = null;
+  if (t.police) bar = { y: roofY(-0.06 * L) + 0.1, z: -0.06 * L };
+  const extras = body => {
+    if (t.taxi) body.rbox(0, roofY(-0.12 * L) + 0.1, -0.12 * L, 0.7, 0.18, 0.3, MT.sign);
+    if (t.police) {
+      body.box(0, bar.y - 0.06, bar.z, W * 0.66, 0.06, 0.3, MT.trim);
+      body.box(0, 0.45, D.meta.front * sz + 0.06, W * 0.62, 0.3, 0.06, MT.trim);
+    }
+    return body;
+  };
+  const lod = (d, withGlass) => {
+    const body = new PB();
+    unpackInto(body, d.half, mts, sx, sz, false);
+    unpackInto(body, d.half, mts, sx, sz, true);
+    unpackInto(body, d.full, mts, sx, sz, false);
+    extras(body);
+    const glass = new PB();
+    if (withGlass) { unpackInto(glass, d.glass, mts, sx, sz, false); unpackInto(glass, d.glass, mts, sx, sz, true); }
+    return { body: body.build(), glass: glass.build() };
+  };
+  const near = lod(D.lod0, true), far = lod(D.lod1, false);
+  const [qx, qy, qz] = D.meta.seat;
+  return {
+    body: near.body, glass: near.glass, lod: far.body, seat: { x: qx * sx, y: qy, z: qz * sz }, bar,
+    wheel: { r: st.wr, w: st.tw, x: HW - st.tw / 2 - 0.035, zf: st.axles[1] * L, zr: st.axles[0] * L, rim: st.rim },
+    height: D.meta.height + (t.taxi || t.police ? 0.2 : 0),
+  };
+}
+
 const cache = new Map();
 export function carModel(type, t) {
-  if (!cache.has(type)) cache.set(type, buildModel(type, t));
+  if (!cache.has(type)) cache.set(type, t.style === 'sedan' && SEDAN ? buildPrebuilt(SEDAN, t) : buildModel(type, t));
   return cache.get(type);
 }
 

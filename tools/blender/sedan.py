@@ -1,9 +1,13 @@
 # 原创中型轿车（流明 / 出租车 / 警车共用）的车身：形体全部用距离场描述，脚本生成，不用任何外部素材。
 # 运行：python sedan.py [shape|full]   （需要 bpy、numpy、scipy、scikit-image）
+import os
 import sys
 import numpy as np
 import carkit as ck
 from carkit import Prof, smin, smax, sstep
+
+# 检查图存到哪里（可用环境变量 RENDER_OUT 改）
+OUT = os.environ.get('RENDER_OUT', '/tmp/bl/out')
 
 # ---------- 尺寸（和游戏里 VT.lumen、STYLES.sedan 对齐） ----------
 L, HW = 4.7, 0.92
@@ -693,10 +697,10 @@ def render_all(parts, views, tag, paint=0x1d3f7a):
     R.wheels(WHEEL, mats)
     outs = []
     for v in views:
-        p = f'/tmp/bl/out/{tag}-{v}.png'
+        p = os.path.join(OUT, f'{tag}-{v}.png')
         R.shoot(sc, v, p)
         outs.append(p)
-    R.montage(outs, f'/tmp/bl/out/{tag}.png')
+    R.montage(outs, os.path.join(OUT, f'{tag}.png'))
 
 
 def pack(m):
@@ -745,8 +749,7 @@ def export(root):
 
 
 if __name__ == '__main__':
-    import os
-    os.makedirs('/tmp/bl/out', exist_ok=True)
+    os.makedirs(OUT, exist_ok=True)
     if sys.argv[1:2] == ['shape']:
         shape_test()
     elif sys.argv[1:2] == ['full']:

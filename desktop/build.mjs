@@ -36,7 +36,7 @@ if (!fontBlock) throw new Error('index.html 里找不到字体链接');
 let fontsLocal = false;
 try {
   let text = html;
-  for (const f of fs.readdirSync(path.join(SRC, 'js'))) text += fs.readFileSync(path.join(SRC, 'js', f), 'utf8');
+  for (const f of fs.readdirSync(path.join(SRC, 'js')).filter(f => f.endsWith('.js'))) text += fs.readFileSync(path.join(SRC, 'js', f), 'utf8');
   const chars = new Set();
   for (let i = 32; i < 127; i++) chars.add(String.fromCharCode(i));
   for (const c of text) if (c.codePointAt(0) > 127) chars.add(c);

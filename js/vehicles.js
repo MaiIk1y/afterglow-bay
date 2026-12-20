@@ -258,6 +258,7 @@ export class Car {
 
 // 车轮（按轮毂样式分几个 InstancedMesh）和车底接触阴影
 const SH_GEO = new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+const LOD_FAR2 = 40 * 40;
 export class Wheels {
   constructor(scene, max = 560) {
     const geos = wheelGeos(), mat = partMat();
@@ -284,6 +285,13 @@ export class Wheels {
     const B = this.base, M = this.m, R = this.r;
     for (const c of cars) {
       if (!c.active || !c.mesh.visible) continue;
+      // 有两级模型的车：离镜头 40 m 以外换简化车身（车窗不透明、没有内饰），省三角形
+      if (c.model.lod && cam) {
+        const far = cam.position.distanceToSquared(c.mesh.position) > LOD_FAR2;
+        const g = far ? c.model.lod : c.model.body;
+        if (c.mesh.geometry !== g) c.mesh.geometry = g;
+        c.glass.visible = !far && !c.wreckGeo;
+      }
       const wd = c.model.wheel, set = this.sets[c.dead ? 'steel' : wd.rim];
       c.spin += (c.vf / wd.r) * dt;
       if (set.n + 4 > this.max) continue;
