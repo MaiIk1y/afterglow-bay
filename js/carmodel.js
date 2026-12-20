@@ -6,6 +6,7 @@
 // 轿车（流明、出租车、警车）用 Blender 脚本建好的车身（js/models/sedan.js，见 tools/blender/），近处精细、远处简化两级。
 import { U } from './materials.js';
 import SEDAN from './models/sedan.js';
+import HATCH from './models/hatch.js';
 const T = window.THREE;
 
 const lin = h => new T.Color(h).convertSRGBToLinear();
@@ -595,16 +596,24 @@ function buildPrebuilt(D, t) {
   };
   const near = lod(D.lod0, true), far = lod(D.lod1, false);
   const [qx, qy, qz] = D.meta.seat;
+  // 车轮位置：模型自己带的（按长宽缩放），老模型没有就按车型表
+  const wm = D.meta.wheel;
+  const wheel = wm ? { r: wm.r, w: wm.w, x: wm.x * sx, zf: wm.zf * sz, zr: wm.zr * sz, rim: st.rim }
+    : { r: st.wr, w: st.tw, x: HW - st.tw / 2 - 0.035, zf: st.axles[1] * L, zr: st.axles[0] * L, rim: st.rim };
   return {
-    body: near.body, glass: near.glass, lod: far.body, seat: { x: qx * sx, y: qy, z: qz * sz }, bar,
-    wheel: { r: st.wr, w: st.tw, x: HW - st.tw / 2 - 0.035, zf: st.axles[1] * L, zr: st.axles[0] * L, rim: st.rim },
+    body: near.body, glass: near.glass, lod: far.body, seat: { x: qx * sx, y: qy, z: qz * sz }, bar, wheel,
     height: D.meta.height + (t.taxi || t.police ? 0.2 : 0),
   };
 }
 
+// 已经用 Blender 脚本建好的车型（其余车型还用代码拼的老车身）
+const PREBUILT = { sedan: SEDAN, hatch: HATCH };
 const cache = new Map();
 export function carModel(type, t) {
-  if (!cache.has(type)) cache.set(type, t.style === 'sedan' && SEDAN ? buildPrebuilt(SEDAN, t) : buildModel(type, t));
+  if (!cache.has(type)) {
+    const D = PREBUILT[t.style];
+    cache.set(type, D ? buildPrebuilt(D, t) : buildModel(type, t));
+  }
   return cache.get(type);
 }
 

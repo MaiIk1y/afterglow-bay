@@ -144,8 +144,11 @@ VIEWS = {  # 机位（游戏坐标 x, y, z）、目标点、视场角
 }
 
 
-def shoot(sc, name, path):
+def shoot(sc, name, path, s=1.0, hy=1.0):
+    """s：按车长缩放机位（轿车 4.7 m 为 1），hy：按车高缩放机位和目标点的高度"""
     pos, tgt, fov = VIEWS[name]
+    pos = (pos[0] * s, pos[1] * hy, pos[2] * s)
+    tgt = (tgt[0] * s, tgt[1] * hy, tgt[2] * s)
     cam = sc.camera
     P = Vector((pos[0], -pos[2], pos[1]))
     Tg = Vector((tgt[0], -tgt[2], tgt[1]))
