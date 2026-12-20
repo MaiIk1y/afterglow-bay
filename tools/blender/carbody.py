@@ -12,7 +12,7 @@ from carkit import Prof, smin, smax, sstep
 OUT = os.environ.get('RENDER_OUT', '/tmp/bl/out')
 # 材质（名字和 carmodel.js 里的 MT 对应）
 MATS = ['paint', 'paintDoor', 'trim', 'gloss', 'under', 'well', 'seam', 'chrome', 'head', 'tail', 'amber', 'lens',
-        'plate', 'grille', 'seat', 'dash', 'glass', 'cover', 'stripe', 'steel']
+        'plate', 'grille', 'seat', 'dash', 'glass', 'cover', 'stripe', 'steel', 'leather']
 MI = {n: i for i, n in enumerate(MATS)}
 SW = 0.0022          # 缝线半宽
 
@@ -238,9 +238,9 @@ class Car:
             b = np.where(inside, b, mid)
         return (a + b) / 2
 
-    def surf_x(self, y, z):
+    def surf_x(self, y, z, lo=0.0):
         y, z = np.atleast_1d(np.asarray(y, float)), np.atleast_1d(np.asarray(z, float))
-        a, b = np.zeros(y.shape), np.full(y.shape, self.HW + 0.3)
+        a, b = np.full(y.shape, lo), np.full(y.shape, self.HW + 0.3)
         for _ in range(40):
             mid = (a + b) / 2
             inside = self.body(mid, y, z) < 0
@@ -500,7 +500,7 @@ class Car:
         return m
 
     def handle_part(self, zc, yc, mat):
-        xs = float(self.surf_x(yc, zc)[0])
+        xs = float(self.surf_x(yc, zc, lo=self.P.get('handle_x0', 0.0))[0])     # 敞篷车：从门板里面开始找（中线上是座舱）
 
         def fn(x, y, z):
             q = np.clip(z, zc - 0.062, zc + 0.062)
@@ -593,7 +593,8 @@ class Car:
         d = smax(y - ytop, zz - z, 0.05)
         d = smax(d, yb - y, 0.03)
         d = smax(d, z - zf, 0.02)
-        return smax(d, self.body(np.abs(x), y, z) + 0.045, 0.03)
+        clip = self.lower_body if self.P.get('open') else self.body     # 敞篷车的座舱是挖掉的（在距离场外面）：按没挖之前的外皮裁
+        return smax(d, clip(np.abs(x), y, z) + 0.045, 0.03)
 
     def console_sdf(self, x, y, z):
         C = self.P['console']
@@ -676,11 +677,13 @@ class Car:
         glass.V = glass.V - 0.005 * glass.N
         walls = ck.extrude_walls(m, g, 0.035, MI['gloss']) if g.any() else empty()
         shell = m.sub(~g)
-        # 车舱内壁：车舱范围里的外壳往里偏 3.5 cm、翻面
-        cz0, cz1, cy0 = self.P['cabin']
-        c = shell.cent()
-        cab = (c[:, 2] > cz0) & (c[:, 2] < cz1) & (c[:, 1] > cy0) & np.isin(shell.M, [MI[k] for k in ('paint', 'paintDoor', 'gloss', 'trim', 'seam', 'stripe')])
-        inner = shell.sub(cab)
+        # 车舱内壁：车舱范围里的外壳往里偏 3.5 cm、翻面（敞篷车没有）
+        inner = empty()
+        if self.P.get('cabin'):
+            cz0, cz1, cy0 = self.P['cabin']
+            c = shell.cent()
+            cab = (c[:, 2] > cz0) & (c[:, 2] < cz1) & (c[:, 1] > cy0) & np.isin(shell.M, [MI[k] for k in ('paint', 'paintDoor', 'gloss', 'trim', 'seam', 'stripe')])
+            inner = shell.sub(cab)
         if len(inner.F):
             inner.V = inner.V - 0.035 * inner.N
             inner = ck.decimate(inner.flip(), max(600, len(inner.F) // 4))
@@ -700,7 +703,7 @@ class Car:
         zs = [s['z'] for s in P['seats']]
         seat_lo = (-0.02, min(ys) - 0.22, min(zs) - 0.55)
         seat_hi = (max(s['x'] + s['w'] for s in P['seats']) + 0.06, max(s['y'] + 2 * s['back'] + 0.2 for s in P['seats']), max(zs) + 0.42)
-        half.append(sdf_part(self.seats_sdf, seat_lo, seat_hi, 0.014, P.get('seat_tris', 1800), True, 'seat'))
+        half.append(sdf_part(self.seats_sdf, seat_lo, seat_hi, 0.014, P.get('seat_tris', 1800), True, P.get('seat_mat', 'seat')))
         D = P['dash']
         half.append(sdf_part(self.dash_sdf, (-0.02, D['ybot'] - 0.04, D['zr'] - 0.15), (self.HW, D['ytop'] + 0.09, D['zf'] + 0.05), 0.012, 1000, True, 'dash'))
         fy, fz0, fz1, fx = P['floor']
@@ -715,10 +718,15 @@ class Car:
                  ck.box_mesh(S.get('hood', [S['c'][0], D['ytop'] - 0.01, D['zr'] + 0.06]), [0.17, 0.035, 0.08], MI['dash'])]
         if P.get('imirror'):
             full.append(ck.box_mesh(P['imirror'], [0.11, 0.032, 0.012], MI['dash']))
-        for fn in P.get('extra_parts', []):     # 车型自己的部件：fn(car, lod) -> (半边, 整车)
-            hp, fp = fn(self, 0)
-            half += hp
-            full += fp
+        gl_extra = []
+        for fn in P.get('extra_parts', []):     # 车型自己的部件：fn(car, lod) -> (半边, 整车[, 半边透明玻璃])
+            r = fn(self, 0)
+            half += r[0]
+            full += r[1]
+            if len(r) > 2:
+                gl_extra += r[2]
+        if gl_extra:
+            glass = ck.Mesh.join([glass] + gl_extra)
         half = ck.Mesh.join([m_ for m_ in half if len(m_.F)])
         full = ck.Mesh.join([m_ for m_ in full if len(m_.F)])
         print('  parts', len(half.F), len(full.F), round(time.time() - t0, 1))
@@ -730,9 +738,11 @@ class Car:
         half = [m, self.mirror_parts(lod=1)]
         full = [self.plates_part()]
         for fn in self.P.get('extra_parts', []):
-            hp, fp = fn(self, 1)
-            half += hp
-            full += fp
+            r = fn(self, 1)
+            half += r[0]
+            full += r[1]
+            if len(r) > 2:                      # 远处玻璃不透明：直接并进车身（材质还是 glass）
+                half += r[2]
         half = ck.Mesh.join([m_ for m_ in half if len(m_.F)])
         full = ck.Mesh.join([m_ for m_ in full if len(m_.F)])
         print('  lod1', len(half.F), len(full.F))

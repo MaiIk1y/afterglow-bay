@@ -14,6 +14,7 @@ import VAN from './models/van.js';
 import SPORTS from './models/sports.js';
 import GT from './models/gt.js';
 import SUPER from './models/super.js';
+import ROADSTER from './models/roadster.js';
 const T = window.THREE;
 
 const lin = h => new T.Color(h).convertSRGBToLinear();
@@ -41,6 +42,7 @@ const MT = {
   navy: { c: rgb(0x14305e), m: [0.3, 0.35, 0, 0] },
   sign: { c: rgb(0xfff3c4), m: [0.4, 0, 5, 0] },
   steel: { c: rgb(0x7c8186), m: [0.35, 1, 0, 0] },
+  leather: { c: rgb(0x7a4a2c), m: [0.6, 0, 0, 0] },
   gloss: { c: rgb(0x060708), m: [0.15, 0, 0, 0] },
   lens: { c: rgb(0xb8bcc0), m: [0.08, 0.7, 0, 0] },
 };
@@ -638,8 +640,8 @@ function buildPrebuilt(D, t) {
   };
 }
 
-// 已经用 Blender 脚本建好的车型（其余车型还用代码拼的老车身）
-const PREBUILT = { sedan: SEDAN, hatch: HATCH, suv: SUV, muscle: MUSCLE, pickup: PICKUP, van: VAN, sports: SPORTS, gt: GT, super: SUPER };
+// 用 Blender 脚本建好的车型（没在表里的车型还用代码拼的老车身）
+const PREBUILT = { sedan: SEDAN, hatch: HATCH, suv: SUV, muscle: MUSCLE, pickup: PICKUP, van: VAN, sports: SPORTS, gt: GT, super: SUPER, roadster: ROADSTER };
 const cache = new Map();
 export function carModel(type, t) {
   if (!cache.has(type)) {

@@ -23,6 +23,7 @@ LOOK = {
     'seat': (0x1f1d1c, 0.78, 0.0, {}),
     'dash': (0x111213, 0.65, 0.0, {}),
     'steel': (0x7c8186, 0.35, 1.0, {}),
+    'leather': (0x7a4a2c, 0.6, 0.0, {}),
     'stripe': (0xf1efe8, 0.35, 0.0, dict(coat=1.0)),
     'glass': (0x0b0f13, 0.03, 0.0, dict(trans=0.68)),
     'tire': (0x1a1a1b, 0.9, 0.0, {}),
