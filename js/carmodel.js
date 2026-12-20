@@ -7,6 +7,7 @@
 import { U } from './materials.js';
 import SEDAN from './models/sedan.js';
 import HATCH from './models/hatch.js';
+import SUV from './models/suv.js';
 const T = window.THREE;
 
 const lin = h => new T.Color(h).convertSRGBToLinear();
@@ -546,21 +547,49 @@ function buildModel(type, t) {
 }
 // ---------- 预先建好的车身（Blender 脚本导出：右半边 + 不对称部件，位置 int16、法线 int8、每个三角形一个材质） ----------
 const b64 = s => { const t = atob(s), u = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) u[i] = t.charCodeAt(i); return u; };
-// 把一块数据倒进拼装器；sx/sz 按车型的宽、长缩放，mirror = 沿 x 镜像（左半边）
-function unpackInto(pb, d, mts, sx, sz, mirror) {
-  if (!d) return pb;
-  const P = new Int16Array(b64(d.v).buffer), N = new Int8Array(b64(d.n).buffer), M = b64(d.m);
-  const I = d.i32 ? new Uint32Array(b64(d.i).buffer) : new Uint16Array(b64(d.i).buffer);
-  const fx = mirror ? -sx : sx, ord = mirror ? [0, 2, 1] : [0, 1, 2];
-  for (let t = 0; t < M.length; t++) {
-    const mt = mts[M[t]];
-    for (const k of ord) {
-      const j = I[t * 3 + k] * 3;
-      const nx = N[j] / fx, ny = N[j + 1], nz = N[j + 2] / sz, nl = Math.hypot(nx, ny, nz) || 1;
-      pb.v([P[j] * 1e-4 * fx, P[j + 1] * 1e-4, P[j + 2] * 1e-4 * sz], [nx / nl, ny / nl, nz / nl], mt);
+// 带索引的拼装器（Blender 导出的车身用）：同一个顶点配同一种材质只存一次，内存和显存比逐个三角形存省三分之二
+class IB {
+  constructor() { this.P = []; this.N = []; this.C = []; this.A = []; this.I = []; this.n = 0; }
+  // 把一块数据倒进来；sx/sz 按车型的宽、长缩放，mirror = 沿 x 镜像（左半边）
+  unpack(d, mts, sx, sz, mirror) {
+    if (!d) return this;
+    const P = new Int16Array(b64(d.v).buffer), N = new Int8Array(b64(d.n).buffer), M = b64(d.m);
+    const I = d.i32 ? new Uint32Array(b64(d.i).buffer) : new Uint16Array(b64(d.i).buffer);
+    const fx = mirror ? -sx : sx, ord = mirror ? [0, 2, 1] : [0, 1, 2], nm = mts.length;
+    const slot = new Int32Array((P.length / 3) * nm).fill(-1);
+    for (let t = 0; t < M.length; t++) {
+      const mi = M[t], mt = mts[mi];
+      for (const k of ord) {
+        const v = I[t * 3 + k], key = v * nm + mi;
+        let id = slot[key];
+        if (id < 0) {
+          id = slot[key] = this.n++;
+          const j = v * 3, nx = N[j] / fx, ny = N[j + 1], nz = N[j + 2] / sz, nl = Math.hypot(nx, ny, nz) || 1;
+          this.P.push(P[j] * 1e-4 * fx, P[j + 1] * 1e-4, P[j + 2] * 1e-4 * sz);
+          this.N.push(nx / nl, ny / nl, nz / nl);
+          this.C.push(mt.c[0], mt.c[1], mt.c[2]);
+          this.A.push(mt.m[0], mt.m[1], mt.m[2], mt.m[3]);
+        }
+        this.I.push(id);
+      }
     }
+    return this;
   }
-  return pb;
+  // 代码拼的附加件（出租车顶灯、警灯架）：逐个三角形的，按顺序编号接上
+  appendPB(o) {
+    const k = o.P.length / 3;
+    this.P.push(...o.P); this.N.push(...o.N); this.C.push(...o.C); this.A.push(...o.A);
+    for (let i = 0; i < k; i++) this.I.push(this.n + i);
+    this.n += k;
+    return this;
+  }
+  build() {
+    const g = new PB();
+    g.P = this.P; g.N = this.N; g.C = this.C; g.A = this.A;
+    const geo = g.build();
+    geo.setIndex(this.n > 65535 ? new T.Uint32BufferAttribute(this.I, 1) : new T.Uint16BufferAttribute(this.I, 1));
+    return geo;
+  }
 }
 function buildPrebuilt(D, t) {
   const st = STYLES[t.style];
@@ -585,13 +614,10 @@ function buildPrebuilt(D, t) {
     return body;
   };
   const lod = (d, withGlass) => {
-    const body = new PB();
-    unpackInto(body, d.half, mts, sx, sz, false);
-    unpackInto(body, d.half, mts, sx, sz, true);
-    unpackInto(body, d.full, mts, sx, sz, false);
-    extras(body);
-    const glass = new PB();
-    if (withGlass) { unpackInto(glass, d.glass, mts, sx, sz, false); unpackInto(glass, d.glass, mts, sx, sz, true); }
+    const body = new IB().unpack(d.half, mts, sx, sz, false).unpack(d.half, mts, sx, sz, true).unpack(d.full, mts, sx, sz, false);
+    body.appendPB(extras(new PB()));
+    const glass = new IB();
+    if (withGlass) glass.unpack(d.glass, mts, sx, sz, false).unpack(d.glass, mts, sx, sz, true);
     return { body: body.build(), glass: glass.build() };
   };
   const near = lod(D.lod0, true), far = lod(D.lod1, false);
@@ -607,7 +633,7 @@ function buildPrebuilt(D, t) {
 }
 
 // 已经用 Blender 脚本建好的车型（其余车型还用代码拼的老车身）
-const PREBUILT = { sedan: SEDAN, hatch: HATCH };
+const PREBUILT = { sedan: SEDAN, hatch: HATCH, suv: SUV };
 const cache = new Map();
 export function carModel(type, t) {
   if (!cache.has(type)) {
