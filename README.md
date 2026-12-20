@@ -16,7 +16,7 @@ python3 -m http.server 8000
 
 `desktop/` 文件夹用 Electron 把游戏打包成电脑程序。three.js 和游戏里用到的字体都打进了程序，断网也能玩，运行时不会联网。存档保存在这台电脑上（Windows 在 `%APPDATA%\晚霞湾`，Mac 在 `~/Library/Application Support/晚霞湾`）。暂停菜单里多一个「退出游戏」。
 
-现在只维护 Mac 版：`desktop/dist/` 里的 Mac 包是最新的；Windows 的 exe 还是上一版（没有设置界面、主线、车库、电台和天气），要用的话在 `desktop/` 里运行 `npm run dist:win` 重新打包。
+现在只做 Mac 版：`desktop/dist/` 里的 Mac 包是最新的。Windows 版、在线试玩页面和手机版都不再适配和更新：Windows 的 exe 还是很早的版本（没有设置界面、主线、车库、电台和天气），在线试玩页面停在 0.4.0。要用 Windows 版的话，可以自己在 `desktop/` 里运行 `npm run dist:win` 打包，但没有测试过。
 
 **Windows**
 
@@ -186,4 +186,4 @@ cd tools/blender && ~/carkit-venv/bin/python carbody.py hatch export
 
 之后把全部 10 种车身（12 辆车）都换成了用 Blender 脚本建模的写实车身（见上面“车辆”一条和“重新生成车身（Blender）”一节），全部流程重新测了一遍，版本号改成 0.5.0，打了新的 Mac 包。
 
-下一步：在 Mac 上试玩 0.5.0，调整驾驶手感、警察和打手的难度、任务报酬；主线以后可以继续往下写；需要的话再重新打包 Windows 版。在线试玩页面还停在 0.4.0（车身是旧的），需要的话再更新。以后也可以用 Unity 做正式版（需要先决定是否在云端登录 Unity 账号）。
+下一步：在 Mac 上试玩 0.5.0，调整驾驶手感、警察和打手的难度、任务报酬；主线以后可以继续往下写。以后只做 Mac 版（不再更新 Windows 版和在线试玩页面，也不做手机版）。以后也可以用 Unity 做正式版（需要先决定是否在云端登录 Unity 账号）。
