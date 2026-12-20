@@ -337,6 +337,8 @@ class Car:
         if dlo is not None:
             dl = dlo(x, y, z)
             M[dl < 0] = MI['gloss']
+            if F.get('dlo_frame_mat'):            # 窗框单独换材质（比如镀铬），柱子还是黑的
+                M[(dl < 0) & (dl > -F.get('dlo_frame', 0.014))] = MI[F['dlo_frame_mat']]
             sg = dl < -F.get('dlo_frame', 0.014)
             for f, w in F.get('pillars', []):
                 sg &= np.abs(f(x, y, z)) > w
