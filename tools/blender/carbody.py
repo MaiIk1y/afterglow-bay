@@ -417,6 +417,9 @@ class Car:
         fs += [f for f, _ in F.get('pre', []) + F.get('mid', []) + F.get('post', []) + F.get('last', [])]
         if F.get('hl') and F['hl'].get('proj'):
             fs.append(self.proj_d)
+        if self.P.get('refine_seams'):          # 大平板车身（厢车）：分缝线附近也加密，不然长边两头不在范围里，线切不出来
+            for f, d in F.get('seams', []):
+                fs.append(lambda x, y, z, f=f, d=d: np.where(d(x, y, z) < 0.08, f(x, y, z), 9.0))
         return fs
 
     def insets(self):
@@ -612,6 +615,10 @@ class Car:
                 near = lambda V: np.min([np.abs(f(np.abs(V[:, 0]), V[:, 1], V[:, 2])) for f in fs], axis=0)
                 m = ck.refine(m, near, 0.04, self.body, 2)
                 print('  refine', len(m.F), round(time.time() - t0, 1))
+        me = self.P.get('max_edge')             # 大平板车身：太长的边对半分，分缝线才切得完整
+        if me and not lod:
+            m = ck.refine(m, lambda V: np.zeros(len(V)), me, self.body, 4)
+            print('  max_edge', len(m.F), round(time.time() - t0, 1))
         for f, d in self.cuts(lod):
             m = ck.cut(m, f, self.body, d)
         b = open_boundary_verts(m.F)
@@ -719,7 +726,7 @@ def render_all(car, parts, views, tag, paint=0x1d3f7a):
     s, hy = car.L / 4.7, car.P.get('view_h', 1.0)
     for v in views:
         p = os.path.join(OUT, f'{car.name}-{tag}-{v}.png')
-        R.shoot(sc, v, p, s, hy)
+        R.shoot(sc, v, p, s, hy, car.P.get('view_far', {}).get(v, 1.0))
         outs.append(p)
     R.montage(outs, os.path.join(OUT, f'{car.name}-{tag}.png'))
 

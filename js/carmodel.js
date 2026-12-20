@@ -10,6 +10,7 @@ import HATCH from './models/hatch.js';
 import SUV from './models/suv.js';
 import MUSCLE from './models/muscle.js';
 import PICKUP from './models/pickup.js';
+import VAN from './models/van.js';
 const T = window.THREE;
 
 const lin = h => new T.Color(h).convertSRGBToLinear();
@@ -635,7 +636,7 @@ function buildPrebuilt(D, t) {
 }
 
 // 已经用 Blender 脚本建好的车型（其余车型还用代码拼的老车身）
-const PREBUILT = { sedan: SEDAN, hatch: HATCH, suv: SUV, muscle: MUSCLE, pickup: PICKUP };
+const PREBUILT = { sedan: SEDAN, hatch: HATCH, suv: SUV, muscle: MUSCLE, pickup: PICKUP, van: VAN };
 const cache = new Map();
 export function carModel(type, t) {
   if (!cache.has(type)) {
