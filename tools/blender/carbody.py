@@ -94,6 +94,27 @@ def sdf_part(fn, lo, hi, h, target, half, mat):
     return m
 
 
+def unfold(m, surf, rounds=8):
+    """减面后把翻过来的三角形抹平：坏三角形的顶点挪到邻居的平均位置再投回表面（中线上的点只沿中线挪）"""
+    onb = np.zeros(len(m.V), bool)
+    onb[open_boundary_verts(m.F)] = True
+    for _ in range(rounds):
+        g = ck.unit(ck.grad(surf, m.cent()))
+        bad = (m.fnorm() * g).sum(1) < 0.0
+        if not bad.any():
+            break
+        vs = np.unique(m.F[bad])
+        S, n = np.zeros_like(m.V), np.zeros(len(m.V))
+        for i, j in ((0, 1), (1, 2), (2, 0), (1, 0), (2, 1), (0, 2)):
+            np.add.at(S, m.F[:, i], m.V[m.F[:, j]])
+            np.add.at(n, m.F[:, i], 1)
+        V = m.V.copy()
+        V[vs] = ck.project(surf, S[vs] / np.maximum(n[vs], 1)[:, None], 2)
+        V[onb, 0] = 0
+        m.V = V
+    return m
+
+
 def mirrored(m):
     return ck.Mesh(m.V * [-1, 1, 1], m.F[:, ::-1].copy(), m.M.copy(), m.N * [-1, 1, 1])
 
@@ -608,6 +629,7 @@ class Car:
         m.V[b, 0] = 0
         m.V = ck.project(self.body, m.V, 2)
         m.V[b, 0] = 0
+        m = unfold(m, self.body)
         print('  shell', len(m.F), round(time.time() - t0, 1))
         if refine:
             fs = self.curvy()
@@ -624,7 +646,15 @@ class Car:
         b = open_boundary_verts(m.F)
         m.V[b, 0] = 0
         print('  cuts', len(m.F), round(time.time() - t0, 1))
-        m.N = ck.unit(ck.grad(self.body, m.V))
+        g = ck.grad(self.body, m.V)
+        m.N = ck.unit(g)
+        weak = np.linalg.norm(g, axis=1) < 0.25     # 距离场在这里退化（薄鳍、尖缝）：法线改用周围三角形的面法线，免得内陷时把点往外推
+        if weak.any():
+            fa = np.cross(m.V[m.F[:, 1]] - m.V[m.F[:, 0]], m.V[m.F[:, 2]] - m.V[m.F[:, 0]])
+            acc = np.zeros_like(m.V)
+            for k in range(3):
+                np.add.at(acc, m.F[:, k], fa)
+            m.N[weak] = ck.unit(acc[weak])
         m.N[b, 0] = 0
         m.N = ck.unit(m.N)
         m.M = self.assign(m, lod)
@@ -797,6 +827,7 @@ def shape_only(car):
     m.V[b, 0] = 0
     m.V = ck.project(car.body, m.V, 2)
     m.V[b, 0] = 0
+    m = unfold(m, car.body)
     m.N = ck.unit(ck.grad(car.body, m.V))
     m.N[b, 0] = 0
     m.N = ck.unit(m.N)
