@@ -19,7 +19,7 @@ const MT = {
   trim: { c: rgb(0x151618), m: [0.55, 0, 0, 0] },
   under: { c: rgb(0x0b0b0c), m: [0.92, 0, 0, 0] },
   well: { c: rgb(0x060606), m: [0.95, 0, 0, 0] },
-  seam: { c: rgb(0x030303), m: [0.9, 0, 0, 0] },
+  seam: { c: rgb(0x030303), m: [0.9, 0, 6, 0] }, // 6 = 分缝线（着色器里按距离淡化）
   chrome: { c: rgb(0xdfe1e4), m: [0.1, 1, 0, 0] },
   head: { c: rgb(0xd0d5da), m: [0.06, 0.85, 1, 0] },
   tail: { c: rgb(0x700907), m: [0.12, 0, 2, 0] },
@@ -630,6 +630,8 @@ export function makeCarMat(paintHex) {
       .replace('#include <color_fragment>', `#include <color_fragment>
 float pm = vM.w;
 diffuseColor.rgb = mix(diffuseColor.rgb, uPaint, pm);
+// 分缝线只有几毫米宽，离远了不到一个像素，会断成一串点：越远越淡成比车漆深一些的颜色
+diffuseColor.rgb = mix(diffuseColor.rgb, uPaint * 0.5, step(5.5, vM.z) * step(vM.z, 6.5) * smoothstep(2.5, 14.0, length(vViewPosition)));
 // 烧毁：漆面烧黑，其余部分也熏黑
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.016, 0.014, 0.013), uWreck * (0.55 + 0.45 * pm));`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
