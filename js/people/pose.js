@@ -387,8 +387,8 @@ export function poseChar(ch, body, data, off, t, dt) {
     const D = DRIVE[car.t && car.t.style], x = st.x * sd, z = st.z, s = seat_;
     s.rake = D ? D.rake : 0.26;
     s.hipY = 0.055 - 0.05 * s.rake;
-    // 坐着从座椅到头顶约 0.90 米；车顶低就先往下滑一点，再不够才把人缩小一点点
-    const room = car.model && car.t.style !== 'roadster' ? headroom(car.model, st, s.rake) - 0.02 : 9, need = (s.hipY + 0.845 * cos(s.rake * 0.8)) * hs, slump = clamp(need - room, 0, 0.05);
+    // 坐着从座椅到头顶约 0.90 米；头顶离车顶留 6 厘米：车顶低就先往下坐一点，再不够才把人缩小一点点
+    const room = car.model && car.t.style !== 'roadster' ? headroom(car.model, st, s.rake) - 0.065 : 9, need = (s.hipY + 0.845 * cos(s.rake * 0.8)) * hs, slump = clamp(need - room, 0, 0.1);
     if (need - slump > room) hs *= max(0.9, room / (need - slump));
     const y = st.y - slump;
     for (let k = 0; k < 3; k++) { m[k * 4] = e[k] * hs; m[k * 4 + 1] = e[4 + k] * hs; m[k * 4 + 2] = e[8 + k] * hs; m[k * 4 + 3] = e[k] * x + e[4 + k] * y + e[8 + k] * z + e[12 + k]; }
