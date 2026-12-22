@@ -1,12 +1,15 @@
 # 衣柜命令行：python wardrobe.py <输出文件夹> <名字> [名字...]，每套存成一个 pkl
+import importlib
 import pickle
 import sys
 import time
-import wardrobe_f
-import wardrobe_h
-import wardrobe_m
 
-ALL = {**wardrobe_m.OUTFITS, **wardrobe_f.OUTFITS, **wardrobe_h.OUTFITS}
+ALL = {}
+for q in ('wardrobe_m', 'wardrobe_f', 'wardrobe_h'):
+    try:
+        ALL.update(importlib.import_module(q).OUTFITS)
+    except Exception as e:          # 几个文件同时在改的时候，别人的没写完不影响自己的
+        print('跳过', q, repr(e))
 
 if __name__ == '__main__':
     for n in sys.argv[2:]:
