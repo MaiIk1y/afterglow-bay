@@ -86,7 +86,7 @@ export const fullLook = L0 => {
 };
 export const PLAYER_LOOK = fullLook({ outfit: 'm_jacket', head: 'm1', skin: 0xc6946f, hair: 0x1b1410, shirt: 0x9c3426, acc: 0xe8e6e0, pants: 0x27324a, pat2: 'denim', shoes: 0xeeeeea, belt: 0x241c18, height: 1.0, build: 1.03 });
 // 警察：制服一样，脸和肤色每个人不同（脸留空，生成时再挑）
-export const COP_LOOK = { outfit: 'm_cop', cop: true, hat: 'cop', hatC: 0x1a2742, shirt: 0x223a62, pants: 0x141c2e, shoes: 0x111113, belt: 0x141414, acc: 0x141c2e, pat: 'plain', pat2: 'plain', height: 1.0, build: 1.06 };
+export const COP_LOOK = { outfit: 'm_cop', cop: true, hat: 'cop', hatC: 0x1a2742, shirt: 0x1b2a48, pants: 0x141c2e, shoes: 0x111113, belt: 0x141414, acc: 0x141c2e, pat: 'plain', pat2: 'plain', height: 1.0, build: 1.06 };
 export const copLook = () => {
   const head = pick(['m1', 'm2', 'm3', 'm5', 'm6', 'm6', 'm2']), f = FACE[head];
   return fullLook(Object.assign({}, COP_LOOK, { head, skin: pick(f.skin), hair: pick(f.hair), height: rand(0.97, 1.04), build: rand(1.0, 1.1) }));

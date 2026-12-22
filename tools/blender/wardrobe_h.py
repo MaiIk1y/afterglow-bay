@@ -1065,8 +1065,8 @@ def shirt_neck(b, side=0.042, front=0.016, back=0.012, ease=0.008):
     return s, np.r_[P, P[:1]], np.r_[W, W[:1]]
 
 
-def shirt_collar(k, sh_, P, W, region=ACC, C=1.0, gap=0.005, point=(0.040, -0.052), n=41, h=(0.026, 0.030, 0.034), low=0.007, lift=0.004):
-    """衬衫翻领：gap 前面两个领尖之间的半宽，point 领尖相对领口前中的位置，low 后面领面盖过领口线多少"""
+def shirt_collar(k, sh_, P, W, region=ACC, C=1.0, gap=0.005, point=(0.040, -0.052), n=41, h=(0.026, 0.030, 0.034), low=0.007, lift=0.004, clear=0.0, up=(0.001, 0.004)):
+    """衬衫翻领：gap 前面两个领尖之间的半宽，point 领尖相对领口前中的位置，low 后面领面盖过领口线多少，clear 领面外沿至少离衣服多远"""
     m = np.abs(P[:, 0]) > gap * 0.9
     m |= P[:, 2] < 0.04
     P, W = resample(P[m], n, W[m])
@@ -1084,9 +1084,12 @@ def shirt_collar(k, sh_, P, W, region=ACC, C=1.0, gap=0.005, point=(0.040, -0.05
     w = sstep(0.07, 0.12, t)[:, None]           # 前面贴着胸口，侧面和后面竖着贴在领座外面
     NE = unit(unit(NE + O * 0.3) * (1 - w) + (O + UP * 0.25) * w)
     E = smooth_curve(E * (1 - w) + (P + O * 0.0045 - UP * low) * w, 3) + NE * lift * (1 - 0.6 * w)
+    if clear:
+        q, nq = drop(bvh(sh_), E)
+        E = E + smooth_curve(nq * np.maximum(clear - np.einsum('ij,ij->i', E - q, nq), 0)[:, None], 3)
     a_ = Fo + O * 0.0028 - UP * 0.004
     mid = (a_ + E) / 2 + unit(NE + O) * (0.004 - 0.0025 * w)
-    r = turn_collar(P, Fo, [(a_, O), (mid, unit(NE + O)), (E, NE)], W, region, C, thick=0.0015)
+    r = turn_collar(P, Fo, [(a_, O), (mid, unit(NE + O)), (E, NE)], W, region, C, thick=0.0015, up=up)
     for lst, q in zip((k.near, k.mid, k.far), r):
         lst.append(q)
     return girth([mid[(P[:, 2] < 0.05)], a_[(P[:, 2] < 0.05)], P[P[:, 2] < 0.05] + O[P[:, 2] < 0.05] * 0.0045])
@@ -1504,19 +1507,19 @@ def m_cop(b=None):
 
     def make():
         pc = cut(b, 2, 0.70, yb - b.J['thigh_l'][1], dict(front=0.012, side=0.040, back=0.010), lambda P, J: np.where(P[:, 2] > 0.03, vee(P[:, 1]) - np.abs(P[:, 0]), -1.0),
-                 edge=0.0115, slant=0.10, ease=0.011, nease=0.0085, sease=0.012, straight=0.45, sleeve_r=lambda t: np.interp(t, [0.2, 0.5, 0.75], [0.068, 0.068, 0.070]), blen=0.020, yhem=yb, pit=6)
+                 edge=0.0115, slant=0.08, ease=0.011, nease=0.0085, sease=0.008, straight=0.45, sleeve_r=lambda t: np.interp(t, [0.2, 0.5, 0.75], [0.064, 0.063, 0.064]), blen=0.020, yhem=yb, pit=6)
         return sew(b, pc, 2, [tr], hoop([tr.V], yb, 0.0025), cuff=0, pinw=0.020, frames=40, bend=1.6, shrink=-0.012, tension=15, mass=0.25, friction=10, selfcol=True)
     sh_ = tidy(once('h_cop_shirt', make))
     x, y, z = np.abs(sh_.X['g0x']), sh_.X['g0y'], sh_.X['g0z']
     sh_ = flatten(sh_, (z > 0.02) * (sh_.X['arm'] < 0.4) * np.maximum(1.5 - np.hypot((x - 0.095) / 0.062, (y - 1.24) / 0.085), sstep(0.03, 0.018, x)) * 1.5, 30)        # 胸袋和门襟有几层布，比较挺
+    sh_ = soften(sh_, 0, [((sx * 0.238, 1.265, 0.008), 0.085, 18) for sx in (1, -1)])
     cop_shirt(k, sh_, vee)
     # 圆领内搭：只露领口那一小块
     te, P, W = shirt_neck(b, side=0.034, front=0.004, back=0.004, ease=0.0055)
     x, y, z = te.V.T
-    v = te.keep_neg(np.where(z > 0.02, np.maximum(np.abs(x) - np.maximum(vee(y), 0) - 0.030, 1.352 - y), 1.0))
-    v = v.sub(v.V[v.F][:, :, 2].min(1) > 0.02)
-    for lst, n in ((k.near, 130), (k.mid, 40), (k.far, 8)):
-        lst.append(to_part(fine(v, n, bw=1.0), ACC))
+    for lst, n, side_, low in ((k.near, 130, 0.030, 1.352), (k.mid, 40, 0.022, 1.365), (k.far, 8, 0.012, 1.386)):
+        v = te.keep_neg(np.where(z > 0.02, np.maximum(np.abs(x) - np.maximum(vee(y), 0) - side_, low - y), 1.0))
+        lst.append(to_part(fine(v.sub(v.V[v.F][:, :, 2].min(1) > 0.02), n, bw=1.0), ACC))
     m = P[:, 2] > 0.0
     i = np.r_[np.nonzero(m & (P[:, 0] <= 0))[0], np.nonzero(m & (P[:, 0] > 0))[0]]
     i = i[np.argsort(np.arctan2(P[i, 0], P[i, 2] - 0.01))]
@@ -1548,12 +1551,14 @@ def cop_shirt(k, sh_, vee, tris=4300):
     hole = lambda c: (np.abs(c.X['mx']) - 0.188) * 0.99 - (c.X['my'] - 1.455) * 0.13
     c = groove(c, hole, lambda c: (c.X['my'] > 1.25) & (np.abs(c.X['mx']) > 0.1), w=0.004, depth=0.0014, C=0.62)
     c = groove(c, yoke, bk, w=0.004, depth=0.0012, C=0.55, step=0.0018)
+    runs = pieces(sh_, c.F, c.V)            # 烫线会把网格沿线分开，多出边界来，所以先把真正的边认好
     for x0 in (0.0, 0.082, -0.082):         # 背后三道烫线
         c = crease(c, lambda c: c.X['mx'] - x0, lambda c: (c.X['mz'] < -0.01) & (np.abs(c.X['mx'] - x0) < 0.03) & (yoke(c) < -0.004) & (c.X['my'] > 1.03), 0.0014)
     k.near.append(to_part(c, TOP))
-    cm = puff(fine(soften(sh_, 3), 960, bw=1.5), 0.001)
+    slv = lambda c: (c.X['arm'] > 0.6) * sstep(0.3, 0.5, c.X['t'])           # 中远档袖子多撑一点，手臂不会从袖口戳出来
+    cm = puff(fine(soften(sh_, 3), 960, bw=1.5), lambda c: 0.001 + 0.0035 * slv(c))
     k.mid.append(to_part(cm, TOP))
-    cf = puff(fine(soften(sh_, 12), 200, bw=0.8), 0.003)
+    cf = puff(fine(soften(sh_, 4), 262, bw=1.2), lambda c: 0.003 + 0.007 * sstep(1.38, 1.44, c.V[:, 1]) + 0.005 * slv(c))
     k.far.append(to_part(cf, TOP))
     lv = ((0, k.near, c), (1, k.mid, cm), (2, k.far, cf))
     # 门襟和扣子
@@ -1580,11 +1585,10 @@ def cop_shirt(k, sh_, vee, tris=4300):
     for l, lst, q in lv:
         lst.append(shield(*spot(q, (0.096, 1.348), ft), level=l))
     # 边：袖口、领口开衩
-    run = {}
-    for lp, q in pieces(sh_, c.F, c.V):
+    for lp, q in runs:
         if q == 'ss':
             k.near.append(rim(c, lp, TOP, 26))
-        run[q] = lp
+    run = {q: lp for lp, q in runs}
     lp = run['f']
     V, N, W = resample(smooth_curve(c.V[lp], 1), 19, nor(c)[lp], c.W[lp])
     N = unit(N)
@@ -1593,7 +1597,7 @@ def cop_shirt(k, sh_, vee, tris=4300):
     nk = run['n']
     nk = nk if c.V[nk[0], 0] > c.V[nk[-1], 0] else nk[::-1]
     P, W = smooth_curve(c.V[nk], 8), c.W[nk]
-    shirt_collar(k, c, P, W, TOP, gap=(P[0, 0] - P[-1, 0]) / 2, point=(0.036, -0.060), h=(0.013, 0.026, 0.034), low=0.009)
+    shirt_collar(k, c, P, W, TOP, gap=(P[0, 0] - P[-1, 0]) / 2, point=(0.036, -0.060), h=(0.013, 0.026, 0.034), low=0.013, clear=0.005, up=(0.002, 0.013))
     return c
 
 
