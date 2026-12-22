@@ -29,6 +29,8 @@ def cover(m, F, bs, aL, aR, t, edge='ELR', da=1.3, mat=ROOF):
         bs = [bs[0], bs[-1]]; da = 99
     elif m.lod == 1:
         bs = [bs[0], (bs[0] + bs[-1]) / 2, bs[-1]]; da = 3
+    if m.lod and t < 0.05:
+        edge = ''          # 三厘米厚的瓦边中远处只会闪，省掉；封檐板、封山板加高到屋面，缝就看不见了
     m.patch(F, bs, aL, aR, mat, da, t)
     b0, b1 = bs[0], bs[-1]
     if 'E' in edge:
@@ -152,15 +154,16 @@ def eave(m, F, a0, a1, oe, style='box', ends=('gable', 'gable'), gutter=True, ra
     style：box 封檐板 + 平的檐底；open 露明椽子。"""
     H = F.H
     ye = -oe * tan(F.p)
+    up = t + 0.012 if m.lod and t < 0.05 else 0.01
     w0 = a0 if w0 is None else w0
     w1 = a1 if w1 is None else w1
     if style == 'box':
         ys = ye - fas + 0.015
         if m.lod == 2:
             m.quad(H, [(a0, ys, 0), (a1, ys, 0), (a1, ys, oe), (a0, ys, oe)], SOFF)
-            m.quad(H, [(a0, ye - fas, oe), (a1, ye - fas, oe), (a1, ye + 0.02, oe), (a0, ye + 0.02, oe)], TRIM)
+            m.quad(H, [(a0, ye - fas, oe), (a1, ye - fas, oe), (a1, ye + up + 0.01, oe), (a0, ye + up + 0.01, oe)], TRIM)
             return ys
-        m.patch(Frame(H.at(0, 0, oe), H.u, H.v), [ye - fas, ye + 0.01], lambda _: a0, lambda _: a1, TRIM, 2.0 if m.lod == 0 else 9)
+        m.patch(Frame(H.at(0, 0, oe), H.u, H.v), [ye - fas, ye + up], lambda _: a0, lambda _: a1, TRIM, 2.0 if m.lod == 0 else 9)
         m.quad(H, [(a0, ye - fas, oe - 0.02), (a1, ye - fas, oe - 0.02), (a1, ye - fas, oe), (a0, ye - fas, oe)], TRIM)
         # 檐底：朝下
         n = max(1, int((a1 - a0) / (0.9 if m.lod == 0 else 4)))
@@ -188,10 +191,10 @@ def eave(m, F, a0, a1, oe, style='box', ends=('gable', 'gable'), gutter=True, ra
             P = [(a0 + (a1 - a0) * k / n, b, -0.03) for b in (be, 0.05) for k in range(n + 1)]
             Q = [(k + 1, k, n + 1 + k, n + 2 + k) for k in range(n)]
             m.add(F.pts(P), Q, SOFF)
-            m.quad(F, [(a0, be, -0.03), (a1, be, -0.03), (a1, be, 0), (a0, be, 0)], TRIM)
+            m.quad(F, [(a0, be, -0.03), (a1, be, -0.03), (a1, be, up - 0.01), (a0, be, up - 0.01)], TRIM)
         else:
             m.quad(F, [(a1, be, -0.03), (a0, be, -0.03), (a0, 0.05, -0.03), (a1, 0.05, -0.03)], SOFF)
-            m.quad(F, [(a0, be, -0.06), (a1, be, -0.06), (a1, be, 0), (a0, be, 0)], TRIM)
+            m.quad(F, [(a0, be, -0.06), (a1, be, -0.06), (a1, be, up), (a0, be, up)], TRIM)
         if m.lod == 0 and rafters:
             n = max(1, int(round((w1 - w0 - 0.1) / rafters)))
             for k in range(n + 1):
@@ -213,7 +216,7 @@ def eave(m, F, a0, a1, oe, style='box', ends=('gable', 'gable'), gutter=True, ra
             m.sweep(G, GUT, a0, a1, GUTT, skip=(0,) if style == 'box' else ())
             m.quad(G, [(a0 + 0.02, 0.001, 0.1), (a1 - 0.02, 0.001, 0.1), (a1 - 0.02, 0.001, 0.014), (a0 + 0.02, 0.001, 0.014)], DARK)
         else:
-            m.box(G, a0, a1, -0.11, 0, 0, 0.11, GUTT, 'B')
+            m.box(G, a0, a1, -0.11, up - 0.01, 0, 0.11, GUTT, 'B')
     return ys
 
 
@@ -227,13 +230,14 @@ def downspout(m, F, a, oe, y0=0.12, off=0.0, kick=True, style='box'):
     top = ye - 0.08
     wallc = 0.045 + off
     ybot = y0 - F.yw
-    if oe > 0.12:
+    if m.lod:
+        yb = ye              # 中距离不画斜着的那一节，管子直接伸进檐底
+    elif oe > 0.12:
         c0 = oe + 0.055
         yb = top - (c0 - wallc) * 0.75
-        if m.lod == 0:
-            m.box(H, a - q0, a + q0, top, ye + 0.02, c0 - q1, c0 + q1, GUTT, 'UD')
-            m.hexa(H.pts([(a - q0, yb, wallc - q1), (a + q0, yb, wallc - q1), (a + q0, top, c0 - q1), (a - q0, top, c0 - q1),
-                          (a - q0, yb, wallc + q1), (a + q0, yb, wallc + q1), (a + q0, top, c0 + q1), (a - q0, top, c0 + q1)]), GUTT, 'UD')
+        m.box(H, a - q0, a + q0, top, ye + 0.02, c0 - q1, c0 + q1, GUTT, 'UD')
+        m.hexa(H.pts([(a - q0, yb, wallc - q1), (a + q0, yb, wallc - q1), (a + q0, top, c0 - q1), (a - q0, top, c0 - q1),
+                      (a - q0, yb, wallc + q1), (a + q0, yb, wallc + q1), (a + q0, top, c0 + q1), (a - q0, top, c0 + q1)]), GUTT, 'UD')
     else:
         yb = ye
     m.box(H, a - q0, a + q0, ybot, yb, wallc - q1, wallc + q1, GUTT, 'UD')
@@ -262,10 +266,12 @@ def rake(m, Fs, e, sg, og, half, oe, style='shingle', hv=0.2, t=0.035, eb='box',
     mid = ((Fs[0].o + Fs[1].o) / 2)
     mid = mid - axis * (mid @ axis) - UP * mid[1]
     G.o = G.o + mid
+    rise = t / cos(p) if m.lod and t < 0.05 else 0.0       # 中远处瓦边省掉了，板子加高到屋面
     if m.lod == 2:
+        k = rise + 0.02
         for s_ in (-1, 1):
-            pl = [(s_ * (half + oe), ye - hv, 0), (0, yr - hv, 0), (0, yr + 0.02, 0), (s_ * (half + oe), ye + 0.02, 0)]
-            m.quad(G, pl if s_ < 0 else [(0, yr - hv, 0), (half + oe, ye - hv, 0), (half + oe, ye + 0.02, 0), (0, yr + 0.02, 0)], board)
+            pl = [(s_ * (half + oe), ye - hv, 0), (0, yr - hv, 0), (0, yr + k, 0), (s_ * (half + oe), ye + k, 0)]
+            m.quad(G, pl if s_ < 0 else [(0, yr - hv, 0), (half + oe, ye - hv, 0), (half + oe, ye + k, 0), (0, yr + k, 0)], board)
         # 挑出部分的底面
         for s_ in (-1, 1):
             a, b = (s_ * (half + oe), ye - 0.05), (0, yr - 0.05)
@@ -276,9 +282,9 @@ def rake(m, Fs, e, sg, og, half, oe, style='shingle', hv=0.2, t=0.035, eb='box',
     for s_ in (-1, 1):
         x0, x1 = s_ * (half + oe + 0.01), 0
         y0, y1 = -(oe + 0.01) * tan(p), yr
-        pl = [(x0, y0 - hv), (x1, y1 - hv), (x1, y1), (x0, y0)]
+        pl = [(x0, y0 - hv), (x1, y1 - hv), (x1, y1 + rise), (x0, y0 + rise)]
         if s_ > 0:
-            pl = [(x1, y1 - hv), (x0, y0 - hv), (x0, y0), (x1, y1)]
+            pl = [(x1, y1 - hv), (x0, y0 - hv), (x0, y0 + rise), (x1, y1 + rise)]
         m.prism(G, pl, -th, 0, board, 'FB')
         if m.lod == 0 and style != 'plain':          # 封山板上沿再加一条小线脚
             q = [(a, b + (hv - 0.055 if k in (0, 1) else 0)) for k, (a, b) in enumerate(pl)]
@@ -339,7 +345,7 @@ def gable_roof(m, x0, x1, z0, z1, yw, pitch, axis='x', oe=0.45, og=0.4, style='s
         s_ = 1 if F.u @ np.abs(F.u) > 0 else -1
         a0, a1 = (E0, E1) if s_ > 0 else (-E1, -E0)
         en = ends if s_ > 0 else ends[::-1]
-        r = 0.02 if style != 'tile' else 0.0
+        r = 0.02 if style != 'tile' and not m.lod else 0.0
         A0, A1 = a0 - (r if en[0] else 0), a1 + (r if en[1] else 0)
         n = max(2, int((br - be) / 1.2))
         cover(m, F, [be + (br - be) * i / n for i in range(n + 1)], lambda b: A0, lambda b: A1, t, 'E' + ('L' if en[0] else '') + ('R' if en[1] else ''))
@@ -461,7 +467,8 @@ def shed_roof(m, a0, a1, h, wall, yw, run, pitch, oe=0.35, og=0.25, style='shing
         if not on:
             continue
         T = tan(p)
-        pl = [(a, -oe * T - hv, oe), (a, -oe * T, oe), (a, run * T, -run), (a, run * T - hv, -run)]
+        k = t / cos(p) if m.lod and t < 0.05 else 0.0
+        pl = [(a, -oe * T - hv, oe), (a, -oe * T + k, oe), (a, run * T + k, -run), (a, run * T - hv, -run)]
         P = H.pts(pl)
         m.add(P[::-1] if sg > 0 else P, [0, 1, 2, 3], TRIM)
         if m.lod < 2:

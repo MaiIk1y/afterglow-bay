@@ -1,14 +1,15 @@
 """房屋零件：窗（窗套、窗扇、窗棂、玻璃、窗台）、大门、车库门、百叶窗板、栏杆、柱子、壁灯、烟囱……
 
 洞口用 Op 描述：a 是洞口中线沿墙的位置，b 是下沿离墙根的高度；零件自己的坐标原点在洞口下沿正中、外墙面上。
-细节分三级：m.lod 0 近处，1 中距离（窗洞不凹进去，细条省掉），2 远处（只剩窗的轮廓）。
+细节分三级：m.lod 0 近处，1 中距离（窗洞不凹进去，细条画宽、颜色取混合后的），2 远处（只剩窗的轮廓）。
+叠在一起的薄片，中距离至少错开 8 毫米、远处 5 厘米，不然深度精度不够会闪。
 """
 from math import cos, pi, radians, sin
 
 import numpy as np
 
-from kit import (ALU, CONC, DARK, DECK, DOOR, GARAGE, GLASS, GUTT, LAMP, MASON, METAL, ROOF, SASH, SHUT, SOFF, SOLAR, STEEL, TILE, TRIM, UP, WALL, WALL2,
-                 WORLD, LEAF, SOIL, Frame, unit)
+from kit import (ALU, CONC, DARK, DECK, DOOR, GARAGE, GLASS, GROOVE, GUTT, LAMP, MASON, METAL, MUNT, ROOF, SASH, SHUT, SLAT, SOFF, SOLAR, STEEL, TILE, TRIM, UP,
+                 VENT, WALL, WALL2, WORLD, LEAF, SOIL, Frame, unit)
 
 
 class Op:
@@ -50,6 +51,22 @@ def pane_poly(m, F, pts, c, wid, hw):
     m.add(F.pts(P), Q, wid, None, K)
 
 
+def plate(m, F, a0, a1, b0, b1, c, mat):
+    """一块朝外的平板。"""
+    m.quad(F, [(a0, b0, c), (a1, b0, c), (a1, b1, c), (a0, b1, c)], mat)
+
+
+def bars(m, F, a0, a1, b0, b1, grid, c=0.02, w=0.021):
+    """中距离的窗棂：比真的宽一倍、颜色和玻璃混合过的平条。"""
+    nx, ny = grid[0], grid[1]
+    for i in range(1, nx):
+        x = a0 + (a1 - a0) * i / nx
+        plate(m, F, x - w, x + w, b0, b1, c, MUNT)
+    for j in range(1, ny):
+        y = b0 + (b1 - b0) * j / ny
+        plate(m, F, a0, a1, y - w, y + w, c, MUNT)
+
+
 def reveal(m, F, w, h, d, mat, bottom=True):
     a = w / 2
     q = [[(-a, h, -d), (a, h, -d), (a, h, 0), (-a, h, 0)], [(-a, 0, -d), (-a, h, -d), (-a, h, 0), (-a, 0, 0)], [(a, 0, -d), (a, 0, 0), (a, h, 0), (a, h, -d)]]
@@ -76,9 +93,9 @@ def casing(m, F, w, h, style, wm, sill=True, side=0.095):
         return
     s = side
     if lod == 1:
-        m.ring(F, -a - s, a + s, -0.06 if sill else 0, h + s * 1.2, (s, s, 0.06 if sill else 1e-9, s * 1.2), 0, 0.03, TRIM, inner=False)
+        m.ring(F, -a - s, a + s, -0.06 if sill else 0, h + s * 1.2, (s, s, 0.06 if sill else 1e-9, s * 1.2), 0, 0.035, TRIM, inner=False)
         if sill:
-            m.box(F, -a - s - 0.03, a + s + 0.03, -0.05, 0, 0.03, 0.08, TRIM, 'BLR')
+            m.box(F, -a - s - 0.03, a + s + 0.03, -0.06, 0, 0.035, 0.08, TRIM, 'BLR')
         return
     t = 0.022
     if style == 'plain':
@@ -135,13 +152,13 @@ def window(m, F, w, h, wm, units=((1, 'dh', (1, 1)),), trim='plain', rd=None, si
         # 远处：一圈浅色边框加一块玻璃
         s = side + 0.02 if trim not in ('stucco', 'none') else 0.05
         mt = TRIM if trim not in ('stucco', 'none') else SASH
-        m.quad(F, [(-a - s, -s, 0.03), (a + s, -s, 0.03), (a + s, h + s, 0.03), (-a - s, h + s, 0.03)], mt)
-        pane(m, F, -a + 0.03, a - 0.03, 0.03, h - 0.03, 0.05, wid, a)
+        plate(m, F, -a - s, a + s, -s, h + s, 0.04, mt)
+        pane(m, F, -a + 0.03, a - 0.03, 0.03, h - 0.03, 0.1, wid, a)
         if shut:
             sw = shut if not isinstance(shut, bool) else 0.42
             for sg in (-1, 1):
                 x = sg * (a + s + sw / 2)
-                m.quad(F, [(x - sw / 2, 0, 0.04), (x + sw / 2, 0, 0.04), (x + sw / 2, h, 0.04), (x - sw / 2, h, 0.04)], SHUT)
+                plate(m, F, x - sw / 2, x + sw / 2, 0, h, 0.09, SHUT)
         return
     casing(m, F, w, h, trim, wm, sill, side)
     tot = sum(u[0] for u in units)
@@ -150,10 +167,20 @@ def window(m, F, w, h, wm, units=((1, 'dh', (1, 1)),), trim='plain', rd=None, si
         x = -a
         for k, (rw, kind, gr) in enumerate(units):
             x1 = x + w * rw / tot
-            m.ring(F, x, x1, 0, h, 0.05, 0, 0.012, SASH, inner=False, outer=False)
-            pane(m, F, x + 0.05, x1 - 0.05, 0.05, h - 0.05, 0.008, wid, a)
+            m.ring(F, x, x1, 0, h, 0.05, 0, 0.02, SASH, inner=False, outer=False)
+            p0, p1 = x + 0.05, x1 - 0.05
+            pane(m, F, p0, p1, 0.05, h - 0.05, 0.01, wid, a)
             if kind == 'dh':
-                m.quad(F, [(x + 0.05, h * 0.5 - 0.025, 0.014), (x1 - 0.05, h * 0.5 - 0.025, 0.014), (x1 - 0.05, h * 0.5 + 0.025, 0.014), (x + 0.05, h * 0.5 + 0.025, 0.014)], SASH)
+                plate(m, F, p0, p1, h * 0.5 - 0.025, h * 0.5 + 0.025, 0.02, SASH)
+                bars(m, F, p0, p1, h * 0.5 + 0.025, h - 0.05, gr)
+                bars(m, F, p0, p1, 0.05, h * 0.5 - 0.025, gr if len(gr) < 3 else (1, 1))
+            elif kind == 'case':
+                xm = (p0 + p1) / 2
+                plate(m, F, xm - 0.035, xm + 0.035, 0.05, h - 0.05, 0.02, SASH)
+                bars(m, F, p0, xm - 0.035, 0.05, h - 0.05, gr)
+                bars(m, F, xm + 0.035, p1, 0.05, h - 0.05, gr)
+            else:
+                bars(m, F, p0, p1, 0.05, h - 0.05, gr)
             x = x1
     else:
         reveal(m, F, w, h, rd, wm if trim in ('stucco', 'none') else TRIM)
@@ -195,12 +222,15 @@ def window(m, F, w, h, wm, units=((1, 'dh', (1, 1)),), trim='plain', rd=None, si
 
 def shutter(m, F, a0, a1, b0, b1, mat=SHUT):
     """百叶窗板：四边框、中横档、斜的叶片。"""
+    mid = b0 + (b1 - b0) * 0.46
     if m.lod:
+        # 实心板，叶片那两块颜色深一点
         m.box(F, a0, a1, b0, b1, 0, 0.035, mat, 'BD')
+        for lo, hi in ((b0 + 0.09, mid - 0.035), (mid + 0.035, b1 - 0.07)):
+            plate(m, F, a0 + 0.06, a1 - 0.06, lo, hi, 0.045, SLAT)
         return
     t, d = 0.05, 0.034
     m.ring(F, a0, a1, b0, b1, (t, t, 0.08, 0.06), 0, d, mat)
-    mid = b0 + (b1 - b0) * 0.46
     m.box(F, a0 + t, a1 - t, mid - 0.03, mid + 0.03, 0, d, mat, 'BLR')
     P, Q = [], []
     for lo, hi in ((b0 + 0.08, mid - 0.03), (mid + 0.03, b1 - 0.06)):
@@ -315,7 +345,7 @@ def arch_window(m, F, w, h, wm, grid=(2, 3), rd=0.2, sill=True, surround=0.0, ri
     a = w / 2
     if m.lod == 2:
         A = arch_pts(w, h, 4, rise)
-        pane_poly(m, F, [(-a, 0), (a, 0)] + A, 0.04, wid, a)
+        pane_poly(m, F, [(-a, 0), (a, 0)] + A, 0.06, wid, a)
         return
     n = (18 if w > 1.6 else 12) if m.lod == 0 else 6
     A = arch_pts(w, h, n, rise)
@@ -328,7 +358,8 @@ def arch_window(m, F, w, h, wm, grid=(2, 3), rd=0.2, sill=True, surround=0.0, ri
     k = (a - t) / a
     zero = np.array([0.0, 0.0])
     inn = [(-a + t, t), (a - t, t)] + [(x * k, A[0][1] + (y - A[0][1]) * (1 - t / max(h - A[0][1], 1e-3))) for x, y in A]
-    P, Q = [(x, y, c + 0.01) for x, y in out] + [(x, y, c + 0.01) for x, y in inn], []
+    cf = c + 0.01 if m.lod == 0 else 0.02
+    P, Q = [(x, y, cf) for x, y in out] + [(x, y, cf) for x, y in inn], []
     L = len(out)
     for i in range(L):
         j = (i + 1) % L
@@ -340,7 +371,7 @@ def arch_window(m, F, w, h, wm, grid=(2, 3), rd=0.2, sill=True, surround=0.0, ri
         P = [(x, y, z) for z in (c + 0.01, c - 0.013) for x, y in inn]
         Q = [(i, (i + 1) % L, L + (i + 1) % L, L + i) for i in range(L) if np.hypot(inn[i][0] - inn[(i + 1) % L][0], inn[i][1] - inn[(i + 1) % L][1]) > 1e-6]
         m.add(F.pts(P), Q, SASH)
-    pane_poly(m, F, inn, c - 0.012 if m.lod == 0 else 0.006, wid, a)
+    pane_poly(m, F, inn, c - 0.012 if m.lod == 0 else 0.01, wid, a)
     if m.lod == 0:
         q = 0.011
         spring = A[0][1]
@@ -352,6 +383,14 @@ def arch_window(m, F, w, h, wm, grid=(2, 3), rd=0.2, sill=True, surround=0.0, ri
             y = spring * j / grid[1]
             qq = q * (1.8 if j == grid[1] else 1)
             m.box(F, -a + t, a - t, y - qq, y + qq, c - 0.012, c + 0.006, SASH, 'BLR')
+    else:
+        spring = A[0][1]
+        for i in range(1, grid[0]):
+            x = -a + w * i / grid[0]
+            plate(m, F, x - 0.021, x + 0.021, t, spring + (h - spring) * np.sqrt(max(0, 1 - (x / a) ** 2)) - t * 0.6, 0.02, MUNT)
+        for j in range(1, grid[1] + 1):
+            y = spring * j / grid[1]
+            plate(m, F, -a + t, a - t, y - 0.021, y + 0.021, 0.02, MUNT)
     if sill:
         casing(m, F, w, h, 'stucco', wm)
     if surround and m.lod == 0:
@@ -422,8 +461,8 @@ def door(m, F, w, h, wm, style='six', sides=(0, 0), transom=0.0, trim='craft', r
     wid = _win(m)
     a = w / 2
     if m.lod == 2:
-        m.quad(F, [(-a - 0.1, 0, 0.03), (a + 0.1, 0, 0.03), (a + 0.1, h + 0.1, 0.03), (-a - 0.1, h + 0.1, 0.03)], TRIM)
-        m.quad(F, [(-a + sides[0], 0, 0.045), (a - sides[1], 0, 0.045), (a - sides[1], h - transom, 0.045), (-a + sides[0], h - transom, 0.045)], mat)
+        plate(m, F, -a - 0.1, a + 0.1, 0, h + 0.1, 0.04, TRIM)
+        plate(m, F, -a + sides[0], a - sides[1], 0, h - transom, 0.1, mat)
         return
     casing(m, F, w, h, trim, wm, sill=False, side=0.11)
     d0 = 0.0
@@ -471,7 +510,7 @@ def leaf(m, F, l, r, b0, t, c, style, wid, mat=DOOR):
         m.quad(F, [(l, b0, c), (r, b0, c), (r, t, c), (l, t, c)], mat)
         if style in ('craft', 'half', 'french'):
             lo = b0 + h * (0.72 if style == 'craft' else 0.45 if style == 'half' else 0.12)
-            pane(m, F, l + 0.12, r - 0.12, lo, t - 0.13, c + 0.006, wid, w / 2)
+            pane(m, F, l + 0.12, r - 0.12, lo, t - 0.13, c + 0.01, wid, w / 2)
         return
     s = 0.105
     X = lambda f: l + w * f
@@ -524,7 +563,7 @@ def arch_door(m, F, w, h, wm, rd=0.28, style='plank', rise=None):
     a = w / 2
     if m.lod == 2:
         A = arch_pts(w, h, 4, rise)
-        m.add(F.pts([(x, y, 0.04) for x, y in [(-a, 0), (a, 0)] + A]), [(0, 1, i, i + 1) if False else (0, i, i + 1, i + 1) for i in range(1, len(A) + 1)], DOOR)
+        m.add(F.pts([(x, y, 0.06) for x, y in [(-a, 0), (a, 0)] + A]), [(0, i, i + 1, i + 1) for i in range(1, len(A) + 1)], DOOR)
         return
     n = (18 if w > 1.6 else 12) if m.lod == 0 else 6
     A = arch_pts(w, h, n, rise)
@@ -572,8 +611,8 @@ def french_doors(m, F, w, h, wm, trim='plain', rd=0.1, n=2):
     wid = _win(m)
     a = w / 2
     if m.lod == 2:
-        m.quad(F, [(-a - 0.08, 0, 0.03), (a + 0.08, 0, 0.03), (a + 0.08, h + 0.08, 0.03), (-a - 0.08, h + 0.08, 0.03)], TRIM)
-        pane(m, F, -a + 0.05, a - 0.05, 0.05, h - 0.05, 0.05, wid, a)
+        plate(m, F, -a - 0.08, a + 0.08, 0, h + 0.08, 0.04, TRIM)
+        pane(m, F, -a + 0.05, a - 0.05, 0.05, h - 0.05, 0.1, wid, a)
         return
     casing(m, F, w, h, trim, wm, sill=False, side=0.1)
     d0 = 0.0
@@ -588,8 +627,9 @@ def french_doors(m, F, w, h, wm, trim='plain', rd=0.1, n=2):
         if m.lod == 0:
             leaf(m, F, x0 + 0.003, x1 - 0.003, 0.03, h - j, d0 + 0.03, 'french', wid, SASH)
         else:
-            m.ring(F, x0, x1, 0, h - j, (0.09, 0.09, 0.2, 0.1), 0, 0.02, SASH, outer=False, inner=False)
+            m.ring(F, x0, x1, 0, h - j, (0.09, 0.09, 0.2, 0.1), 0, 0.025, SASH, outer=False, inner=False)
             pane(m, F, x0 + 0.09, x1 - 0.09, 0.2, h - j - 0.1, 0.015, wid, a)
+            bars(m, F, x0 + 0.09, x1 - 0.09, 0.2, h - j - 0.1, (2, 5), 0.025, 0.017)
     knob(m, F, 0.07, 1.0, d0 + 0.03)
 
 
@@ -603,8 +643,10 @@ def garage(m, F, w, h, wm, cols=8, style='panel', lites=False, trim='plain', rd=
     wid = _win(m)
     a = w / 2
     if m.lod == 2:
-        m.quad(F, [(-a - 0.1, 0, 0.03), (a + 0.1, 0, 0.03), (a + 0.1, h + 0.12, 0.03), (-a - 0.1, h + 0.12, 0.03)], TRIM)
-        m.quad(F, [(-a, 0, 0.045), (a, 0, 0.045), (a, h, 0.045), (-a, h, 0.045)], GARAGE)
+        plate(m, F, -a - 0.1, a + 0.1, 0, h + 0.12, 0.04, TRIM)
+        plate(m, F, -a, a, 0, h, 0.1, GARAGE)
+        if lites:
+            pane(m, F, -a + 0.15, a - 0.15, h * 0.75 + 0.14, h - 0.12, 0.16, wid, a)
         return
     if trim != 'none':
         casing(m, F, w, h, trim, wm, sill=False, side=side)
@@ -612,10 +654,10 @@ def garage(m, F, w, h, wm, cols=8, style='panel', lites=False, trim='plain', rd=
     if m.lod == 0:
         reveal(m, F, w, h, rd, wm if trim in ('none', 'stucco') else TRIM, bottom=False)
         c = -rd + 0.03
-        m.quad(F, [(-a, 0, c - 0.02), (a, 0, c - 0.02), (a, h, c - 0.02), (-a, h, c - 0.02)], DARK)
+        plate(m, F, -a, a, 0, h, c - 0.02, GROOVE)
     else:
         c = 0.012
-        m.quad(F, [(-a, 0, c), (a, 0, c), (a, h, c), (-a, h, c)], GARAGE)
+        plate(m, F, -a, a, 0, h, c, GARAGE)
     n = 4
     H = h / n
     for r in range(n):
@@ -626,8 +668,9 @@ def garage(m, F, w, h, wm, cols=8, style='panel', lites=False, trim='plain', rd=
             for k in range(q):
                 x0, x1 = -a + w * k / q + 0.07, -a + w * (k + 1) / q - 0.07
                 if gl:
-                    pane(m, F, x0, x1, y0 + 0.1, y1 - 0.1, c + 0.004, wid, a)
-            m.quad(F, [(-a, y1 - 0.012, c + 0.002), (a, y1 - 0.012, c + 0.002), (a, y1 + 0.004, c + 0.002), (-a, y1 + 0.004, c + 0.002)], DARK) if r < n - 1 else None
+                    pane(m, F, x0, x1, y0 + 0.1, y1 - 0.1, c + 0.01, wid, a)
+            if r < n - 1:
+                plate(m, F, -a, a, y1 - 0.018, y1 + 0.018, c + 0.01, GROOVE)
             continue
         q = cols
         e = 0.06
@@ -659,12 +702,12 @@ def louver(m, F, w, h, wm, trim=TRIM):
     """山墙上的通风百叶。F 原点在下沿正中。"""
     a = w / 2
     if m.lod == 2:
-        m.quad(F, [(-a, 0, 0.03), (a, 0, 0.03), (a, h, 0.03), (-a, h, 0.03)], DARK)
+        plate(m, F, -a, a, 0, h, 0.05, VENT)
         return
     t = 0.07
     m.ring(F, -a, a, 0, h, t, 0, 0.035, trim, inner=m.lod == 0)
     if m.lod:
-        m.quad(F, [(-a + t, t, 0.01), (a - t, t, 0.01), (a - t, h - t, 0.01), (-a + t, h - t, 0.01)], DARK)
+        plate(m, F, -a + t, a - t, t, h - t, 0.012, VENT)
         return
     m.quad(F, [(-a + t, t, 0.003), (a - t, t, 0.003), (a - t, h - t, 0.003), (-a + t, h - t, 0.003)], DARK)
     n = max(3, int((h - 2 * t) / 0.055))
@@ -679,7 +722,7 @@ def round_vent(m, F, r, seg=16):
     G = Frame(F.o, F.v, F.n)
     if m.lod:
         m.lathe(G, [(r, 0), (r, 0.03)], 8, TRIM)
-        m.poly([G.at(r * cos(2 * pi * k / 8) * 0.8, 0.032, -r * sin(2 * pi * k / 8) * 0.8) for k in range(8)], DARK)
+        m.poly([G.at(r * cos(2 * pi * k / 8) * 0.78, 0.045 if m.lod == 1 else 0.08, -r * sin(2 * pi * k / 8) * 0.78) for k in range(8)], VENT)
         m.poly([G.at(r * cos(2 * pi * k / 8), 0.03, -r * sin(2 * pi * k / 8)) for k in range(8)], TRIM)
         return
     m.lathe(G, [(r, 0), (r, 0.04), (r - 0.07, 0.04), (r - 0.075, 0.004)], seg, TRIM)
@@ -699,7 +742,8 @@ def railing(m, p0, p1, h=0.9, y=0.0, mat=TRIM, gap=0.115, bal=0.034, top=(0.09, 
     L = float(np.linalg.norm(B - A))
     F = Frame(A, B - A)
     if m.lod == 2:
-        m.box(F, 0, L, 0.1, h, -0.02, 0.02, mat, 'DLR')
+        m.box(F, 0, L, 0.1, h - 0.1, -0.02, 0.02, VENT if mat == TRIM else mat, 'UDLR')       # 镂空的栏杆，远处颜色取中间
+        m.box(F, 0, L, h - 0.1, h, -0.03, 0.03, mat, 'DLR')
         return
     m.box(F, 0, L, h - top[1], h, -top[0] / 2, top[0] / 2, mat, 'LR')
     m.box(F, 0, L, 0.08, 0.13, -0.025, 0.025, mat, 'LR')
@@ -732,7 +776,7 @@ def iron_rail(m, p0, p1, h=1.0, y=0.0, bow=0.0, gap=0.12):
     n = max(1, int(round(L / (gap if m.lod == 0 else gap * 2))))
     for k in range(n + 1):
         x = L * k / n
-        q = 0.016 if k in (0, n) else 0.0085
+        q = 0.016 if k in (0, n) or m.lod else 0.0085
         m.box(F, x - q, x + q, 0 if k in (0, n) else 0.08, h - 0.02, -q, q, METAL, 'UD' + ('LR' if m.lod else ''))
         if m.lod == 0 and k < n and k % 2 == 0:
             c = x + L / n / 2
@@ -1050,7 +1094,7 @@ def spindles(m, x0, x1, z, y0, y1, axis='x', mat=TRIM):
     F = Frame(A, B - A)
     h = y1 - y0
     if m.lod == 2:
-        m.box(F, 0, L, 0, h, -0.02, 0.02, mat, 'LRUD')
+        m.box(F, 0, L, 0, h, -0.02, 0.02, VENT if mat == TRIM else mat, 'LRUD')
         return
     m.box(F, 0, L, 0, 0.045, -0.03, 0.03, mat, 'LR')
     m.box(F, 0, L, h - 0.03, h, -0.03, 0.03, mat, 'LR')

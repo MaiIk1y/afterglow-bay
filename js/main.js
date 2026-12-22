@@ -18,6 +18,7 @@ import { Nav } from './nav.js';
 import { Player, CamRig, ejectChar } from './player.js';
 import { clamp, damp, smoothstep, d2, dist, rand, pick, fmtMoney } from './util.js';
 import { cullChunks } from './geo.js';
+import { AIR, airDensity } from './air.js';
 
 const T = window.THREE;
 const $ = id => document.getElementById(id);
@@ -583,8 +584,15 @@ function boot(hot) {
     const su = skyM.uniforms;
     su.uTop.value.copy(cTop); su.uHor.value.copy(cHor); su.uBot.value.copy(cHor).multiplyScalar(0.55);
     su.uSun.value.copy(sunDir); su.uSunCol.value.copy(cSun);
+    // 空气的颜色和天空用同一组数（太阳光晕的强弱和 skyMat 里一样）
+    cTop.toArray(AIR, 0); cHor.toArray(AIR, 3); sunDir.toArray(AIR, 6);
+    gHor.copy(cSun).multiplyScalar((0.35 + 0.65 * (1 - nightEff)) * (1 - 0.9 * cl)).toArray(AIR, 9);
+    // 阴天的云底：skyMat 里云的平均颜色
+    gHor.setRGB(1, 1, 1).lerp(cSun, 0.55).multiplyScalar(0.52).lerp(gTop.copy(cHor).multiplyScalar(1.1), 0.25 + 0.35 * cl)
+      .lerp(gTop.setRGB(0.01, 0.012, 0.025), nightEff * 0.9).multiplyScalar(1 - 0.5 * cl).toArray(AIR, 12);
+    AIR[15] = 0.9 * cl;
     const wu = W.water.uniforms;
-    wu.uSky.value.copy(cHor); wu.uTop.value.copy(cTop); wu.uSun.value.copy(sunDir); wu.uSunCol.value.copy(cSun); wu.uFog.value.copy(cFog);
+    wu.uSky.value.copy(cHor); wu.uTop.value.copy(cTop); wu.uSun.value.copy(sunDir); wu.uSunCol.value.copy(cSun);
     U.uNight.value = nightEff;
     U.uLights.value = 0.25 + nightEff;
     CAR_LIGHT.night = nightEff;
@@ -686,7 +694,7 @@ function boot(hot) {
   };
 
   const visuals = dt => {
-    const cp = camera.position, far2 = (U.fogFar.value + 40) ** 2;
+    const cp = camera.position, far2 = (U.fogFar.value / airDensity(cp.y, 1.5) + 4) ** 2;
     let siren = false, hl = 0;
     for (const c of G.cars) {
       const dd = d2(c.x, c.z, cp.x, cp.z);
@@ -1057,7 +1065,7 @@ function boot(hot) {
       else if (avg < 1 / 56 && pr < prMax) { pr = Math.min(prMax, pr + 0.1); resize(); }
       ftAcc = 0; ftN = 0;
     }
-    cullChunks(camera.position, scene.fog.far + 40);
+    cullChunks(camera.position, scene.fog.far);
     renderer.render(scene, camera);
   };
   requestAnimationFrame(frame);

@@ -16,7 +16,10 @@ import numpy as np
 
 # 材质编号（和 js/materials.js 里 houseMat 的分支对应）；32 以上是玻璃，减去 32 就是窗号
 WALL, WALL2, TRIM, ROOF, GUTT, CONC, MASON, DOOR, GARAGE, METAL, LAMP, DECK, DARK, SOFF, TILE, SHUT, SOLAR, ALU, STEEL, SASH, LEAF, SOIL = range(22)
+# 中远档专用：比一个像素还细的东西画宽一点、颜色取和周围混合以后的样子，就不会闪成虚线。依次是窗板的叶片、车库门的横缝、窗棂、通风百叶
+SLAT, GROOVE, MUNT, VENT = 22, 23, 24, 25
 GLASS = 32
+OPTIONAL = (SHUT, SLAT, SOLAR, ALU)      # 有的房子不装，烘焙时不能在墙上留下它们的影子
 
 UP = np.array([0.0, 1.0, 0.0])
 
@@ -99,8 +102,9 @@ _BOX_Q = {'F': (4, 5, 6, 7), 'B': (1, 0, 3, 2), 'R': (5, 1, 2, 6), 'L': (0, 4, 7
 class Mesh:
     def __init__(s, W, D, lod=0):
         s.W, s.D, s.lod = W, D, lod
-        s.P, s.A, s.Q, s.M, s.N, s.K = [], [], [], [], [], []
+        s.P, s.A, s.Q, s.M, s.N, s.K, s.T = [], [], [], [], [], [], []
         s.count = 0
+        s.tag = 0              # 1 = 正在建门窗一类贴在墙上的零件
         s.gx = lin(-W / 2, -W / 2, W / 2, W / 2)
         s.gz = lin(-D / 2, -D / 2, D / 2, D / 2)
         s.nwin = 0
@@ -136,6 +140,7 @@ class Mesh:
         s.M.append(np.full(len(Q), mat, int))
         s.N.append(np.full((len(Q), 4, 3), np.nan) if N is None else np.asarray(N, float).reshape(-1, 4, 3))
         s.K.append(np.zeros((len(Q), 4, 3)) if K is None else np.asarray(K, float).reshape(-1, 4, 3))
+        s.T.append(np.full(len(Q), s.tag, int))
         s.count += len(P)
 
     def quad(s, F, abc, mat):
@@ -397,30 +402,44 @@ def wall(m, F, L, H, ops=(), mat=WALL, top=None, b0=0.0, cell=0.8, extra=()):
     if Q:
         with m.anc(**kw):
             m.add(F.pts(P), Q, mat)
+    old, m.tag = m.tag, 1
     for op in ops:
         c = cs[id(op)]
         with (m.anc(x=c) if ax == 0 else m.anc(z=c)):
             op.build(m, F.move(op.a, op.b), mat)
+    m.tag = old
 
 
 # ---------- 环境光遮蔽、门灯照亮 ----------
+def face_normals(P, Q):
+    C = P[Q]
+    n = np.cross(C[:, 1] - C[:, 0], C[:, 2] - C[:, 0]) + np.cross(C[:, 2] - C[:, 0], C[:, 3] - C[:, 0])
+    return n / (np.linalg.norm(n, axis=1, keepdims=True) + 1e-12)
+
+
 def bake(m, rays=40, dmax=3.2, ground=True):
     """每个面的每个角：环境光遮蔽（0–1）和门廊灯照到的亮度（0–1）。"""
     import bpy  # noqa: F401  先载入 bpy 才有 mathutils
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
     P, A, Q, M, N, K = m.arrays()
+    T = np.concatenate(m.T)
     polys = [tuple(q) if q[2] != q[3] else tuple(q[:3]) for q in Q.tolist()]
-    if ground:
+    opt = np.isin(M, OPTIONAL)
+
+    def tree(keep):
         g = len(P)
+        pl = [polys[k] for k in np.nonzero(keep)[0]]
         gp = [(-40, 0, -40), (-40, 0, 40), (40, 0, 40), (40, 0, -40)]
-        bvh = BVHTree.FromPolygons(P.tolist() + gp, polys + [(g, g + 1, g + 2, g + 3)])
-        gi = len(polys)
-    else:
-        bvh = BVHTree.FromPolygons(P.tolist(), polys); gi = -1
+        return BVHTree.FromPolygons(P.tolist() + gp, pl + ([(g, g + 1, g + 2, g + 3)] if ground else [])).ray_cast, len(pl) if ground else -1
+    # 哪些东西挡光：可选件自己看全部；别的面不算可选件（不装的时候墙上不能留影子）；
+    # 中远档墙面格子大，门窗贴在墙上，也不算，不然一扇窗会把周围两米的墙都染黑
+    trees = [tree(np.ones(len(Q), bool)), tree(~opt), tree(~opt & (T == 0))]
+    kind = np.where(opt, 0, 1)
+    if m.lod:
+        kind[(T == 0) & np.isin(M, (WALL, WALL2, MASON, CONC))] = 2
     C = P[Q]
-    fn = np.cross(C[:, 1] - C[:, 0], C[:, 2] - C[:, 0]) + np.cross(C[:, 2] - C[:, 0], C[:, 3] - C[:, 0])
-    fn /= np.linalg.norm(fn, axis=1, keepdims=True) + 1e-12
+    fn = face_normals(P, Q)
     cen = C.mean(1)
     # 半球上的方向（余弦分布，固定的一组）
     i = np.arange(rays) + 0.5
@@ -428,10 +447,10 @@ def bake(m, rays=40, dmax=3.2, ground=True):
     H = np.stack([r * np.cos(ph), r * np.sin(ph), np.sqrt(1 - r * r)], 1)
     cache, ao, lb = {}, np.ones((len(Q), 4)), np.zeros((len(Q), 4))
     lamps = [np.asarray(p, float) for p in m.lamps]
-    ray = bvh.ray_cast
     for q in range(len(Q)):
         if M[q] >= GLASS:
             continue
+        ray, gi = trees[kind[q]]
         n = fn[q]
         h = np.array([1.0, 0, 0]) if abs(n[0]) < 0.7 else np.array([0, 1.0, 0])
         t = unit(np.cross(h, n)); b = np.cross(n, t)
@@ -442,7 +461,7 @@ def bake(m, rays=40, dmax=3.2, ground=True):
             size = np.linalg.norm(cen[q] - p)
             # 采样点往面心挪、离开表面一点：贴在墙上的线脚、铰链这类几厘米厚的东西不会把一整片墙染黑
             o = p + (cen[q] - p) * min(0.3, 0.075 / (size + 1e-6)) + n * min(0.034, 0.004 + size * 0.05)
-            key = (tuple(np.round(o * 80).astype(int)), tuple(np.round(n * 8).astype(int)))
+            key = (int(kind[q]), tuple(np.round(o * 80).astype(int)), tuple(np.round(n * 8).astype(int)))
             if key in cache:
                 ao[q, k], lb[q, k] = cache[key]
                 continue
@@ -468,7 +487,58 @@ def bake(m, rays=40, dmax=3.2, ground=True):
         if last == 3:
             ao[q, 3], lb[q, 3] = ao[q, 2], lb[q, 2]
     lb = np.sqrt(np.clip(lb * 0.9, 0, 1))
+    if m.lod:
+        thin(m, ao, lb, (0, 0.05, 0.12)[m.lod])
     return ao, lb
+
+
+def thin(m, ao, lb, lim):
+    """中远档：比 lim 还薄的侧面、底面在屏幕上不到一个像素，和正面明暗不同就会闪成黑点。
+    让它们用旁边大面的法线和遮蔽，看上去和大面一样亮。朝下的面最黑，放宽到两倍。"""
+    P, A, Q, M, N, K = m.arrays()
+    fn = face_normals(P, Q)
+    _, vid = np.unique(np.round(P * 2000).astype(np.int64), axis=0, return_inverse=True)
+    V = vid.reshape(-1)[Q]
+    C = P[Q]
+    e = np.linalg.norm(np.roll(C, -1, 1) - C, axis=2)            # 四条边的长度
+    ok = (Q[:, 2] != Q[:, 3]) & np.isnan(N[:, 0, 0]) & (M < GLASS) & (M != LEAF)
+    wa, wb = (e[:, 0] + e[:, 2]) / 2, (e[:, 1] + e[:, 3]) / 2
+    th = np.minimum(wa, wb)
+    lm = np.where(fn[:, 1] < -0.5, 2 * lim, lim)
+    small = ok & (th < lm)
+    edges = {}
+    for f in np.nonzero(ok)[0]:
+        for k in range(4):
+            edges.setdefault(frozenset((int(V[f, k]), int(V[f, (k + 1) % 4]))), []).append((int(f), k))
+    n = 0
+    NN = N.copy()
+    for f in np.nonzero(small)[0]:
+        ks = (0, 2) if wa[f] > wb[f] else (1, 3)                 # 两条长边
+        best = None
+        for k in ks:
+            for g, j in edges.get(frozenset((int(V[f, k]), int(V[f, (k + 1) % 4]))), ()):
+                if g == f or (small[g] and not (fn[f, 1] < -0.5 and fn[g, 1] > -0.5)) or th[g] < 0.8 * th[f]:
+                    continue
+                # 优先朝外的大面，其次朝上的
+                s = min(th[g], 0.5) * (1.0 if abs(fn[g, 1]) < 0.5 else 0.5)
+                if best is None or s > best[0]:
+                    best = (s, g, j, k)
+        if best is None:
+            continue
+        _, g, j, k = best
+        NN[f] = fn[g]
+        k1, j1 = (k + 1) % 4, (j + 1) % 4
+        a, b = (j, j1) if V[g, j] == V[f, k] else (j1, j)
+        for arr in (ao, lb):
+            arr[f, k] = arr[f, (k + 3) % 4] = arr[g, a]
+            arr[f, k1] = arr[f, (k + 2) % 4] = arr[g, b]
+        n += 1
+    # 写回各块
+    i = 0
+    for b, q in enumerate(m.Q):
+        m.N[b] = NN[i:i + len(q)]
+        i += len(q)
+    return n
 
 
 # ---------- 打包 ----------

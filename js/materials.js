@@ -2,6 +2,7 @@
 // 颜色约定：代码里的十六进制颜色按 sRGB 写，进材质前用 lin() 转成线性；
 // 着色器里的颜色常量直接按线性写（大约是 sRGB 数值的 2.2 次方）。
 import { CITY, CHANNEL } from './city.js';
+import { AIR, AIR_DIST, AIR_COLOR } from './air.js';
 const T = window.THREE;
 
 export const lin = hex => new T.Color(hex).convertSRGBToLinear();
@@ -961,7 +962,7 @@ export function glowMat(intensity = U.uNight) {
   return new T.ShaderMaterial({
     uniforms: { uI: intensity, fogNear: U.fogNear, fogFar: U.fogFar },
     vertexShader: `
-varying vec2 vUv; varying vec3 vCol; varying float vDepth;
+varying vec2 vUv; varying vec3 vCol; varying float vDepth;${AIR_DIST}
 void main(){
   vUv = uv;
   #ifdef USE_INSTANCING_COLOR
@@ -974,7 +975,7 @@ void main(){
     w = instanceMatrix * w;
   #endif
   vec4 mv = modelViewMatrix * w;
-  vDepth = -mv.z;
+  vDepth = airDist((vec4(mv.xyz, 0.0) * viewMatrix).xyz, cameraPosition.y);
   gl_Position = projectionMatrix * mv;
 }`,
     fragmentShader: `
@@ -999,7 +1000,7 @@ export function haloMat(intensity = U.uNight) {
   return new T.ShaderMaterial({
     uniforms: { uI: intensity, fogNear: U.fogNear, fogFar: U.fogFar },
     vertexShader: `
-uniform float fogNear; uniform float fogFar;
+uniform float fogNear; uniform float fogFar;${AIR_DIST}
 varying vec2 vUv; varying vec3 vCol; varying float vFade;
 void main(){
   vUv = uv;
@@ -1014,8 +1015,8 @@ void main(){
   #endif
   vec4 mv = modelViewMatrix * vec4(c, 1.0);
   float dist = -mv.z;
+  vFade = 1.0 - smoothstep(fogNear, fogFar * 1.3, airDist((vec4(mv.xyz, 0.0) * viewMatrix).xyz, cameraPosition.y));
   mv.xy += position.xy * s * (1.0 + dist * 0.006);
-  vFade = 1.0 - smoothstep(fogNear, fogFar * 1.3, dist);
   gl_Position = projectionMatrix * mv;
 }`,
     fragmentShader: `
@@ -1081,7 +1082,7 @@ void main(){
   vec3 d = normalize(vDir);
   float y = d.y;
   vec3 col = mix(uHor, uTop, pow(clamp(y, 0.0, 1.0), 0.5));
-  col = mix(col, uBot, smoothstep(0.02, -0.25, y));
+  col = mix(col, uBot, smoothstep(-0.08, -0.35, y));
   float sd = max(dot(d, uSun), 0.0);
   float day = 1.0 - uNight;
   float sv = 1.0 - uCloud * 0.9;
@@ -1125,12 +1126,12 @@ export function waterMat() {
     uniforms: {
       uTime: U.uTime, uNight: U.uNight,
       uSky: { value: new T.Color() }, uTop: { value: new T.Color() }, uSun: { value: new T.Vector3(0, 1, 0) }, uSunCol: { value: new T.Color() },
-      uFog: { value: new T.Color() }, fogNear: U.fogNear, fogFar: U.fogFar,
+      uAir: { value: AIR }, fogNear: U.fogNear, fogFar: U.fogFar,
     },
     vertexShader: `varying vec3 vW; varying float vD;
 void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vec4 mv = viewMatrix * w; vD = -mv.z; gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `
-uniform float uTime, uNight, fogNear, fogFar; uniform vec3 uSky, uTop, uSun, uSunCol, uFog;
+uniform float uTime, uNight, fogNear, fogFar; uniform vec3 uSky, uTop, uSun, uSunCol;${AIR_DIST}${AIR_COLOR}
 varying vec3 vW; varying float vD;
 void main(){
   vec2 p = vW.xz; float t = uTime;
@@ -1169,7 +1170,7 @@ void main(){
   col += vec3(0.6, 0.65, 0.8) * pow(max(dot(n, normalize(-uSun + v)), 0.0), 300.0) * uNight * 1.5;
   float foam = smoothstep(-70.5, -67.5, p.x) * (1.0 - step(-65.0, p.x)) * beach * (0.6 + 0.4 * sin(t * 1.5 + p.y * 0.25));
   col = mix(col, vec3(0.8, 0.83, 0.83) * (1.0 - uNight * 0.85), foam * 0.6);
-  col = mix(col, uFog, smoothstep(fogNear, fogFar, vD));
+  col = mix(col, airColor(-v), smoothstep(fogNear, fogFar, airDist(vW - cameraPosition, cameraPosition.y)));
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <encodings_fragment>
@@ -1236,7 +1237,7 @@ attribute vec4 aM; attribute vec2 aA;
 attribute vec4 iA; attribute vec4 iB; attribute vec4 iC;`;
 const KIT_WARP = `transformed.xz += aA * 0.001 * iC.xy;
 float kOpt = floor(iC.w / 4096.0 + 0.0001);
-if ((aM.x > 15.5 && aM.x < 17.5 && mod(kOpt, 2.0) < 0.5) || (aM.x > 14.5 && aM.x < 15.5 && mod(floor(kOpt * 0.5), 2.0) < 0.5)) transformed = vec3(0.0);`;
+if ((aM.x > 15.5 && aM.x < 17.5 && mod(kOpt, 2.0) < 0.5) || ((aM.x > 14.5 && aM.x < 15.5 || aM.x > 21.5 && aM.x < 22.5) && mod(floor(kOpt * 0.5), 2.0) < 0.5)) transformed = vec3(0.0);`;
 const KIT_VERT = `
 varying vec3 vPat; varying vec4 vK; FLATV vec3 vBase; FLATV vec4 vAx; FLATV vec4 vMt;
 vec3 up3(float c){ return pow(floor(mod(vec3(c / 65536.0, c / 256.0, c), 256.0)) / 255.0, vec3(2.2)); }`;
@@ -1271,6 +1272,11 @@ const KIT_MAIN = `{
   else if (m < 19.5) b = up3(iB.z);
   else if (m < 20.5) b = vec3(0.05, 0.095, 0.022);
   else if (m < 21.5) b = vec3(0.045, 0.028, 0.017);
+  // 中远档：窗板叶片、车库门横缝、窗棂、通风百叶，颜色是和缝隙、玻璃混合以后的样子
+  else if (m < 22.5) b = up3(iB.x) * 0.62;
+  else if (m < 23.5) b = up3(iB.y) * 0.5;
+  else if (m < 24.5) b = up3(iB.z) * 0.42 + 0.004;
+  else if (m < 25.5) b = up3(iA.w) * 0.42;
   vBase = b;
   vMt = vec4(m > 31.5 ? 32.0 : id, m - 32.0, iC.z, 0.0);
   vK = m > 31.5 ? vec4(aM.y * 0.02, (aM.z - 128.0) * 0.02, aM.w * 0.02, 1.0) : vec4(aM.y, aM.z, aM.w, 255.0) / 255.0;
@@ -1474,7 +1480,7 @@ else if (mt < 20.5) {  // 灌木、花草
   col *= mix(0.9, 0.35 + 1.3 * a * b * 1.6, nr) * (0.8 + 0.5 * h21(floor(vPat.xz * 1.7)));
   bumpW = (eW * (a - 0.5) + sW * (b - 0.5)) * 1.4 * nr;
   rough_ = 0.85;
-} else { col *= 0.6 + 0.8 * vn(p * 30.0); rough_ = 1.0; }
+} else if (mt < 21.5) { col *= 0.6 + 0.8 * vn(p * 30.0); rough_ = 1.0; }
 
 // 淋雨：朝天的面和没有遮挡的墙颜色变深、变亮滑；廊檐底下是干的
 float wet = isGl ? 0.0 : uWet * smoothstep(0.45, 0.95, ao) * mix(0.45, 1.0, up_);
@@ -1516,13 +1522,17 @@ if (isGl) {
   lampK = mix(0.35, 1.0, ao);
 }
 diffuseColor.rgb = col * mix(1.0, ao, 0.18);
-kAO = mix(0.34, 1.0, ao);`;
+kAO = mix(0.34, 1.0, ao);
+// 太阳几乎贴着墙面照的时候，阴影贴图的一格会在墙上拉成长长的台阶：这时把直射光收掉
+kGz = mt > 19.5 && mt < 20.5 ? 1.0 : smoothstep(0.02, 0.28, dot(wn, uSunDir));`;
 const kitPost = sh => {
   sh.vertexShader = sh.vertexShader
     .replace('#include <uv_pars_vertex>', KIT_DECL + KIT_VERT + '\n#include <uv_pars_vertex>')
     .replace('#include <project_vertex>', KIT_MAIN + '\n#include <project_vertex>');
   sh.fragmentShader = sh.fragmentShader
-    .replace('#include <uv_pars_fragment>', 'varying vec3 vPat; varying vec4 vK; FLATV vec3 vBase; FLATV vec4 vAx; FLATV vec4 vMt; float kAO = 1.0;\n#include <uv_pars_fragment>')
+    .replace('#include <uv_pars_fragment>', 'varying vec3 vPat; varying vec4 vK; FLATV vec3 vBase; FLATV vec4 vAx; FLATV vec4 vMt; float kAO = 1.0; float kGz = 1.0;\n#include <uv_pars_fragment>')
+    .replace('#include <lights_fragment_begin>', T.ShaderChunk.lights_fragment_begin.replace(
+      'getDirectionalDirectLightIrradiance( directionalLight, geometry, directLight );', '$& directLight.color *= kGz;'))
     // 遮蔽主要压环境光，直射的阳光交给阴影贴图
     .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= kAO; reflectedLight.indirectSpecular *= kAO;');
 };

@@ -1,6 +1,7 @@
 // 房屋模型：解包 js/models/house-*.js，给每块地挑一栋合适的房子（宽深、朝向、颜色、左右镜像），
 // 按距离换三级细节，看不见的不画。模型由 tools/blender/houses 生成，坐标约定见那里的 kit.py。
 import { mulberry32, clamp } from './util.js';
+import { airDensity } from './air.js';
 import { U, houseMat, houseDepthMat } from './materials.js';
 import bungalow from './models/house-bungalow.js';
 import spanish from './models/house-spanish.js';
@@ -124,7 +125,7 @@ export function kitField(scene, models, items, lodR, hi) {
   const pick = camera => {
     pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     fr.setFromProjectionMatrix(pv);
-    const c = camera.position, lo = U.uQ.value < 0.5, far = U.fogFar.value + 12;
+    const c = camera.position, lo = U.uQ.value < 0.5;
     const r0 = lodR[0] * (lo ? 0.5 : 1), r1 = lodR[1] * (lo ? 0.55 : 1);
     for (const s of sets.values()) {
       for (const o of s.lods) { o.n = 0; o.dirty = false; }
@@ -132,7 +133,7 @@ export function kitField(scene, models, items, lodR, hi) {
       for (let i = 0; i < s.items.length; i++) {
         const it = s.items[i];
         const d = Math.hypot(it.x - c.x, it.z - c.z, it.y + 3 - c.y);
-        if (d - it.r > far) continue;
+        if (d - it.r > U.fogFar.value / airDensity(c.y, it.y + 9) + 4) continue;      // 融进天色里了
         sp.center.set(it.x, it.y + it.r * 0.42, it.z); sp.radius = it.r;
         const see = fr.intersectsSphere(sp);
         // 换级留一点余量，来回走不会闪
@@ -325,5 +326,5 @@ export function buildHouses(scene, L, hi) {
       C: [h.sx - 1, h.sz - 1, h.seed, pack3(FIN[o.fin[0]], FIN[o.fin[1]], ROOF[M.roof], FIN[o.fin[2]] - 4) + 4096 * opt],
     });
   }
-  kitField(scene, HOUSES, items, [42, 135], hi);
+  kitField(scene, HOUSES, items, [30, 120], hi);
 }

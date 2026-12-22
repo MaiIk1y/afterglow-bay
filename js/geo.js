@@ -1,5 +1,6 @@
 // 几何体拼装器：把很多方块/棱柱合并成一个带顶点色的网格，减少 draw call
 // 颜色按 sRGB 十六进制传入，存进顶点色前转成线性（渲染器输出 sRGB）
+import { airDensity } from './air.js';
 const T = window.THREE;
 const _m = new T.Matrix4();
 const _q = new T.Quaternion();
@@ -178,6 +179,7 @@ export function inst(scene, geo, mat, list, fn, cast = true, recv = true) {
     m.instanceMatrix.needsUpdate = true;
     m.instanceColor.needsUpdate = true;
     m.frustumCulled = true;
+    m.userData.top = box.max.y;
     m.castShadow = cast;
     m.receiveShadow = recv;
     scene.add(m);
@@ -187,10 +189,11 @@ export function inst(scene, geo, mat, list, fn, cast = true, recv = true) {
   meshes[0].chunks = meshes;
   return meshes[0];
 }
-// 雾的最远距离以外的分块直接不画（全雾掉了，画了也看不见）
+// 完全融进天色里的分块直接不画（画了也看不见）。越高的地方空气越薄、看得越远，所以按每块最高点算
 export function cullChunks(cam, far) {
   for (const m of CHUNKS) {
-    const s = m.geometry.boundingSphere;
-    m.visible = cam.distanceTo(s.center) - s.radius < far;
+    const s = m.geometry.boundingSphere, u = m.userData;
+    if (u.top === undefined) { if (!m.geometry.boundingBox) m.geometry.computeBoundingBox(); u.top = m.geometry.boundingBox.max.y; }
+    m.visible = cam.distanceTo(s.center) - s.radius < far / airDensity(cam.y, u.top) + 4;
   }
 }

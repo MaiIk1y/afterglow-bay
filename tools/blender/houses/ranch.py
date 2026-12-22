@@ -22,7 +22,7 @@ def make(lod=0):
     dh = lambda a, w=1.5, h=1.15, b=1.05, g=(2, 2), n=2, **k: Op(a, b, w, h, window, units=((1, 'dh', g),) * n, trim='plain', **k)
     wb = 0.92                # 砖墙裙高
     yt = 2.62
-    fops = [Op(1.75, 0.78, 2.4, 1.5, window, units=((0.45, 'dh', (1, 1)), (1, 'fix', (1, 1)), (0.45, 'dh', (1, 1))), trim='plain', shut=0.45),
+    fops = [Op(1.86, 0.78, 2.4, 1.5, window, units=((0.45, 'dh', (1, 1)), (1, 'fix', (1, 1)), (0.45, 'dh', (1, 1))), trim='plain', shut=0.38),
             Op(5.15, F0, 1.42, 2.12, door, style='six', sides=(0.0, 0.38), trim='plain')]
     LF = xg + W
     # 正墙：下面砖，上面木板
@@ -36,9 +36,9 @@ def make(lod=0):
                 m.box(F, a, c0, 0, h, 0, t, MASON, 'BD')
                 m.box(F, a, c0, h, h + 0.05, 0, t + 0.03, CONC, 'BD')
             a = c1
-    wains(G, LF, [(0.45, 3.05), (4.33, 5.97)])
-    m.box(G, 0.45, 3.05, 0, 0.6, 0, 0.06, MASON, 'BD')       # 大窗下矮一截
-    m.box(G, 0.45, 3.05, 0.6, 0.65, 0, 0.09, CONC, 'BD')
+    wains(G, LF, [(0.56, 3.16), (4.33, 5.97)])
+    m.box(G, 0.56, 3.16, 0, 0.6, 0, 0.06, MASON, 'BD')       # 大窗下矮一截
+    m.box(G, 0.56, 3.16, 0.6, 0.65, 0, 0.09, CONC, 'BD')
     walls(m, -W, W, -D, zw, 0, YW, {'L': [dh(1.6), dh(4.4, 0.6, 0.75, 1.5, (1, 1), 1), dh(6.2, 0.95, 1.15, 1.05, (2, 2), 1)]}, WALL, 'L')
     walls(m, -W, W, -D, D, 0, YW, {
         'R': [dh(2.2, 0.9, 0.9, 1.25, (2, 2), 1), Op(4.1, 0.1, 0.92, 2.05, door, style='half', trim='plain'), dh(6.3), dh(8.4, 0.95, 1.15, 1.05, (2, 2), 1)],
@@ -96,7 +96,7 @@ def make(lod=0):
     half = Lg / 2
     d = half + 0.15
     q = gable_roof(m, xg, W, zp, D, YW, P, 'z', oe=0.6, og=0.4, eb='box', ends=(False, True), inner=(d, 0), hv=0.2, gutter=(False, False))
-    downspout(m, r['F']['F'], -W + 0.3, 0.6)
+    downspout(m, r['F']['F'], -W + 0.12, 0.6)          # 贴着门廊的角柱下来
     downspout(m, r['F']['B'], -W + 0.3, 0.6); downspout(m, r['F']['B'], W - 0.3, 0.6)
     ry = lambda z: YW + (min(zp - z, z + D)) * T
     chimney(m, -1.9, -0.7, -1.1, -0.5, YW + 0.9, r['yr'] + 0.75, MASON, 2)
