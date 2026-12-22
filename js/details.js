@@ -250,16 +250,16 @@ export function buildDetails(scene, L, hi) {
       if (R() < 0.55) flags |= 1 << ((f1 + 2) % 4);
       if (R() < 0.5) flags |= 16;
       if (R() < 0.3) flags |= 32;
-      const glass = b.kind === 'beach' || R() < 0.35;
+      const glass = b.kind === 'beach' || R() < 0.35, bc = brick ? 0xbab2a4 : b.c;       // 砖楼的阳台是混凝土本色
       for (let fid = 0; fid < 4; fid++) {
         if (!(flags & (1 << fid))) continue;
         const fw = faceW(b, fid), { nb, bay } = bays(g, fw);
         for (const j of floors(g)) {
           if (j < (g.shops ? 0 : 1)) continue;
           const y = g.gf + j * g.fh;
-          if (flags & 32) balcony(K, b, fid, g.mg + 0.1, fw - g.mg - 0.1, y, glass);
+          if (flags & 32) balcony(K, b, fid, g.mg + 0.1, fw - g.mg - 0.1, y, glass, bc);
           else for (let i = 0; i < nb; i++) {
-            if ((i + (flags & 16 ? 1 : 0)) % 2 === 0) balcony(K, b, fid, g.mg + i * bay + bay * 0.07, g.mg + (i + 1) * bay - bay * 0.07, y, glass);
+            if ((i + (flags & 16 ? 1 : 0)) % 2 === 0) balcony(K, b, fid, g.mg + i * bay + bay * 0.07, g.mg + (i + 1) * bay - bay * 0.07, y, glass, bc);
           }
         }
       }
@@ -378,13 +378,13 @@ export function buildDetails(scene, L, hi) {
 }
 
 // 阳台：楼板 + 栏板（混凝土，墙色）或 玻璃栏板 + 金属扶手
-function balcony(K, b, fid, a0, a1, y, glass) {
+function balcony(K, b, fid, a0, a1, y, glass, c) {
   const D = 1.15;
-  K.wall.push(faceBox(b, fid, a0, a1, 0, D, y - 0.16, y, shade(b.c, 0.92)));
+  K.wall.push(faceBox(b, fid, a0, a1, 0, D, y - 0.16, y, shade(c, 0.92)));
   if (!glass) {
-    K.wall.push(faceBox(b, fid, a0, a1, D - 0.1, D, y, y + 1.0, b.c));
-    K.wall.push(faceBox(b, fid, a0, a0 + 0.1, 0, D - 0.1, y, y + 1.0, b.c));
-    K.wall.push(faceBox(b, fid, a1 - 0.1, a1, 0, D - 0.1, y, y + 1.0, b.c));
+    K.wall.push(faceBox(b, fid, a0, a1, D - 0.1, D, y, y + 1.0, c));
+    K.wall.push(faceBox(b, fid, a0, a0 + 0.1, 0, D - 0.1, y, y + 1.0, c));
+    K.wall.push(faceBox(b, fid, a1 - 0.1, a1, 0, D - 0.1, y, y + 1.0, c));
   } else {
     K.glass.push(faceBox(b, fid, a0 + 0.03, a1 - 0.03, D - 0.06, D - 0.04, y + 0.05, y + 0.98));
     K.glass.push(faceBox(b, fid, a0 + 0.03, a0 + 0.05, 0.02, D - 0.06, y + 0.05, y + 0.98));

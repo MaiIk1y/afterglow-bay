@@ -240,7 +240,7 @@ def kitchen(k, W, H, D):
     k.rtable(1.5, 1.6, 0.5, 0.74, 0xc8a070); k.chair(0.85, 1.6, 90, 0xe8e4da, cls='m'); k.chair(2.15, 1.6, -90, 0xe8e4da, cls='m'); k.pendant(1.5, 1.6, 1.85, H, 0.22, 0xd8a03a, 45); k.ball(1.5, 1.6, 0.76, 0.16, 0.16, 0.08, 0xe8762a)
     k.panel(1.2, 2.2, 2.4, 2.6, H, 45, 0xfff4e4); k.lamp(1.3, D - 0.35, 1.48, 2.2, 0.1, 10, 0xfff0d8)
 def dining(k, W, H, D):
-    k.shell(W, H, D, (0xa84a38, 'plaster'), (0x7a5236, 'plank'), (0xefe9dc, 'm'), (0x9a4434, 'plaster')); k.skirt(W, D, 0xf0e8d8, 0.12); k.box(0, W, D - 0.03, D, 0.9, 0.96, 0xf0e8d8)
+    k.shell(W, H, D, (0xcfc0a6, 'plaster'), (0x7a5236, 'plank'), (0xefe9dc, 'm'), (0x7f8f7a, 'plaster')); k.skirt(W, D, 0xf0e8d8, 0.12); k.box(0, W, D - 0.03, D, 0.9, 0.96, 0xf0e8d8)
     k.table(1.7, 1.9, 1.7, 0.9, 0.75, 0x6a4024); [k.chair(1.7 + a, 1.9 + b, 180 if b < 0 else 0, 0x5a3820) for a in (-0.45, 0.45) for b in (-0.65, 0.65)]; k.cyl(1.7, 1.9, 0.75, 1.0, 0.06, 0xe8e4da, 'g'); [k.ball(1.7 + k.R.uniform(-0.12, 0.12), 1.9 + k.R.uniform(-0.1, 0.1), k.R.uniform(1.05, 1.25), 0.05, 0.05, 0.045, k.pal([0xf2c83a, 0xf6f0ea, 0xe8762a])) for _ in range(12)]
     k.pendant(1.35, 1.9, 1.75, H, 0.18, 0x2a2a2c, 35); k.pendant(2.05, 1.9, 1.75, H, 0.18, 0x2a2a2c, 35)
     k.box(0.4, 2.0, D - 0.45, D, 0.1, 0.85, 0x5a3820, 'w'); k.goods(0.5, 1.9, D - 0.35, D - 0.12, 0.85, 0.35, 'bottle'); k.frame(1.2, 1.95, 1.3, 0.85, D, 0xc8a060); k.plant(2.9, D - 0.5, 1.7); k.lamp(W / 2, 2.2, H - 0.05, 2, 2, 25, 0xffe2b8)

@@ -345,12 +345,14 @@ export function layout() {
       for (const [ax, az] of [[-15, -15], [15, -15], [-15, 15], [15, 15], [0, -16], [0, 16], [-16, 0], [16, 0]]) tree(cx + ax, cz + az * Math.min(1, D / 40), 1.0);
     } else if (kind === 'police') {
       B('normal', cx, b.z0 + 10, Math.min(34, W - 4), 16, 11, 0xdfe6ee);
-      L.signs.push({ text: '警察局', sub: 'POLICE', x: cx, y: 8.3, z: b.z0 + 2 - 0.06, w: 13, h: 3.4, ry: Math.PI, bg: '#1d4f91', fg: '#ffffff' });
+      L.signs.push({ text: '警察局', sub: 'POLICE', x: cx, y: 13.9, z: b.z0 + 2.5, w: 11, h: 2.9, ry: Math.PI, bg: '#1d4f91', fg: '#ffffff', roof: 11.15 },
+        { text: '警察局', sub: 'POLICE', x: cx, y: 4.72, z: b.z0 + 2 - 0.09, w: 3.6, h: 0.94, ry: Math.PI, bg: '#1d4f91', fg: '#ffffff' });
       L.places.police = { x: cx, z: b.bz0 + 2, h: Math.PI };
       L.parking.push({ x: cx - 6, z: b.z0 + 28, h: 0, police: true }, { x: cx + 6, z: b.z0 + 28, h: 0, police: true });
     } else if (kind === 'hospital') {
       B('normal', cx, b.z0 + 13, Math.min(32, W - 4), 24, 19, 0xf2f2ee);
-      L.signs.push({ text: '+ 晚霞医院', sub: 'HOSPITAL', x: cx, y: 15.5, z: b.z0 + 1 - 0.06, w: 16, h: 3.6, ry: Math.PI, bg: '#ffffff', fg: '#d8312a' });
+      L.signs.push({ text: '+ 晚霞医院', sub: 'HOSPITAL', x: cx, y: 22.1, z: b.z0 + 1.5, w: 15, h: 3.4, ry: Math.PI, bg: '#ffffff', fg: '#d8312a', roof: 19.15 },
+        { text: '+ 急诊', sub: 'EMERGENCY', x: cx, y: 4.72, z: b.z0 + 1 - 0.09, w: 3.6, h: 0.94, ry: Math.PI, bg: '#ffffff', fg: '#d8312a' });
       L.places.hospital = { x: cx, z: b.bz0 + 2, h: Math.PI, roof: 0.15 + 19 };
     } else if (kind === 'garage') {
       B('rib', b.x0 + 11, cz, 20, 30, 7.5, 0xc94f3c);
@@ -1032,6 +1034,16 @@ export function buildWorld(scene, quality) {
     S.box(hp.x - 1.6, hp.roof + 0.12, hp.z + 11, 0.7, 0.05, 5, 0xf4f1ea);
     S.box(hp.x + 1.6, hp.roof + 0.12, hp.z + 11, 0.7, 0.05, 5, 0xf4f1ea);
     S.box(hp.x, hp.roof + 0.12, hp.z + 11, 2.6, 0.05, 0.7, 0xf4f1ea);
+  }
+  // 警局、医院楼顶立着的招牌：背板、立柱、后面的斜撑（招牌面朝 −z）
+  for (const s of L.signs) if (s.roof) {
+    const z = s.z + 0.12, dy = s.y - s.roof;
+    S.box(s.x, s.y, z, s.w + 0.24, s.h + 0.24, 0.16, 0x2b2f36);
+    for (let i = 0; i < 4; i++) {
+      const x = s.x + (i / 3 - 0.5) * (s.w - 1.2);
+      S.box(x, s.roof + (dy + s.h / 2) / 2, z + 0.15, 0.14, dy + s.h / 2, 0.14, 0x3a3f46);
+      S.box(x, s.roof + dy / 2, z + 0.95, 0.1, Math.hypot(dy, 1.5), 0.1, 0x3a3f46, 0, 0, Math.atan2(-1.5, dy));
+    }
   }
   if (L.tallest) {
     const t = L.tallest;
