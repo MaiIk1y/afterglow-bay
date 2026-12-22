@@ -26,6 +26,8 @@ def build(name, prefix='house', rays=(44, 28, 16)):
         if lod == 0:
             d['solid'] = m.solids
             d['pad'] = m.pads
+            if m.beds:
+                d['bed'] = m.beds
             d['lamp'] = [[float(v) for v in p] for p in m.lamps]
             for k, v in m.info.items():
                 d[k] = [float(x) for x in v]

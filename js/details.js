@@ -300,22 +300,14 @@ export function buildDetails(scene, L, hi) {
     }
   }
 
-  // ---- 独栋住宅（模型在 houses.js）：草坪、门前小路、车道、侧墙边的空调室外机 ----
-  const lawnSeen = new Set();
+  // ---- 独栋住宅（模型和院子在 houses.js）：草坪、门前小路、车道、侧墙边的空调室外机 ----
+  for (const q of L.lawns) K.lawn.push({ x: (q.x0 + q.x1) / 2, z: (q.z0 + q.z1) / 2, w: q.x1 - q.x0, d: q.z1 - q.z0, c: q.c });
   for (const b of L.bld.house) {
-    const { x0, x1, z0, z1, key } = b.lot, h = b.hs;
-    if (!lawnSeen.has(key)) {
-      lawnSeen.add(key);
-      K.lawn.push({ x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0, c: 0x6c8c46 });
-    }
+    const h = b.hs;
     const strip = (r, top, c) => { if (r.x1 - r.x0 > 0.3 && r.z1 - r.z0 > 0.3) K.path.push({ x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2, w: r.x1 - r.x0, d: r.z1 - r.z0, y: 0, h: top, c }); };
     strip(h.path, 0.2, 0xb8b0a4);
     if (h.drive) strip(h.drive, 0.202, 0xaaa59b);
-    const R = mulberry32(Math.floor(h.seed * 4294967296) ^ 77);
-    if (R() < 0.6) {
-      const sg = R() < 0.5 ? -1 : 1, [x, z] = h.at(sg * (h.FW / 2 + 0.5), -h.FD * (0.12 + R() * 0.2));
-      K.hvac.push({ x, z, y: 0.15, ry: h.ry + sg * Math.PI / 2, s: 0.4 });
-    }
+    if (h.ac) K.hvac.push({ x: h.ac.x, z: h.ac.z, y: 0.15, ry: h.ac.ry, s: 0.4 });
   }
 
   // ---- 网格 ----

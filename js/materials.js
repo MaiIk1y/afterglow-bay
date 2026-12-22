@@ -387,15 +387,70 @@ if (lampK > 0.5) lampK = 1.6;`, {}, { post: sh => {
   } });
 }
 
+// 草叶贴图（1.6 米见方、四方连续）：一片片草叶画出来。R 明暗，G 枯黄的程度，B、A 叶面朝哪边歪（当法线用）
+let grassT = null;
+function grassTex() {
+  if (grassT) return grassT;
+  const N = 512, d = new Uint8Array(N * N * 4);
+  let s = 20240611;
+  const R = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  for (let i = 0; i < d.length; i += 4) { d[i] = 26; d[i + 1] = 90; d[i + 2] = d[i + 3] = 128; }
+  const n = 15000;
+  for (let k = 0; k < n; k++) {
+    // 先画的在底下，暗；后画的在上面，亮
+    const up = k / n, len = 14 + R() * 24, w = 1 + R() * 1.1, dry = R() < 0.1 ? 150 + R() * 105 : R() * 70, l = 44 + up * 92 + R() * 46;
+    let x = R() * N, y = R() * N, a = R() * 6.2832;
+    const bend = (R() - 0.5) * 0.07, lean = 60 * (R() - 0.5);
+    for (let t = 0; t < len; t += 0.8) {
+      const c = Math.cos(a), q = Math.sin(a), f = t / len, h = w * (1 - f * f * 0.85);
+      for (let e = -2; e <= 2; e++) {
+        if (Math.abs(e) > h) continue;
+        const i = ((Math.round(y + c * e) & 511) * N + (Math.round(x - q * e) & 511)) * 4;
+        d[i] = l * (0.62 + 0.5 * f); d[i + 1] = dry;
+        d[i + 2] = 128 - q * (lean + e * 40) + c * 26; d[i + 3] = 128 + c * (lean + e * 40) + q * 26;
+      }
+      x += c * 0.8; y += q * 0.8; a += bend;
+    }
+  }
+  const t = grassT = new T.DataTexture(d, N, N, T.RGBAFormat);
+  t.wrapS = t.wrapT = T.RepeatWrapping;
+  t.minFilter = T.LinearMipmapLinearFilter; t.magFilter = T.LinearFilter;
+  t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true;
+  return t;
+}
+// 草坪：近处看得见草叶，远处是割草机来回走的条纹、长得好和发黄的地方。每块草坪（实例）条纹方向、长势各不相同
 export function grassMat() {
   return patched('grass', `
 vec3 n = normalize(vWN);
 vec2 p = vWP.xz;
-vec3 col = diffuseColor.rgb * (0.78 + 0.3 * vn(p * 0.35)) * (0.9 + 0.2 * vn(p * 3.0));
-col = mix(col, col * vec3(1.25, 1.1, 0.55), smoothstep(0.6, 0.85, fbm(p * 0.15)) * 0.5);
-diffuseColor.rgb = col * mix(0.7, 1.0, step(0.6, n.y));
-rough_ = 0.95;
-lampK = 1.4;`);
+float dc = distance(vWP, uCam), sd = fract(vSeed * 17.3);
+// 同一张贴图转个角度、放大一点再叠一层，看不出重复
+vec4 g = mix(texture2D(uGrass, p / 1.6), texture2D(uGrass, mat2(0.8, -0.6, 0.6, 0.8) * p / 2.17 + 0.37), smoothstep(0.38, 0.62, vn(p * 0.8)));
+float big = fbmR(p * 0.09 + sd * 40.0), mid = vn(p * 0.7) * 0.6 + vn(p * 2.3 + 7.0) * 0.4;
+float dry = clamp((big - 0.47) * 2.6 + (mid - 0.5) * 0.9 + (sd - 0.5) * 0.7, 0.0, 1.0);
+vec3 col = diffuseColor.rgb;
+col = mix(col * vec3(0.86, 0.95, 0.92), col * vec3(1.42, 1.13, 0.98), dry * 0.75);
+col = mix(col, col * vec3(0.72, 0.9, 0.85), smoothstep(0.62, 0.8, fbmR(p * 0.33 + 31.0)) * 0.6);      // 三叶草
+// 单片的枯叶
+col = mix(col, vec3(dot(col, vec3(0.4, 0.55, 0.05))) * vec3(1.45, 1.2, 0.72), g.g * g.g * (0.35 + 0.5 * dry));
+col *= (0.24 + 1.75 * g.r) * (0.86 + 0.28 * mid);
+// 割草条纹：叶子朝里倒的一道亮、朝外倒的一道暗，顺着看最明显
+bool alt = vSeed > 0.5;
+float sx = (alt ? p.x : p.y) / 1.12, aa = fwidth(sx);
+float st = smoothstep(-0.12 - aa, 0.12 + aa, sin(sx * 6.2832) * 0.5) * 2.0 - 1.0;
+vec3 V_ = normalize(vWP - uCam);
+st *= clamp(1.3 - aa * 2.2, 0.0, 1.0) * step(0.3, sd) * (1.0 - 0.6 * dry);
+col *= 1.0 + st * (0.035 + 0.1 * abs(alt ? V_.z : V_.x));
+float near = 1.0 - smoothstep(8.0, 34.0, dc);
+bumpW = vec3(g.b - 0.5, 0.0, g.a - 0.5) * 1.9 * near;
+diffuseColor.rgb = col * mix(0.55, 1.0, step(0.6, n.y));
+// 逆着光看，草叶透亮
+glow += diffuseColor.rgb * vec3(1.0, 1.05, 0.5) * uSunC * pow(clamp(dot(V_, uSunDir), 0.0, 1.0), 3.0) * 0.16;
+rough_ = 0.92;
+lampK = 1.3;`, {}, { post: sh => {
+    sh.uniforms.uGrass = { value: grassTex() };
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uGrass;');
+  } });
 }
 
 // 高架桥的水泥：桥面板侧面、桥底、防撞墙、桥墩。顶点色 × 世界坐标的深浅，竖面上一道道水渍，桥底更暗
@@ -907,7 +962,7 @@ const KIT_MAIN = `{
   vec3 X_ = mat3(modelMatrix) * instanceMatrix[0].xyz, Z_ = mat3(modelMatrix) * instanceMatrix[2].xyz;
   vAx = vec4(X_.x, X_.z, Z_.x, Z_.z);
   // 屋面花纹按没伸缩的坐标画，和檐口的真瓦片对齐；别的按实际尺寸
-  vPat = m > 2.5 && m < 3.5 ? position : transformed;
+  vPat = m > 2.5 && m < 3.5 || m > 25.5 ? position : transformed;
   float pk = iC.w;
   float f1 = mod(pk, 8.0), f2 = mod(floor(pk / 8.0), 8.0), fr_ = mod(floor(pk / 64.0), 8.0), fm = mod(floor(pk / 512.0), 8.0);
   float id = m;
@@ -938,6 +993,7 @@ const KIT_MAIN = `{
   else if (m < 23.5) b = up3(iB.y) * 0.5;
   else if (m < 24.5) b = up3(iB.z) * 0.42 + 0.004;
   else if (m < 25.5) b = up3(iA.w) * 0.42;
+  else if (m < 28.5) b = up3(iA.x);
   vBase = b;
   vMt = vec4(m > 31.5 ? 32.0 : id, m - 32.0, iC.z, 0.0);
   vK = m > 31.5 ? vec4(aM.y * 0.02, (aM.z - 128.0) * 0.02, aM.w * 0.02, 1.0) : vec4(aM.y, aM.z, aM.w, 255.0) / 255.0;
@@ -1141,7 +1197,23 @@ else if (mt < 20.5) {  // 灌木、花草
   col *= mix(0.9, 0.35 + 1.3 * a * b * 1.6, nr) * (0.8 + 0.5 * h21(floor(vPat.xz * 1.7)));
   bumpW = (eW * (a - 0.5) + sW * (b - 0.5)) * 1.4 * nr;
   rough_ = 0.85;
-} else if (mt < 21.5) { col *= 0.6 + 0.8 * vn(p * 30.0); rough_ = 1.0; }
+} else if (mt < 21.5) {  // 覆土：碎树皮
+  float a = vn(p * 26.0), b = vn(p * vec2(60.0, 34.0) + 3.0), nr = clamp(1.4 - px * 40.0, 0.0, 1.0);
+  col *= mix(1.0, 0.45 + 1.5 * a * b * 1.5 + 0.25 * step(0.72, b), nr);
+  bumpW = (eW * (a - 0.5) + sW * (b - 0.5)) * 1.1 * nr;
+  rough_ = 1.0;
+} else if (mt > 25.5 && mt < 27.5) {  // 栅栏的木头：26 竖着的木纹（一块板 0.141 米），27 横着的
+  bool up = mt < 26.5;
+  vec2 q = up ? p : p.yx;
+  float bd = up ? h21(vec2(floor((q.x + 1.2) / 0.141176), 3.0 + floor(seed * 50.0))) : h21(vec2(floor(y * 3.3), floor(seed * 50.0))), nr = clamp(1.3 - px * 60.0, 0.0, 1.0);
+  float gr = vn(vec2(q.x * 95.0, q.y * 2.2 + bd * 30.0)) * 0.6 + vn(vec2(q.x * 38.0, q.y * 0.9 + bd * 17.0)) * 0.4;
+  col *= (0.78 + 0.4 * bd) * mix(1.0, 0.66 + 0.68 * gr, nr) * (0.9 + 0.2 * blot);
+  // 日晒雨淋：上端发灰，靠近地面发黑
+  col = mix(col, vec3(dot(col, vec3(0.35, 0.5, 0.15))) * vec3(1.02, 1.0, 0.95), 0.3 * vn(vec2(q.x * 7.0, y * 1.3 + bd * 5.0)));
+  col *= mix(0.62, 1.0, smoothstep(0.0, 0.3, y + 0.12 * blot));
+  bumpW = (up ? eW : sW) * (gr - 0.5) * 0.5 * nr;
+  rough_ = 0.88;
+}
 
 // 淋雨：朝天的面和没有遮挡的墙颜色变深、变亮滑；廊檐底下是干的
 float wet = isGl ? 0.0 : uWet * smoothstep(0.45, 0.95, ao) * mix(0.45, 1.0, up_);
@@ -1211,3 +1283,44 @@ export function houseDepthMat() {
   m.customProgramCacheKey = () => 'house-kit-depth';
   return m;
 }
+
+// ---------- 院子（houses.js 摆放） ----------
+// 植物和合并后的小件共用一张贴图（houses.js 现画）：品红色的部分是花瓣或单色的小件，按 vT 重新上色，其余是叶子。
+// aT：花色 / 小件颜色（开方存放）、遮蔽；aL：低画质不画的标 1、是不是硬的小件、是不是单张叶片、叶色深浅；aC：所属那件东西的中心（0.1 米）
+const YARD = { hi: [26, 64], lo: [0, 38] };
+export const yardBand = () => (U.uQ.value > 0.5 ? YARD.hi : YARD.lo);      // 近处的实例画到多远、中景画到多远
+const YARD_FRAG = `
+vec3 V_ = normalize(vWP - uCam), c0_ = diffuseColor.rgb;
+float pet_ = clamp((c0_.b - c0_.g) / max(c0_.b, 0.003) * 1.7, 0.0, 1.0);
+// 侧对着镜头的叶片会变成一条细长的怪形状，不画
+if (vS.y > 0.5) { vec3 fn_ = normalize(cross(dFdx(vWP), dFdy(vWP))); diffuseColor.a *= step(0.1 + 0.16 * h21(floor(gl_FragCoord.xy)), abs(dot(fn_, V_))); }
+diffuseColor.rgb = mix(c0_ * vLf, c0_.b * vT.rgb, pet_) * mix(vT.a, 1.0, 0.12) * (1.0 - 0.28 * uWet);
+glow += diffuseColor.rgb * vec3(1.0, 1.05, 0.5) * uSunC * pow(clamp(dot(V_, uSunDir), 0.0, 1.0), 4.0) * 0.22 * (1.0 - vS.x);
+rough_ = mix(0.8, mix(0.68, 0.45, vS.x), uWet);
+lampK = 0.8;`;
+const yardPart = (key, tex, vert, attr) => patched(key, YARD_FRAG, { map: tex, alphaTest: 0.5, side: T.DoubleSide }, {
+  vert: `{ float tn_ = 0.5;
+${vert}
+vS = aL.yz; vLf = vec3(mix(0.8, 1.22, tn_), mix(0.86, 1.1, tn_), mix(0.65, 1.1, fract(tn_ * 57.31))); }`,
+  post: sh => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
+attribute vec4 aT; attribute vec4 aL; ${attr}
+uniform vec3 uCam; uniform float uQ; varying vec4 vT; varying vec3 vLf; varying vec2 vS;`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vT; varying vec3 vLf; varying vec2 vS;')
+      // 叶片的法线统一朝外，不按正反面翻；薄板的小件要翻
+      .replace('#include <normal_fragment_begin>', T.ShaderChunk.normal_fragment_begin.replace('normal = normal * faceDirection;', 'normal = normal * (vS.x > 0.5 ? faceDirection : 1.0);'));
+  },
+});
+// 近处一株株的植物（实例化）：花色和深浅在 iT 里，随风轻轻晃
+export const plantMat = tex => yardPart('plant', tex, `
+#ifdef USE_INSTANCING
+vT = vec4(iT.rgb * iT.rgb, aT.a); tn_ = iT.a;
+float ph_ = dot(instanceMatrix[3].xz, vec2(0.71, 0.53));
+transformed.xz += vec2(sin(uTime * 1.9 + ph_ + position.x * 3.0) + sin(uTime * 0.7 + ph_), cos(uTime * 1.5 + ph_ * 1.3 + position.z * 3.0)) * 0.012 * position.y * step(0.5, aL.z);
+#endif`, 'attribute vec4 iT;');
+// 中景、远景合并的网格：按所属那件东西到镜头的距离决定画不画，和近处的实例互补
+export const yardMeshMat = (tex, far) => yardPart(far ? 'yardfar' : 'yardmid', tex, `
+vT = vec4(aT.rgb * aT.rgb, aT.a); tn_ = aL.w / 255.0;
+{ float d_ = distance(aC * 0.1, uCam.xz); vec2 r_ = uQ > 0.5 ? vec2(${YARD.hi.map(v => v.toFixed(1)).join(', ')}) : vec2(${YARD.lo.map(v => v.toFixed(1)).join(', ')});
+  if ((aL.x > 0.5 && uQ < 0.5) || ${far ? 'd_ < r_.y' : 'd_ < r_.x || d_ >= r_.y'}) transformed = vec3(0.0); }`, 'attribute vec2 aC;');
+export const yardDepthMat = tex => new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking, map: tex, alphaTest: 0.5, side: T.DoubleSide });

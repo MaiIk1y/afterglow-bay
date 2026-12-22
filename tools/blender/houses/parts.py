@@ -1137,17 +1137,9 @@ def solar(m, F, a, b, nx, ny, pw=1.0, ph=1.65, t=0.035):
 
 
 def planting(m, F, a0, a1, r=0.34, seed=1, depth=0.95):
-    """墙根的花坛：一条土，后排高、前排矮的灌木。F 是墙的坐标框，a0..a1 沿墙的范围。"""
-    g = np.random.default_rng(seed)
-    n = 5
-    P = [(a0 - 0.05, 0.075, 0.02), (a1 + 0.05, 0.075, 0.02), (a1 + 0.05, 0.075, depth), (a0 - 0.05, 0.075, depth)]
-    m.add(F.pts(P)[::-1], [0, 1, 2, 3], SOIL)
-    rows = [(0.36 if r < 0.3 else 0.42, r, 1.55)] if m.lod == 2 else [(0.42, r, 1.25), (0.76, r * 0.58, 1.5)]
-    for c, q, gap in rows:
-        a = a0 + q * 0.7
-        while a < a1 - q * 0.5:
-            s = q * (0.8 + 0.45 * g.random()) * (1.15 if m.lod == 2 else 1)
-            x, _, z = F.at(a, 0, c + 0.08 * (g.random() - 0.5))
-            with m.rigid(float(x), float(z)):
-                blob(m, (x, 0.05 + s * 0.62, z), s, 0.78 + 0.25 * g.random(), LEAF, int(g.integers(1 << 30)))
-            a += s * gap * (1 if m.lod == 0 else 1.25 if m.lod == 1 else 2.0) * (0.85 + 0.5 * g.random())
+    """墙根的花坛：模型里不画，只把范围（带锚点）和朝向记下来，由 js/houses.js 种上灌木和花。"""
+    p, q = F.at(a0, 0, 0.0), F.at(a1, 0, depth)
+    g = lambda f, v: [round(float(v), 3), round(float(f(v)), 3)]
+    x0, x1 = sorted((p[0], q[0]))
+    z0, z1 = sorted((p[2], q[2]))
+    m.beds.append([g(m.gx, x0), g(m.gx, x1), g(m.gz, z0), g(m.gz, z1), int(round(F.n[0])), int(round(F.n[2]))])

@@ -18,6 +18,8 @@ import numpy as np
 WALL, WALL2, TRIM, ROOF, GUTT, CONC, MASON, DOOR, GARAGE, METAL, LAMP, DECK, DARK, SOFF, TILE, SHUT, SOLAR, ALU, STEEL, SASH, LEAF, SOIL = range(22)
 # 中远档专用：比一个像素还细的东西画宽一点、颜色取和周围混合以后的样子，就不会闪成虚线。依次是窗板的叶片、车库门的横缝、窗棂、通风百叶
 SLAT, GROOVE, MUNT, VENT = 22, 23, 24, 25
+# 院子里的木栅栏：木纹竖着走、横着走；PALE 是栅栏远看的样子（和背后的草地混在一起的颜色）
+WOOD, WOODH, PALE = 26, 27, 28
 GLASS = 32
 OPTIONAL = (SHUT, SLAT, SOLAR, ALU)      # 有的房子不装，烘焙时不能在墙上留下它们的影子
 
@@ -109,7 +111,7 @@ class Mesh:
         s.gz = lin(-D / 2, -D / 2, D / 2, D / 2)
         s.nwin = 0
         s.floor = 0.0          # 当前楼层地面高度（窗后的房间从这里算起）
-        s.solids, s.pads, s.lamps = [], [], []
+        s.solids, s.pads, s.lamps, s.beds = [], [], [], []
         s.info = {}
 
     # ---- 锚点 ----

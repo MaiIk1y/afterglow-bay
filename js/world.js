@@ -836,7 +836,7 @@ export function buildWorld(scene, quality) {
 
   // 人行道、草地、广场、水泥院子
   inst(scene, BOX0, slabMat(), L.slabs.map(s => Object.assign({ c: 0x938d84 }, s)), (o, s) => { o.position.set(s.x, 0, s.z); o.scale.set(s.w, 0.15, s.d); }, false, true);
-  inst(scene, BOX0, grassMat(), L.grass.map(s => Object.assign({ c: 0x6a9a4a }, s)), (o, s) => { o.position.set(s.x, 0, s.z); o.scale.set(s.w, 0.19, s.d); }, false, true);
+  inst(scene, BOX0, grassMat(), L.grass.map(s => Object.assign({ c: 0x62743f }, s)), (o, s) => { o.position.set(s.x, 0, s.z); o.scale.set(s.w, 0.19, s.d); }, false, true);
   inst(scene, BOX0, pavingMat(), L.paving.map(s => Object.assign({ c: 0xcdb894 }, s)), (o, s) => { o.position.set(s.x, 0, s.z); o.scale.set(s.w, 0.2, s.d); }, false, true);
   inst(scene, BOX0, yardMat(), L.yards.map(s => Object.assign({ c: 0x8c8880 }, s)), (o, s) => { o.position.set(s.x, 0, s.z); o.scale.set(s.w, 0.02, s.d); }, false, true);
 
