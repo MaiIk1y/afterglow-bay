@@ -5,6 +5,7 @@ import { randomAddress, districtAt } from './world.js';
 import { beamMat } from './materials.js';
 import { Car } from './vehicles.js';
 import { Char, randomLook, resumeWalk } from './people.js';
+import { CAST } from './people/looks.js';
 import { makeAI, calmAI } from './ai.js';
 import { ejectChar } from './player.js';
 const T = window.THREE;
@@ -149,7 +150,7 @@ export class Missions {
     Object.assign(DOCK, G.W.places.dock);
     this.givers = G.W.places.givers.map(g => Object.assign({}, g));
     for (const g of this.givers) {
-      const ch = new Char({ skin: pick([0xd4a888, 0xb07c58, 0xe0bca0]), shirt: g.color, pants: 0x2a2f3a, hair: 0x1b1410, sleeves: 'long' }, 'giver');
+      const ch = new Char(CAST[g.id] || { shirt: g.color }, 'giver');
       ch.place(g.x, g.z, g.h);
       ch.state = 'idle';
       G.people.alloc(ch);

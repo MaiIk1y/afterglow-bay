@@ -5,17 +5,11 @@ import { NET } from './roads.js';
 import { rand, d2, dist, clamp } from './util.js';
 import { Car } from './vehicles.js';
 import { Char, flee, resumeWalk } from './people.js';
+import { CAST, thugLook } from './people/looks.js';
 import { roadSpot, raceWalk, spawnRunner, addRider, bail, releaseCar, chaseCheck, hpPct, DOCK_POS } from './missions.js';
 
-const LOOK = {
-  haibo: { skin: 0xc68a62, shirt: 0x3a6f8f, pants: 0x3b3b3b, hair: 0xd8d8d0 },
-  thug: { skin: 0xc68a62, shirt: 0x26272b, pants: 0x14141a, hair: 0x0f0f10 },
-  thug2: { skin: 0xe0ac86, shirt: 0x3a3d44, pants: 0x14141a, hair: 0x1b1410 },
-  lei: { skin: 0xe0ac86, shirt: 0xff6a4d, pants: 0x24364a, hair: 0x7a2f1f },
-  mei: { skin: 0xf1c9a5, shirt: 0xff5fa2, pants: 0x2a2f3a, hair: 0x3a2416 },
-  boss: { skin: 0xe0ac86, shirt: 0xf4f1ea, pants: 0x2b2b30, hair: 0x1b1410 },
-  keeper: { skin: 0xc68a62, shirt: 0xc9b48a, pants: 0x3b3b3b, hair: 0x6a6a66 },
-};
+// 固定人物的长相在 people/looks.js；手下每次随机换一张脸
+const LOOK = { haibo: CAST.haibo, lei: CAST.lei, mei: CAST.mei, boss: CAST.boss, keeper: CAST.keeper, get thug() { return thugLook(); }, get thug2() { return thugLook(); } };
 const GOLD = 0xfff1c0;
 const CN = ['', '一', '二', '三', '四', '五', '六'];
 const WHO = { haibo: '海伯', race: '小雷', heist: '老K', takedown: '阿梅' };

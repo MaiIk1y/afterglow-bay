@@ -372,7 +372,8 @@ def build(name, atlas):
     fw = cKDTree(face['V'])
     wt = lambda V: norm_w(face['W'][fw.query(V, k=4)[1]].mean(1))
     lo, hi = face['V'].min(0) - 0.012, face['V'].max(0) + 0.012
-    nf = lambda V: o.neck_field(V, J, front=-0.045, side=-0.005, back=-0.035, r=0.14)
+    # 半径只管脖子那一圈；下巴往上不限（不然长鼻子的鼻尖会被当成衣领外面剪掉）
+    nf = lambda V: np.where(V[:, 1] > J['neck_01'][1] + 0.02, 1.0, o.neck_field(V, J, front=-0.045, side=-0.005, back=-0.035, r=0.14))
     # 中景、远景：封闭的脸减面 + 头发外壳；被头发盖住的头皮算头发；中景再贴两片眼睛
     V, F = march(closing(sample(solid, lo, hi, 0.0048), 0.0048, 0.0085), lo, 0.0048, 2)
     pc = cl.Piece(V, F, np.zeros((len(V), 1)))

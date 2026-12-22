@@ -1,0 +1,418 @@
+// 人物的动作：站、走、跑、跳、坐车、招手、倒地、爬起来。
+// 每个人算出 22 根骨头的世界矩阵（3×4），写进骨骼贴图的一行里。
+// 走路和跑步先算两只脚踩在哪（脚跟着地、放平、脚尖蹬地、摆回来），再反推膝盖和胯，所以脚不会在地上打滑。
+// 坐标：人朝 +z，左手在 +x，y 向上；骨头在静止姿势下都没有旋转，只有关节位置。
+export const BI = {
+  pelvis: 0, spine1: 1, spine2: 2, spine3: 3, neck: 4, head: 5,
+  clavL: 6, uarmL: 7, farmL: 8, handL: 9, clavR: 10, uarmR: 11, farmR: 12, handR: 13,
+  thighL: 14, calfL: 15, footL: 16, ballL: 17, thighR: 18, calfR: 19, footR: 20, ballR: 21,
+};
+export const NB = 22;
+const { sin, cos, PI, min, max, sqrt, abs } = Math;
+const clamp = (x, a, b) => min(b, max(a, x));
+const lerp = (a, b, t) => a + (b - a) * t;
+const sm = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const fr = x => x - Math.floor(x);
+
+// ---------- 小矩阵（3×3，按行存在大数组里） ----------
+const R = new Float64Array(NB * 9), P = new Float64Array(NB * 3);
+const W = new Float64Array(NB).fill(1);               // 每根骨头的粗细（横向缩放）
+const L = new Float64Array(9), L2 = new Float64Array(9), L3 = new Float64Array(9);
+let J = null, rig = null;
+
+function mul(o, oi, a, ai, b, bi) {
+  const a0 = a[ai], a1 = a[ai + 1], a2 = a[ai + 2], a3 = a[ai + 3], a4 = a[ai + 4], a5 = a[ai + 5], a6 = a[ai + 6], a7 = a[ai + 7], a8 = a[ai + 8];
+  const b0 = b[bi], b1 = b[bi + 1], b2 = b[bi + 2], b3 = b[bi + 3], b4 = b[bi + 4], b5 = b[bi + 5], b6 = b[bi + 6], b7 = b[bi + 7], b8 = b[bi + 8];
+  o[oi] = a0 * b0 + a1 * b3 + a2 * b6; o[oi + 1] = a0 * b1 + a1 * b4 + a2 * b7; o[oi + 2] = a0 * b2 + a1 * b5 + a2 * b8;
+  o[oi + 3] = a3 * b0 + a4 * b3 + a5 * b6; o[oi + 4] = a3 * b1 + a4 * b4 + a5 * b7; o[oi + 5] = a3 * b2 + a4 * b5 + a5 * b8;
+  o[oi + 6] = a6 * b0 + a7 * b3 + a8 * b6; o[oi + 7] = a6 * b1 + a7 * b4 + a8 * b7; o[oi + 8] = a6 * b2 + a7 * b5 + a8 * b8;
+}
+// Ry(偏航) · Rx(俯仰，正 = 往前低头) · Rz(侧倾，正 = 左边抬高)
+function eul(o, rx, ry, rz) {
+  const cx = cos(rx), sx = sin(rx), cy = cos(ry), sy = sin(ry), cz = cos(rz), sz = sin(rz);
+  o[0] = cy * cz + sy * sx * sz; o[1] = -cy * sz + sy * sx * cz; o[2] = sy * cx;
+  o[3] = cx * sz; o[4] = cx * cz; o[5] = -sx;
+  o[6] = -sy * cz + cy * sx * sz; o[7] = sy * sz + cy * sx * cz; o[8] = cy * cx;
+  return o;
+}
+// 子骨头的位置：父骨头 + 转过的静止偏移（父骨头横向粗细一起带上）
+function hang(i, p) {
+  const w = W[p], x = (J[i * 3] - J[p * 3]) * w, y = J[i * 3 + 1] - J[p * 3 + 1], z = (J[i * 3 + 2] - J[p * 3 + 2]) * w, r = p * 9;
+  P[i * 3] = P[p * 3] + R[r] * x + R[r + 1] * y + R[r + 2] * z;
+  P[i * 3 + 1] = P[p * 3 + 1] + R[r + 3] * x + R[r + 4] * y + R[r + 5] * z;
+  P[i * 3 + 2] = P[p * 3 + 2] + R[r + 6] * x + R[r + 7] * y + R[r + 8] * z;
+}
+// 相对父骨头转
+function turn(i, p, rx = 0, ry = 0, rz = 0) { hang(i, p); mul(R, i * 9, R, p * 9, eul(L, rx, ry, rz), 0); }
+// 直接给出（人的坐标系里的）朝向
+function face(i, p, rx, ry, rz) { hang(i, p); eul(L, rx, ry, rz); for (let k = 0; k < 9; k++) R[i * 9 + k] = L[k]; }
+
+// 让静止时方向 d0、转轴 h0 的骨头指向 d、转轴朝 h：R = [h d h×d]·[h0 d0 h0×d0]^T
+function aim(i, f, dx, dy, dz, hx, hy, hz) {
+  const kx = hy * dz - hz * dy, ky = hz * dx - hx * dz, kz = hx * dy - hy * dx, o = i * 9;
+  R[o] = hx * f[0] + dx * f[3] + kx * f[6]; R[o + 1] = hx * f[1] + dx * f[4] + kx * f[7]; R[o + 2] = hx * f[2] + dx * f[5] + kx * f[8];
+  R[o + 3] = hy * f[0] + dy * f[3] + ky * f[6]; R[o + 4] = hy * f[1] + dy * f[4] + ky * f[7]; R[o + 5] = hy * f[2] + dy * f[5] + ky * f[8];
+  R[o + 6] = hz * f[0] + dz * f[3] + kz * f[6]; R[o + 7] = hz * f[1] + dz * f[4] + kz * f[7]; R[o + 8] = hz * f[2] + dz * f[5] + kz * f[8];
+}
+// 两节肢体反向求解：根关节 a（位置已知）→ 末端到 (tx,ty,tz)。(fx,fy,fz) 是肢体的正面方向，s = 1 膝盖往前弓，-1 手肘往后弓
+function ik(a, b, c, tx, ty, tz, fx, fy, fz, s) {
+  const la = rig.len[a], lb = rig.len[b];
+  const px = P[a * 3], py = P[a * 3 + 1], pz = P[a * 3 + 2];
+  let ux = tx - px, uy = ty - py, uz = tz - pz, d = sqrt(ux * ux + uy * uy + uz * uz) || 1e-6;
+  ux /= d; uy /= d; uz /= d;
+  d = clamp(d, abs(la - lb) + 0.02, (la + lb) * 0.9985);
+  // 转轴 = 正面 × 肢体方向
+  let hx = fy * uz - fz * uy, hy = fz * ux - fx * uz, hz = fx * uy - fy * ux;
+  const hl = sqrt(hx * hx + hy * hy + hz * hz) || 1e-6;
+  hx /= hl; hy /= hl; hz /= hl;
+  // 正面去掉沿肢体方向的分量
+  const gx = uy * hz - uz * hy, gy = uz * hx - ux * hz, gz = ux * hy - uy * hx;
+  const x = (la * la + d * d - lb * lb) / (2 * d), y = sqrt(max(0, la * la - x * x)) * s;
+  const mx = px + ux * x + gx * y, my = py + uy * x + gy * y, mz = pz + uz * x + gz * y;
+  const ex = px + ux * d, ey = py + uy * d, ez = pz + uz * d;
+  aim(a, rig.fr[a], (mx - px) / la, (my - py) / la, (mz - pz) / la, hx, hy, hz);
+  aim(b, rig.fr[b], (ex - mx) / lb, (ey - my) / lb, (ez - mz) / lb, hx, hy, hz);
+  P[b * 3] = mx; P[b * 3 + 1] = my; P[b * 3 + 2] = mz;
+  P[c * 3] = ex; P[c * 3 + 1] = ey; P[c * 3 + 2] = ez;
+}
+
+// 一副骨架的固定数据：骨头长度、静止朝向、脚跟和前脚掌的支点
+export function makeRig(j) {
+  const J = new Float64Array(j.flat());
+  const at = i => [J[i * 3], J[i * 3 + 1], J[i * 3 + 2]];
+  const len = new Float64Array(NB), f = [];
+  for (const [a, b] of [[7, 8], [8, 9], [11, 12], [12, 13], [14, 15], [15, 16], [18, 19], [19, 20]]) {
+    const p = at(a), q = at(b), d = q.map((x, k) => x - p[k]), l = Math.hypot(...d);
+    len[a] = l;
+    const dx = d[0] / l, dy = d[1] / l, dz = d[2] / l;
+    // 转轴：左右方向，和骨头垂直
+    let hx = 1 - dx * dx, hy = -dx * dy, hz = -dx * dz;
+    const hl = Math.hypot(hx, hy, hz); hx /= hl; hy /= hl; hz /= hl;
+    f[a] = [hx, hy, hz, dx, dy, dz, hy * dz - hz * dy, hz * dx - hx * dz, hx * dy - hy * dx];
+  }
+  const [, ya, za] = at(BI.footL), b = at(BI.ballL);
+  return { J, len, fr: f, hip: J[BI.thighL * 3 + 1], leg: len[14] + len[15], ankle: ya, za, heel: za - 0.062, ball: b[2], ballY: max(0.012, b[1]) };
+}
+
+// ---------- 走路、跑步：一只脚在一个步态周期里的位置 ----------
+// u：0 = 脚跟着地；到 D 蹬离地面；之后往前摆。结果写进 F：前后位置、脚踝高度、脚的俯仰（正 = 脚跟抬起）
+const F = { z: 0, y: 0, p: 0 };
+function plant(g, u, v = u) {
+  // 踩在地上的那段：脚跟着地时脚尖翘着，放平，然后以前脚掌为支点抬起脚跟
+  const t = u / g.D;
+  const up = g.strike * (1 - sm(0, 0.16, t)), off = g.push * Math.pow(clamp((t - g.lift0) / (1 - g.lift0), 0, 1), 1.55);
+  const p = off - up, z = g.zc + g.S * (0.5 - t);
+  const pivZ = p > 0 ? rig.ball : rig.heel, pivY = p > 0 ? rig.ballY : 0;
+  const dy = rig.ankle - pivY, dz = rig.za - pivZ, c = cos(p), s = sin(p);
+  F.y = pivY + dy * c - dz * s; F.z = z + pivZ - rig.za + dy * s + dz * c; F.p = p;
+}
+function stepFoot(g, u) {
+  if (u <= g.D) return plant(g, u);
+  const s = (u - g.D) / (1 - g.D);
+  plant(g, g.D); const z1 = F.z, y1 = F.y, p1 = F.p;
+  plant(g, 0); const z0 = F.z, y0 = F.y, p0 = F.p;
+  const m = -g.S / g.D * (1 - g.D), m1 = m * g.follow, m0 = m * 0.25;
+  const s2 = s * s, s3 = s2 * s;
+  F.z = (2 * s3 - 3 * s2 + 1) * z1 + (s3 - 2 * s2 + s) * m1 + (-2 * s3 + 3 * s2) * z0 + (s3 - s2) * m0;
+  const e = s2 * (3 - 2 * s);
+  F.y = lerp(y1, y0, e) + g.lift * Math.pow(sin(PI * Math.pow(s, 0.8)), 1.25) - g.dip * sin(PI * s);
+  F.p = lerp(p1, p0, 1 - Math.pow(1 - s, g.tuck)) + g.curl * Math.pow(sin(PI * Math.pow(s, 0.75)), 2);
+}
+const g_ = {};
+function gait(v) {
+  // v：按身高折算后的速度（米/秒）。步频和 gaitStep 里的一致
+  const g = g_, T = 2 / (1.55 + 0.21 * v), stride = max(v, 0.3) * T, run = sm(1.9, 3.6, v), k = rig.leg / 0.86;
+  g.run = run; g.T = T;
+  g.S = min(stride * 0.62, lerp(0.92, 0.93, run) * k);
+  g.D = g.S / stride;
+  g.zc = lerp(-0.05, -0.145, run) * k * sm(0.2, 1.2, v);
+  g.strike = lerp(0.33 * sm(0.3, 1.3, v), 0.06, run);
+  g.push = lerp(0.95 * sm(0.2, 1.4, v), 1.15, run);
+  g.lift0 = lerp(0.5, 0.42, run);
+  g.follow = lerp(0.45, 0.75, run);
+  g.lift = lerp(0.03 * (1 - sm(0.8, 1.5, v)), 0.30 + 0.05 * clamp(v - 3.6, 0, 3), sm(1.7, 4.2, v)) * k;
+  g.dip = lerp(0.008 * sm(0.9, 1.4, v), 0, run);
+  g.tuck = lerp(2.2, 1.3, run);
+  g.curl = lerp(0.12, 0.75, run);
+  return g;
+}
+
+// ---------- 每个人记住的平滑量 ----------
+const newAnim = () => ({ v: 0, wave: 0, air: 0, grab: 0, down: 0, crouch: 0, seed: Math.random(), turn: 0, h: null });
+
+// 静止站立的几种站法：身体重心偏向哪条腿、手怎么放
+function spineTo(pitch, yaw, roll, chest) {
+  // 骨盆已经摆好，腰背三节逐渐过渡到胸口的朝向
+  const p = chest.p, y = chest.y, r = chest.r;
+  face(BI.spine1, BI.pelvis, lerp(pitch, p, 0.3), lerp(yaw, y, 0.3), lerp(roll, r, 0.35));
+  face(BI.spine2, BI.spine1, lerp(pitch, p, 0.65), lerp(yaw, y, 0.65), lerp(roll, r, 0.7));
+  face(BI.spine3, BI.spine2, p, y, r);
+}
+const chest = { p: 0, y: 0, r: 0 };
+// 自然下垂 / 摆动的手臂：前摆角、外展、往里拧、手肘弯曲、手腕
+function arm(sd, flex, abd, twist, elbow, wrist = 0.12) {
+  const o = sd > 0 ? BI.clavL : BI.clavR;
+  eul(L, 0, 0, sd * abd); eul(L2, 0, -sd * twist, 0); mul(L3, 0, L, 0, L2, 0);
+  eul(L, -flex, 0, 0); mul(L2, 0, L, 0, L3, 0);
+  hang(o + 1, o); mul(R, (o + 1) * 9, R, o * 9, L2, 0);
+  turn(o + 2, o + 1, -elbow, 0, 0);
+  turn(o + 3, o + 2, -wrist, 0, -sd * 0.06);
+}
+function legTo(sd, x, y, z, pitch, toe, fx, yaw) {
+  const o = sd > 0 ? BI.thighL : BI.thighR;
+  ik(o, o + 1, o + 2, x, y, z, fx, 0.05, 1, 1);
+  eul(L, pitch, yaw, 0);
+  for (let k = 0; k < 9; k++) R[(o + 2) * 9 + k] = L[k];
+  hang(o + 3, o + 2);
+  eul(L, toe, yaw, 0);
+  for (let k = 0; k < 9; k++) R[(o + 3) * 9 + k] = L[k];
+}
+
+// 算出姿势（人的坐标系，原点在脚底；坐着时原点在座椅参考点）
+function solve(ch, A, t, seat) {
+  const w = ch.look.build, female = ch.look.female, sd0 = A.seed;
+  // 粗细：躯干按体型，四肢变化小一些
+  const lw = 1 + (w - 1) * 0.75;
+  for (let i = 0; i < NB; i++) W[i] = 1;
+  W[0] = W[1] = W[2] = w; W[3] = 1 + (w - 1) * 0.8;
+  for (const i of [7, 8, 11, 12, 14, 15, 18, 19]) W[i] = lw;
+  const lx = J[BI.footL * 3], hx = J[BI.pelvis * 3 + 1];
+  if (seat) return sit(ch, A, t, seat);
+  const v = A.v / ch.hs, k = sm(0.04, 0.75, v), kf = sm(0.02, 0.3, v), g = gait(v), run = g.run * k;   // kf：脚更早进入步态，慢走时也不打滑
+  const uL = fr(ch.phase / (2 * PI) - 0.25), uR = fr(uL + 0.5), a2 = 2 * PI * uL;
+  const dn = A.down, air = A.air;
+  // 走路时骨盆最低点：两脚都着地那一刻，腿刚好够得着
+  plant(g, 0); const y0 = F.y, z0 = F.z;
+  const reach = y0 + sqrt(max(0.05, (rig.leg * 0.99) ** 2 - z0 * z0));
+  const drop = clamp(rig.hip - reach, 0.006, 0.12);
+  const yw = -0.006 - drop + min(drop, 0.048) * (0.5 - 0.5 * cos(2 * a2 - 0.5));   // 起伏约 5 厘米，多出来的靠膝盖弯一点
+  const yr = -0.075 - 0.038 * cos(2 * (a2 - PI * g.D));
+  const breathe = sin(t * 1.55 + sd0 * 40), slow = sin(t * 0.31 + sd0 * 17), slow2 = sin(t * 0.17 + sd0 * 31);
+  const still = 1 - k;
+  // 站姿：重心压在一条腿上，另一条腿放松
+  const hero = ch.kind === 'player', lean1 = (sd0 < 0.5 ? 1 : -1) * (hero ? 0.6 : 0.45 + 0.55 * fr(sd0 * 7.3));
+  const shift = lean1 * (0.75 + 0.25 * slow2);
+  const mid = cos(a2 - 2 * PI * 0.31);
+  const px = lerp(shift * 0.028, lerp(0.021, 0.009, run) * mid, k);
+  const py = hx + lerp(-0.012, lerp(yw, yr, run), k);
+  const pz = J[BI.pelvis * 3 + 2] + 0.01 * run;
+  const pitch = lerp(0.0, lerp(0.05, 0.13 + 0.02 * clamp(v - 3.5, 0, 3), run), k);
+  const pyaw = lerp(-shift * 0.04, -lerp(0.085, 0.12, run) * cos(a2), k);
+  const roll = lerp(shift * 0.055, lerp(0.055, 0.05, run) * mid, k) * (female ? 1.25 : 1);
+  P[0] = px; P[1] = py; P[2] = pz;
+  eul(L, pitch * 0.6, pyaw, roll);
+  // 爬起来、下蹲：胯往后往下坐
+  const cr = A.crouch;
+  if (cr > 0.001) { P[1] -= 0.42 * cr; P[2] -= 0.18 * cr; eul(L, pitch * 0.6 + 0.35 * cr, pyaw, roll); }
+  for (let q = 0; q < 9; q++) R[q] = L[q];
+  chest.p = pitch + still * (0.02 + 0.010 * breathe) + 0.75 * cr;
+  chest.y = lerp(shift * 0.03 + 0.03 * slow, lerp(0.10, 0.22, run) * cos(a2 - 0.25), k);
+  chest.r = lerp(-shift * 0.03, -lerp(0.018, 0.03, run) * mid, k);
+  spineTo(pitch * 0.6 + 0.35 * cr, pyaw, roll, chest);
+  // 头：不跟着身体晃，偶尔转头看看
+  const look = still * (0.28 * sm(0.55, 0.95, abs(slow)) * Math.sign(slow)) + A.turn;
+  face(BI.neck, BI.spine3, chest.p * 0.6 - 0.02, lerp(chest.y, look, 0.5), chest.r * 0.4);
+  face(BI.head, BI.neck, chest.p * 0.22 + 0.02 * slow2 * still, look, 0);
+
+  // ---- 腿 ----
+  for (const sd of [1, -1]) {
+    const o = sd > 0 ? BI.thighL : BI.thighR;
+    hang(o, BI.pelvis);
+    stepFoot(g, sd > 0 ? uL : uR);
+    // 站着时：承重腿直，放松腿往前外侧挪一点、膝盖微弯
+    const free = max(0, -sd * shift);
+    let x = lerp(sd * lx + sd * free * 0.018, sd * lx * lerp(0.72, 0.42, run) + px * 0.35, k);
+    let y = lerp(rig.ankle, F.y, kf), z = rig.za + lerp(free * 0.05 + (sd > 0 ? 0.012 : -0.012), F.z - rig.za, kf);
+    let p = F.p * kf, tx = 0.0, yaw = lerp(sd * free * 0.10, 0, k);
+    let toe = p > 0 ? max(0, p - lerp(0.75, 0.55, run)) * (y > rig.ankle + 0.02 ? 1 : 0) : p;
+    if (u_(g, sd > 0 ? uL : uR)) toe = p * 0.85;
+    if (cr > 0.001) { z += sd * 0.10 * cr; }
+    if (air > 0.001) {
+      // 腾空：一条腿收起来，一条腿往后伸
+      const ay = sd > 0 ? 0.42 : 0.16, az = sd > 0 ? 0.20 : -0.22, ap = sd > 0 ? 0.35 : 0.8;
+      x = lerp(x, sd * 0.10, air); y = lerp(y, ay, air); z = lerp(z, az, air); p = lerp(p, ap, air); toe = lerp(toe, ap, air);
+    }
+    if (dn > 0.001) {
+      const b = sd > 0 ? 1 : 0, r3 = fr(sd0 * 3);
+      x = lerp(x, sd * (0.13 + 0.07 * fr(sd0 * 5)), dn); z = lerp(z, lerp(-0.02, 0.30, b * (0.4 + 0.6 * r3)), dn); y = lerp(y, lerp(0.09, 0.42, b * (0.3 + 0.7 * r3)), dn);
+      p = lerp(p, b ? 0.5 : 0.35, dn); toe = lerp(toe, b ? 0.5 : 0.35, dn); yaw = lerp(yaw, sd * 0.35, dn);
+    }
+    legTo(sd, x, y, z, p, toe, sd * (tx + lerp(0.10 * still + 0.02, 0.5, dn)), yaw + sd * 0.02);
+  }
+
+  // ---- 手臂 ----
+  const sw = lerp(0.12 + 0.20 * sm(0.4, 1.7, v), 0.62 + 0.06 * clamp(v - 3.5, 0, 3), run);
+  for (const sd of [1, -1]) {
+    const o = sd > 0 ? BI.clavL : BI.clavR;
+    turn(o, BI.spine3, 0, 0, sd * (0.015 * breathe * still));
+    // 左臂和左腿反着摆
+    const c = -sd * cos(a2 - 0.12), fwd = max(0, c), vary = fr(sd0 * (sd > 0 ? 13.7 : 23.1));
+    const flex = lerp(0.02 + 0.03 * slow * sd, lerp(-0.05, -0.22, run) + sw * c, k);
+    const abd = lerp(-0.035 + 0.03 * vary, lerp(-0.05, 0.10, run), k);
+    const tw = lerp(0.12, lerp(0.15, 0.42 + 0.25 * fwd, run), k);
+    const el = lerp(0.22 + 0.12 * vary, lerp(0.26 + 0.24 * fwd, 1.62 + 0.28 * fwd - 0.25 * max(0, -c), run), k);
+    arm(sd, lerp(flex + 0.5 * cr, 0.35 + 0.5 * vary, dn), lerp(abd + 0.25 * cr, 1.0 + 0.5 * vary, dn), lerp(tw, -0.5, dn), lerp(el + 0.4 * cr, 0.7 + 0.7 * vary, dn), 0.12);
+    if (air > 0.001) swingTo(sd, air, sd * 0.52, -0.62, sd > 0 ? -0.22 : 0.16, sd * 0.30, -0.10, 0.62);
+    if (A.grab > 0.001) swingTo(sd, A.grab, sd * 0.05, -0.18, 0.95, -sd * 0.05, 0.10, 1.0);
+    if (A.wave > 0.001 && sd < 0) {
+      const q = sin((ch.wave || 0) * 9) * 0.45;
+      swingTo(sd, A.wave, -0.62, 0.62, 0.28, -0.10 + q, 1.0, 0.18);
+    }
+  }
+}
+const u_ = (g, u) => u > g.D;
+// 把手臂从当前姿势扳到指定方向（上臂方向、前臂方向），a = 0..1 过渡
+function swingTo(sd, a, ux, uy, uz, fx, fy, fz) {
+  const o = (sd > 0 ? BI.clavL : BI.clavR) + 1, la = rig.len[o], lb = rig.len[o + 1];
+  const n1 = Math.hypot(ux, uy, uz), n2 = Math.hypot(fx, fy, fz);
+  // 目标手腕位置和现在的手腕位置之间插值，再反推手肘
+  const q = o * 3, tx = P[q] + ux / n1 * la + fx / n2 * lb, ty = P[q + 1] + uy / n1 * la + fy / n2 * lb, tz = P[q + 2] + uz / n1 * la + fz / n2 * lb;
+  const h = (o + 2) * 3, wx = lerp(P[h], tx, a), wy = lerp(P[h + 1], ty, a), wz = lerp(P[h + 2], tz, a);
+  // 正面方向：手肘弓向上臂一侧的反面
+  const ex = fx / n2 - ux / n1, ey = fy / n2 - uy / n1, ez = fz / n2 - uz / n1;
+  ik(o, o + 1, o + 2, wx, wy, wz, lerp(0, ex, a), lerp(0, ey, a), lerp(1, ez, a), -1);
+  turn(o + 2, o + 1, -0.1, 0, 0);
+}
+
+// 坐在车里。s：{ hipY, rake, floor, wheel: [x, y, z, 倾角] | null, steer }，都换算到以座椅参考点为原点、除过身高比例
+function sit(ch, A, t, s) {
+  const br = sin(t * 1.5 + A.seed * 40), rk = s.rake;
+  P[0] = 0; P[1] = s.hipY + (J[1] - rig.hip); P[2] = 0.02;
+  // 骨盆比靠背更往后倒，腰再慢慢直起来
+  const p0 = -rk - 0.12;
+  eul(L, p0, 0, 0); for (let q = 0; q < 9; q++) R[q] = L[q];
+  chest.p = -rk + 0.03 + 0.008 * br; chest.y = 0; chest.r = 0;
+  spineTo(p0, 0, 0, chest);
+  const st = s.steer || 0, look = s.wheel ? clamp(st * 0.35, -0.4, 0.4) : 0.35 * sm(0.4, 0.9, abs(sin(t * 0.13 + A.seed * 9))) * Math.sign(sin(t * 0.13 + A.seed * 9));
+  face(BI.neck, BI.spine3, chest.p * 0.45, look * 0.4, 0);
+  face(BI.head, BI.neck, 0.03, look, 0);
+  for (const sd of [1, -1]) {
+    const o = sd > 0 ? BI.thighL : BI.thighR;
+    hang(o, BI.pelvis);
+    const driver = !!s.wheel, fz = driver ? (sd > 0 ? s.reach - 0.07 : s.reach) : s.reach - 0.12, pit = driver ? (sd > 0 ? -0.35 : -0.62) : -0.12;
+    const fy = s.floor + rig.ankle + (driver && sd < 0 ? 0.045 : 0.0) - 0.02;
+    legTo(sd, sd * (driver ? 0.12 : 0.105) - (driver ? 0.02 : 0), fy, fz, pit, pit, sd * (sd > 0 ? 0.22 : 0.12), sd * 0.08);
+  }
+  for (const sd of [1, -1]) {
+    const o = sd > 0 ? BI.clavL : BI.clavR;
+    turn(o, BI.spine3, 0, 0, 0); hang(o + 1, o);
+    if (s.wheel) {
+      const [wx, wy, wz, tl] = s.wheel, a0 = 0.32, a = (sd > 0 ? a0 : PI - a0) - clamp(st * 1.15, -0.85, 0.85), r = 0.185 / s.hs;
+      const cu = cos(tl), su = sin(tl), ca = cos(a) * r, sa = sin(a) * r;
+      // 握的位置，再退到手腕
+      const gx = wx + ca, gy = wy + sa * cu, gz = wz + sa * su;
+      ik(o + 1, o + 2, o + 3, gx + sd * 0.012, gy - 0.030, gz - 0.082, -sd * 0.55, 0.9, 0.25, -1);
+      turn(o + 3, o + 2, -0.30, 0, sd * 0.10);
+    } else {
+      ik(o + 1, o + 2, o + 3, sd * 0.115, s.hipY + 0.115, 0.235, -sd * 0.45, 0.7, 0.45, -1);
+      turn(o + 3, o + 2, 0.32, sd * 1.15, 0);
+    }
+  }
+}
+
+const M0 = new Float64Array(12);
+// 把姿势写进骨骼贴图：data 从 off 开始，每根骨头 3 个像素（矩阵的 3 行）
+function write(data, off, m) {
+  for (let i = 0; i < NB; i++) {
+    const r = i * 9, w = W[i], jx = J[i * 3], jy = J[i * 3 + 1], jz = J[i * 3 + 2], px = P[i * 3], py = P[i * 3 + 1], pz = P[i * 3 + 2];
+    for (let k = 0; k < 3; k++) {
+      const a = m[k * 4], b = m[k * 4 + 1], c = m[k * 4 + 2], q = off + (i * 3 + k) * 4;
+      const x = (a * R[r] + b * R[r + 3] + c * R[r + 6]) * w, y = a * R[r + 1] + b * R[r + 4] + c * R[r + 7], z = (a * R[r + 2] + b * R[r + 5] + c * R[r + 8]) * w;
+      data[q] = x; data[q + 1] = y; data[q + 2] = z;
+      data[q + 3] = a * px + b * py + c * pz + m[k * 4 + 3] - x * jx - y * jy - z * jz;
+    }
+  }
+}
+
+// 每种车的驾驶姿势：方向盘中心、倾角、地板高、靠背倾角（和 tools/blender/cars 里的建模数据一致）
+const DRIVE = {
+  sedan: { c: [0.37, 0.87, 0.31], tilt: 0.433, floor: 0.335, rake: 0.24 }, hatch: { c: [0.34, 0.92, 0.39], tilt: 0.45, floor: 0.385, rake: 0.22 },
+  suv: { c: [0.40, 1.08, 0.42], tilt: 0.5, floor: 0.58, rake: 0.2 }, muscle: { c: [0.40, 0.86, 0.12], tilt: 0.4, floor: 0.30, rake: 0.3 },
+  pickup: { c: [0.42, 1.18, 0.40], tilt: 0.55, floor: 0.64, rake: 0.18 }, van: { c: [0.46, 1.38, 1.52], tilt: 0.7, floor: 0.74, rake: 0.14 },
+  sports: { c: [0.38, 0.74, 0.02], tilt: 0.35, floor: 0.24, rake: 0.40 }, gt: { c: [0.38, 0.75, -0.04], tilt: 0.35, floor: 0.24, rake: 0.36 },
+  super: { c: [0.40, 0.66, 0.28], tilt: 0.45, floor: 0.20, rake: 0.46 }, roadster: { c: [0.36, 0.68, -0.02], tilt: 0.42, floor: 0.256, rake: 0.32 },
+};
+// 座椅上方到车顶内侧有多高（敞篷车没有顶）：在头的位置附近从车身网格里量一次，记在车型上
+function headroom(model, st, rake) {
+  if (model.headroom) return model.headroom;
+  const g = model.body, p = g.attributes.position, ix = g.index, n = ix ? ix.count : p.count, zh = st.z + 0.05 - 0.62 * sin(rake);
+  let best = 1e9;
+  for (const dx of [-0.07, 0.07]) for (const dz of [-0.1, 0, 0.1]) {
+    const x = st.x + dx, z = zh + dz;
+    let top = 0;
+    for (let i = 0; i < n; i += 3) {
+      const a = ix ? ix.getX(i) : i, b = ix ? ix.getX(i + 1) : i + 1, c = ix ? ix.getX(i + 2) : i + 2;
+      const ax = p.getX(a) - x, az = p.getZ(a) - z, bx = p.getX(b) - x, bz = p.getZ(b) - z, cx = p.getX(c) - x, cz = p.getZ(c) - z;
+      const u = bx * cz - bz * cx, v = cx * az - cz * ax, w = ax * bz - az * bx, s = u + v + w;
+      if (!s || u * s < 0 || v * s < 0 || w * s < 0) continue;
+      top = max(top, (u * p.getY(a) + v * p.getY(b) + w * p.getY(c)) / s);
+    }
+    if (top - st.y > 0.6) best = min(best, top - st.y - 0.03);
+  }
+  return (model.headroom = best);
+}
+const seat_ = { hipY: 0, rake: 0, floor: 0, reach: 0, wheel: null, steer: 0, hs: 1 }, wheel_ = [0, 0, 0, 0];
+
+// 两只脚踩在哪（接地阴影用）：每只脚 [x, y, z, 朝向 x, 朝向 z, 离地多高]
+export const FEET = new Float64Array(12);
+function feet(m) {
+  for (let k = 0; k < 2; k++) {
+    const f = (k ? BI.footR : BI.footL) * 3, b = f + 3, o = k * 6;
+    const x = (P[f] + P[b]) / 2, z = (P[f + 2] + P[b + 2]) / 2, dx = P[b] - P[f], dz = P[b + 2] - P[f + 2], l = Math.hypot(dx, dz) || 1;
+    FEET[o] = m[0] * x + m[2] * z + m[3]; FEET[o + 1] = m[7]; FEET[o + 2] = m[8] * x + m[10] * z + m[11];
+    FEET[o + 3] = (m[0] * dx + m[2] * dz) / l; FEET[o + 4] = (m[8] * dx + m[10] * dz) / l;
+    FEET[o + 5] = max(0, min(P[b + 1] - rig.ballY, P[f + 1] - rig.ankle + 0.02));
+  }
+}
+
+// 入口：算一个人的姿势，写进 data（Float32Array）从 off 开始的 66 个像素
+export function poseChar(ch, body, data, off, t, dt) {
+  rig = body.rig; J = rig.J;
+  const A = ch.anim || (ch.anim = newAnim()), m = M0;
+  let hs = ch.hs;
+  const damp = r => 1 - Math.exp(-r * dt);
+  const seated = ch.state === 'seated' && ch.car;
+  // 平滑：速度、招手、腾空、伸手抓人
+  A.v += ((seated ? 0 : ch.speed) - A.v) * damp(12);
+  A.wave += ((ch.state === 'wave' ? 1 : 0) - A.wave) * damp(9);
+  A.air += ((!seated && !ch.grounded && ch.state !== 'down' ? 1 : 0) - A.air) * damp(11);
+  A.grab += ((ch.state === 'chase' && ch.speed < 1 ? 1 : 0) - A.grab) * damp(9);
+  A.down += ((ch.state === 'down' ? 1 : 0) - A.down) * damp(ch.state === 'down' ? 12 : 4);
+  A.crouch = ch.state !== 'down' && ch.fall ? Math.pow(sin(min(PI / 2, abs(ch.fall)) * 2), 0.8) || 0 : 0;
+  if (seated) {
+    const car = ch.car, cm = car.mesh;
+    cm.updateMatrix();
+    const e = cm.matrix.elements, st = (car.model && car.model.seat) || { x: 0.4, y: 0.57, z: -0.12 }, sd = ch.seatSide;
+    const D = DRIVE[car.t && car.t.style], x = st.x * sd, z = st.z, s = seat_;
+    s.rake = D ? D.rake : 0.26;
+    s.hipY = 0.055 - 0.05 * s.rake;
+    // 坐着从座椅到头顶约 0.90 米；车顶低就先往下滑一点，再不够才把人缩小一点点
+    const room = car.model && car.t.style !== 'roadster' ? headroom(car.model, st, s.rake) - 0.02 : 9, need = (s.hipY + 0.845 * cos(s.rake * 0.8)) * hs, slump = clamp(need - room, 0, 0.05);
+    if (need - slump > room) hs *= max(0.9, room / (need - slump));
+    const y = st.y - slump;
+    for (let k = 0; k < 3; k++) { m[k * 4] = e[k] * hs; m[k * 4 + 1] = e[4 + k] * hs; m[k * 4 + 2] = e[8 + k] * hs; m[k * 4 + 3] = e[k] * x + e[4 + k] * y + e[8 + k] * z + e[12 + k]; }
+    s.floor = ((D ? D.floor : st.y - 0.2) - y) / hs;
+    // 腿伸多远：座椅越低腿越直
+    s.reach = clamp(0.80 + s.floor * 0.55, 0.52, 0.74);
+    s.steer = car.steer || 0; s.hs = hs;
+    s.wheel = null;
+    if (sd > 0) {
+      const c = D ? D.c : [st.x, st.y + 0.38, st.z + 0.42];
+      wheel_[0] = 0; wheel_[1] = (c[1] - y) / hs; wheel_[2] = (c[2] - (D ? body0(car).z : st.z)) / hs; wheel_[3] = D ? D.tilt : 0.44;
+      s.wheel = wheel_;
+    }
+    solve(ch, A, t, s);
+  } else {
+    const c = cos(ch.h) * hs, s = sin(ch.h) * hs, f = ch.fall || 0, cf = cos(f), sf = sin(f);
+    // 根：Ry(朝向)·Rx(摔倒)
+    m[0] = c; m[1] = s * sf; m[2] = s * cf; m[3] = ch.x;
+    m[4] = 0; m[5] = cf * hs; m[6] = -sf * hs; m[7] = ch.y + abs(sf) * 0.13;
+    m[8] = -s; m[9] = c * sf; m[10] = c * cf; m[11] = ch.z;
+    solve(ch, A, t, null);
+    feet(m);
+  }
+  write(data, off, m);
+}
+// 建模时座椅的参考位置（车按车型长宽缩放过，方向盘跟着座椅走）
+const SEAT0 = { sedan: -0.12, hatch: -0.04, suv: -0.02, muscle: -0.3, pickup: 0, van: 1.0, sports: -0.42, gt: -0.5, super: -0.28, roadster: -0.36 };
+const body0 = car => ({ z: SEAT0[car.t.style] });
