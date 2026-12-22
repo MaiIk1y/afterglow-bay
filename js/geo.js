@@ -165,6 +165,7 @@ export function inst(scene, geo, mat, list, fn, cast = true, recv = true) {
   for (const arr of groups.values()) {
     const g = viewGeo(geo, arr.map(e => e.i));
     const m = new T.InstancedMesh(g, mat, arr.length);
+    let rmax = 0;
     box.makeEmpty();
     arr.forEach((e, j) => {
       m.setMatrixAt(j, e.m);
@@ -172,6 +173,7 @@ export function inst(scene, geo, mat, list, fn, cast = true, recv = true) {
       if (e.c != null) c.setHex(e.c).convertSRGBToLinear(); else c.setRGB(1, 1, 1);
       m.setColorAt(j, c);
       sp.copy(geo.boundingSphere).applyMatrix4(e.m);
+      rmax = Math.max(rmax, sp.radius);
       box.expandByPoint(v.copy(sp.center).addScalar(sp.radius));
       box.expandByPoint(v.copy(sp.center).addScalar(-sp.radius));
     });
@@ -179,7 +181,7 @@ export function inst(scene, geo, mat, list, fn, cast = true, recv = true) {
     m.instanceMatrix.needsUpdate = true;
     m.instanceColor.needsUpdate = true;
     m.frustumCulled = true;
-    m.userData.top = box.max.y;
+    m.userData.top = box.max.y; m.userData.reach = rmax * 320;
     m.castShadow = cast;
     m.receiveShadow = recv;
     scene.add(m);
@@ -189,11 +191,12 @@ export function inst(scene, geo, mat, list, fn, cast = true, recv = true) {
   meshes[0].chunks = meshes;
   return meshes[0];
 }
-// 完全融进天色里的分块直接不画（画了也看不见）。越高的地方空气越薄、看得越远，所以按每块最高点算
+// 完全融进天色里的分块直接不画（画了也看不见）。越高的地方空气越薄、看得越远，所以按每块最高点算；
+// 小东西（空调外机、卫星锅……）远到只剩几个像素也不画
 export function cullChunks(cam, far) {
   for (const m of CHUNKS) {
     const s = m.geometry.boundingSphere, u = m.userData;
     if (u.top === undefined) { if (!m.geometry.boundingBox) m.geometry.computeBoundingBox(); u.top = m.geometry.boundingBox.max.y; }
-    m.visible = cam.distanceTo(s.center) - s.radius < far / airDensity(cam.y, u.top) + 4;
+    m.visible = cam.distanceTo(s.center) - s.radius < Math.min(u.reach || 1e9, far / airDensity(cam.y, u.top) + 4);
   }
 }

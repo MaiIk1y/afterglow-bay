@@ -301,7 +301,7 @@ export function buildHills(scene, L) {
   const H = L.hill;
   // 地形
   const tm = terrainMat();
-  for (const g of terrainGeometries(T)) {
+  for (const g of terrainGeometries(T, 384)) {
     const m = new T.Mesh(g, tm);
     m.receiveShadow = true;
     scene.add(m);

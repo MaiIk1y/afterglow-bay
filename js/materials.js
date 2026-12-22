@@ -573,13 +573,13 @@ float hgt = vWP.y;
 float slope = 1.0 - normalize(vWN).y;
 float dcam = distance(vWP, uCam);
 vec2 wq = p + 46.0 * vec2(vn(p * 0.009) - 0.5, vn(p * 0.009 + 17.0) - 0.5);
-vec3 grass = vec3(0.12, 0.2, 0.05) * (0.8 + 0.3 * vn(p * 0.2)) * (0.9 + 0.2 * vn(p * 2.0));
-grass = mix(grass, vec3(0.2, 0.17, 0.08), smoothstep(0.55, 0.8, fbmR(wq * 0.05)) * 0.6);
+vec3 grass = vec3(0.082, 0.112, 0.036) * (0.72 + 0.5 * vn(p * 0.2)) * (0.8 + 0.4 * vn(p * 2.0));
+grass = mix(grass, vec3(0.165, 0.138, 0.066) * (0.8 + 0.4 * vn(p * 1.3 + 5.0)), smoothstep(0.42, 0.72, fbmR(wq * 0.05)) * 0.7);
 float dry = smoothstep(14.0, 60.0, hgt) * smoothstep(0.32, 0.68, fbmR(wq * 0.012 + 3.0));
-grass = mix(grass, vec3(0.26, 0.2, 0.09) * (0.85 + 0.3 * vn(p * 0.7)), dry * 0.75);
+grass = mix(grass, vec3(0.215, 0.168, 0.082) * (0.8 + 0.4 * vn(p * 0.7)), dry * 0.75);
 float shrub = smoothstep(0.47, 0.66, fbmR(wq * 0.03 + 7.0)) * (1.0 - smoothstep(0.3, 0.55, slope)) * smoothstep(1.5, 4.0, hgt);
 shrub *= 0.45 + 0.55 * smoothstep(0.3, 0.7, vn(p * 0.32));
-grass = mix(grass, vec3(0.05, 0.075, 0.032) * (0.6 + 0.8 * vn(p * 1.1)), shrub * 0.75);
+grass = mix(grass, vec3(0.036, 0.052, 0.023) * (0.6 + 0.8 * vn(p * 1.1)), shrub * 0.75);
 vec3 rock = vec3(0.16, 0.15, 0.135) * (0.7 + 0.5 * vn(p * 0.8 + hgt * 0.3)) * (0.85 + 0.3 * vn(vec2(p.x + p.y, hgt) * 2.5));
 rock = mix(rock, vec3(0.2, 0.17, 0.13), smoothstep(0.4, 0.8, vn(vec2(p.x - p.y, hgt * 2.0) * 0.3)) * 0.5);
 float rk = smoothstep(0.26, 0.45, slope + (vn(p * 0.15) - 0.5) * 0.2);
@@ -890,8 +890,8 @@ ${palm ? '' : `// 侧对着镜头的叶片会变成一条细长的怪形状：�
   float th_ = 0.1 + 0.16 * h21(floor(gl_FragCoord.xy));
   diffuseColor.a *= mix(1.0, step(th_, face_), step(vUv.x, 0.5)); }`}
 float back_ = pow(clamp(dot(V_, uSunDir), 0.0, 1.0), 4.0);
-glow += diffuseColor.rgb * vec3(1.0, 1.1, 0.5) * uSunC * back_ * 0.22;
-rough_ = 0.78;
+glow += diffuseColor.rgb * vec3(1.0, 1.1, 0.5) * uSunC * (back_ * 0.22 + 0.035);   // 逆光透亮，加上树冠里来回散射的一点光
+rough_ = 0.9;
 lampK = 0.7;`, { map: tex, alphaTest: 0.5, side: T.DoubleSide, vertexColors: true }, {
     vert: palm ? SWAY_PALM : SWAY_TREE,
     post: sh => {
@@ -903,13 +903,32 @@ lampK = 0.7;`, { map: tex, alphaTest: 0.5, side: T.DoubleSide, vertexColors: tru
   m.userData.depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking, map: tex, alphaTest: 0.5, side: T.DoubleSide });
   return m;
 }
+// 远处的树：贴片绕竖直轴转向镜头，从高处看时跟着仰起来一些；法线在贴片坐标里（x 右、y 上、z 朝镜头），这里转到世界坐标
+export function farTreeMat(tex) {
+  return patched('leaf-far', `
+vec3 V_ = normalize(vWP - uCam);
+float back_ = pow(clamp(dot(V_, uSunDir), 0.0, 1.0), 4.0);
+glow += diffuseColor.rgb * vec3(1.0, 1.1, 0.5) * uSunC * (back_ * 0.22 + 0.035);
+rough_ = 0.9;
+lampK = 0.7;`, { map: tex, alphaTest: 0.4, vertexColors: true }, {
+    vert: `
+#ifdef USE_INSTANCING
+{ vec3 f_ = cameraPosition - instanceMatrix[3].xyz;
+  float l_ = max(length(f_.xz), 0.01), e_ = clamp(f_.y / l_, -0.3, 0.8);
+  vec3 z_ = vec3(f_.x / l_, 0.0, f_.z / l_), r_ = vec3(z_.z, 0.0, -z_.x), u_ = normalize(vec3(0.0, 1.0, 0.0) - z_ * e_);
+  transformed = r_ * position.x + u_ * position.y;
+  objectNormal = normalize(r_ * normal.x + vec3(0.0, normal.y, 0.0) + z_ * normal.z);
+  vNormal = normalize((viewMatrix * vec4(objectNormal, 0.0)).xyz); }
+#endif`,
+  });
+}
 // 树皮：竖向的裂纹和斑驳
 export function barkMat() {
   return patched('bark', `
 float ang_ = atan(vLoc.z, vLoc.x);
 float bk = vn(vec2(ang_ * 2.5, vLoc.y * 1.3)) * 0.6 + vn(vec2(ang_ * 8.0, vLoc.y * 4.5)) * 0.4;
 diffuseColor.rgb *= 0.55 + 0.75 * bk;
-rough_ = 0.95;`, { color: lin(0x5e4d3e) });
+rough_ = 0.95;`, { color: lin(0x7a6a59) });
 }
 // 棕榈树干：一圈一圈的叶痕
 export function palmBarkMat() {
