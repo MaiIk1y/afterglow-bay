@@ -20,7 +20,7 @@ for i,l in enumerate(lods):
     V=q['V']+np.array([0,r['sole'],0])
     pr.obj(l,V,q['F'],m,col=col,N=q['N'],dx=i*1.0)
     if os.environ.get('HEAD'):
-        B=h.base(); P=np.load(f"/tmp/hum/work/head_{os.environ['HEAD']}.npy")+np.array([0,r['sole'],0]); W=h.weights(); F=B.faces['body']; hf=F[W[F][:,:,h.BI['head']].min(1)>0.02]
+        B=h.base(); P=np.load(f"/tmp/hum/work/head_{os.environ['HEAD']}.npy")+np.array([0,r['sole'],0]); W=h.weights(); F=B.faces['body']; import outfits as o; J={b:r['J'][b] for b in r['J']}; nf=o.neck_field(P-np.array([0,r['sole'],0]),J,front=-0.045,side=-0.005,back=-0.035,r=0.14); hf=F[(W[F][:,:,h.BI['head']].min(1)>0.02)|(nf[F].max(1)>0)]
         pr.obj('hd'+l,P,hf,pr.mat('hs'+l,pal[0],0.5),dx=i*1.0)
     print(l,len(q['F']),len(q['V']))
 ps=[]

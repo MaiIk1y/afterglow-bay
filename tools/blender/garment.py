@@ -6,7 +6,7 @@ import cloth as cl
 from carkit import sstep
 
 # 区域编号 = 调色板里的第几个颜色（游戏里每个人自己一套）
-SKIN, TOP, BOT, SHOE, SOLE, ACC, TRIM, METAL, HAIR = range(9)
+SKIN, TOP, BOT, SHOE, SOLE, ACC, TRIM, METAL, HAIR, HAT, EYE, LEG = range(12)
 
 
 def unit(v):

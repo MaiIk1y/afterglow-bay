@@ -84,6 +84,9 @@ def obj(name, V, F, material, col=None, uv=None, N=None, dx=0.0):
 
 def scene(res=(420, 640), samples=20):
     sc = rd.setup(res, samples)
+    if os.environ.get('BL_THREADS'):          # 几个任务同时跑的时候每个少占点 CPU
+        sc.render.threads_mode = 'FIXED'
+        sc.render.threads = int(os.environ['BL_THREADS'])
     for o in list(sc.objects):
         if o.type == 'LIGHT':
             bpy.data.objects.remove(o)
