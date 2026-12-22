@@ -89,14 +89,14 @@ def polyline(P, pts):
     return T, A
 
 
-def neck_field(P, J, front=0.012, side=0.05, back=0.012, r=0.12):
+def neck_field(P, J, front=0.012, side=0.036, back=0.012, r=0.12, e=2.6):
     """领口：正值在领口以上（要剪掉）。front/side/back：领口比锁骨窝 / 肩颈 / 颈椎高多少"""
     c = J['neck_01']
     yf, yb = J['clavicle_l'][1] + front, c[1] + back
     dx, dz = P[:, 0], P[:, 2] - c[2]
     ph = np.arctan2(np.abs(dx), dz)              # 0 正前，π 正后
     ym = J['neck_01'][1] - 0.035 + side
-    y = np.where(ph < np.pi / 2, yf + (ym - yf) * np.sin(ph) ** 1.6, yb + (ym - yb) * np.sin(ph) ** 1.6)
+    y = np.where(ph < np.pi / 2, yf + (ym - yf) * np.sin(ph) ** e, yb + (ym - yb) * np.sin(ph) ** 1.6)
     rr = np.hypot(dx, dz * 0.9)
     return np.minimum(P[:, 1] - y, (r - rr) * 2.0)
 
@@ -118,10 +118,10 @@ def hang(P, G, tors, J, k, ych=None, fall=0.12):
     return np.where(tors[:, None], np.stack([np.sin(th) * R, G[:, 1], zc + np.cos(th) * R], 1), G)
 
 
-def top(body, sleeve=0.62, hem=-0.01, ease=0.011, sease=0.014, straight=0.7, neck=dict(), edge=0.0115, flare=0.0, sim=dict(), open_front=None, tuck=False, cuffr=None):
-    """上衣。sleeve：袖长（1 到肘，1.93 到手腕，0.02 无袖），hem：下摆相对髋关节的高度，straight：直筒程度"""
+def top(body, sleeve=0.62, hem=-0.01, ease=0.011, sease=0.014, straight=0.7, neck=dict(), edge=0.0115, flare=0.0, sim=dict(), open_front=None, tuck=False, cuffr=None, start=0, slant=0.12):
+    """上衣。start：从第几个姿势开始裁（越大手臂越接近放下，袖子越服帖），slant：袖口外侧放长一点。sleeve：袖长（1 到肘，1.93 到手腕，0.02 无袖），hem：下摆相对髋关节的高度，straight：直筒程度"""
     S = body.suit(2)
-    P, JA = S.pa, body.JA
+    P, JA = S.seq[start], body.Js[start]
     c = body.coords(P, S.W, JA)
     n = h.vnormals(cl.smooth(P, S.F, 8), S.F)
     G = P + n * ease
@@ -137,10 +137,11 @@ def top(body, sleeve=0.62, hem=-0.01, ease=0.011, sease=0.014, straight=0.7, nec
     G = np.where((isarm & (c['t'] > 0.05))[:, None], ax + rv / rr[:, None] * np.maximum(rs, rr + ease)[:, None], G)
     tors = ~isarm & (P[:, 1] < JA['neck_01'][1] - 0.02)
     G = hang(P, G, tors, JA, straight)
-    pc = cl.Piece(G, cl.tri(S.F), S.W, dict(t=np.where(isarm, c['t'], -1.0), arm=c['arm'], ny=neck_field(P, JA, **neck), py=P[:, 1]))
+    out_ = np.where(isarm, rv[:, 0] / rr * c['side'], 0.0)       # 1 在手臂外侧，-1 在内侧
+    pc = cl.Piece(G, cl.tri(S.F), S.W, dict(out=out_, t=np.where(isarm, c['t'], -1.0), arm=c['arm'], ny=neck_field(P, JA, **neck), py=P[:, 1]))
     pc = pc.keep_neg(JA['thigh_l'][1] + hem - pc.X['py'])
     pc = pc.keep_neg(pc.X['ny'])
-    pc = pc.keep_neg(np.where(pc.X['t'] > -0.5, pc.X['t'] - sleeve, -1.0))
+    pc = pc.keep_neg(np.where(pc.X['t'] > -0.5, pc.X['t'] - sleeve - slant * pc.X['out'], -1.0))
     pc = pc.remesh(edge)
     if open_front:
         pc = pc.keep_neg(open_front(pc.V, JA))
@@ -151,7 +152,7 @@ def top(body, sleeve=0.62, hem=-0.01, ease=0.011, sease=0.014, straight=0.7, nec
     if pin is not None:
         kw['pin'] = pin(pc, JA)
     col = kw.pop('col', None)
-    seq, colF = S1.seq, [list(map(int, q)) for q in S1.F]
+    seq, colF = S1.seq[start:], [list(map(int, q)) for q in S1.F]
     if col is not None:          # 再加上已经做好的裤子（不动）
         seq = [np.concatenate([q, col.V]) for q in seq]
         colF += [[int(i) + len(S1.pr) for i in q] for q in col.F]
@@ -160,7 +161,7 @@ def top(body, sleeve=0.62, hem=-0.01, ease=0.011, sease=0.014, straight=0.7, nec
     return pc
 
 
-def trousers(body, waist=0.085, length=2.0, ease=0.006, knee=0.066, hem=0.066, slack=1.07, edge=0.011, sim=dict(), shoe=None, back=0.004):
+def trousers(body, waist=0.085, length=2.0, ease=0.006, knee=0.070, hem=0.074, slack=1.03, edge=0.011, sim=dict(), shoe=None, back=0.004):
     """长裤 / 短裤。waist：裤腰比髋关节高多少；length：1 到膝盖，2 到脚踝；knee/hem：膝盖、裤脚的最小半径；slack：裤腿多出来的长度比例"""
     S = body.suit(2)
     P, J = S.pr, body.J
