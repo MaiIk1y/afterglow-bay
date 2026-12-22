@@ -11,6 +11,7 @@ function unpack(d, uv) {
   const s = atob(d.b), u8 = new Uint8Array(s.length);
   for (let i = 0; i < s.length; i++) u8[i] = s.charCodeAt(i);
   const buf = u8.buffer;
+  d.b = '';   // 解码完就不留文本了，省内存
   return d.lod.map(({ n, i, o }) => {
     const g = new T.InstancedBufferGeometry();
     const at = (A, off, size, norm) => new T.BufferAttribute(new A(buf, off, n * size), size, norm);

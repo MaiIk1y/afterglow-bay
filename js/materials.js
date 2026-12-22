@@ -426,58 +426,6 @@ sGlow = mix(sGlow, pal(sr + 0.4) * letters * 2.4, step(0.65, fract(sk * 13.0)) *
 glow += sign_ * hasSign * uNight * sGlow;
 lampK = 1.0 - win * 0.8 - sg * 0.8;`,
 
-  // 独栋住宅：横向挂板或涂料墙、白色窗框带十字窗棂、一扇门、混凝土地基
-  house: `${WALL}
-vec3 wallC = diffuseColor.rgb;
-float siding = step(0.45, s3);
-vec2 c = vec2(along / 3.2, (y - 0.15) / 3.0);
-vec2 aa = fwidth(c) + 1e-4;
-vec2 f = fract(c), id = floor(c);
-float lod = clamp(1.8 - max(aa.x, aa.y) * 4.0, 0.0, 1.0);
-float nb = floor(faceW / 3.2);
-float off = (faceW - nb * 3.2) * 0.5;
-vec2 c2 = vec2((along - off) / 3.2, c.y);
-vec2 f2 = fract(c2), id2 = floor(c2);
-float inX = step(0.0, c2.x) * step(c2.x, nb);
-float wr = h21(id2 + vSeed * 9.1 + (fx ? 4.0 : 0.0));
-// 门：开在朝马路的那一面（标志位里存的面号，JS 按房子在街区里的位置挑的），底层正中；门两边一个开间不开窗
-float fid = fx ? (ln.x > 0.0 ? 1.0 : 3.0) : (ln.z > 0.0 ? 2.0 : 0.0);
-float doorFace = 1.0 - step(0.5, abs(fid - mod(floor(vFlags + 0.5), 4.0)));
-float door = wall * doorFace * aline(along - faceW * 0.5, 0.5) * step(y, 2.25) * step(0.15, y);
-float nearDoor = doorFace * step(id2.y, 0.5) * step(abs(off + (id2.x + 0.5) * 3.2 - faceW * 0.5), 1.45);
-float wv = wall * inX * step(0.25, wr) * step(y, vTop - 0.3) * (1.0 - door) * (1.0 - nearDoor);
-float win0 = rect(f2, vec2(0.3, 0.3), vec2(0.7, 0.78), aa);
-float fr0 = rect(f2, vec2(0.27, 0.27), vec2(0.73, 0.81), aa) - win0;
-float mun = (aline(f2.x - 0.5, 0.012) + aline(f2.y - 0.54, 0.012)) * win0;
-float win = mix(0.2, win0, lod) * wv;
-float fr = clamp(fr0 + mun, 0.0, 1.0) * wv * lod;
-vec3 wcol = wallC * (0.9 + 0.2 * vn(vec2(along, y) * 1.1));
-float board = aline(fract(y / 0.2) - 0.05, 0.03) * siding * clamp(1.0 - fwidth(y / 0.2) * 3.0, 0.0, 1.0);
-wcol *= 1.0 - board * 0.25;
-float found = wall * step(y, 0.55);
-wcol = mix(wcol, vec3(0.3, 0.3, 0.29), found);
-wcol *= baseAO;
-vec3 col = wcol;
-col = mix(col, vec3(0.8, 0.8, 0.77), fr);
-col = mix(col, vec3(0.006, 0.007, 0.008), win);
-col = mix(col, mix(vec3(0.12, 0.05, 0.025), vec3(0.03, 0.08, 0.12), step(0.5, s2)), door);
-col = mix(col, roofC, top);
-diffuseColor.rgb = col;
-rough_ = 0.85; metal_ = 0.0;
-rough_ = mix(rough_, 0.06, win);
-rough_ = mix(rough_, 0.5, door);
-// 窗后的房间
-vec3 V = normalize(vWP - uCam);
-vec3 amb = uSkyH * (1.0 - uNight) * 1.3 + 0.01;
-float lit = step(0.5, wr) * step(0.15, fract(wr * 7.0)) * uNight;
-vec3 wl = mix(vec3(1.0, 0.64, 0.34), vec3(1.0, 0.8, 0.58), step(0.7, fract(wr * 3.1)));
-vec3 inter = vec3(0.0);
-if (win * lod * uQ > 0.001) inter = interior(f2 * vec2(3.2, 3.0), vec2(3.2, 3.0), 4.0, V, -tA, wn, wr, wl, lit, amb, 0.0);
-float Fr = 0.06 + 0.94 * pow(1.0 - clamp(dot(-V, wn), 0.0, 1.0), 5.0);
-glow = mix(amb * 0.06 + wl * lit * 0.22, inter, lod * uQ) * win * (1.0 - Fr) * 0.9;
-glow += door * uNight * vec3(1.0, 0.75, 0.45) * 0.15;
-lampK = 1.0 - win * 0.8;`,
-
   // 山上的别墅：一层一个体块；每个开间按种子挑落地玻璃、实墙条窗或石材贴面，顶上一圈压顶
   villa: `${WALL}
 vec3 wallC = diffuseColor.rgb;
@@ -1004,38 +952,6 @@ diffuseColor.rgb *= mix(1.0, mix(0.8, 0.55 + 0.45 * sl, lod_), side_);
 bumpW = vec3(0.0, (sl - 0.5) * 0.6, 0.0) * side_ * lod_;
 rough_ = 0.55; metal_ = 0.45;`);
 }
-// 坡屋顶的瓦：沿坡一排排（下沿凸起、上一排压住的地方有阴影），偏红的是筒瓦，其余是沥青瓦 / 石板瓦；
-// 不用 UV，直接按世界坐标和法线算（屋面朝哪个方向都行）
-export function roofTileMat() {
-  return patched('rooftile', `
-vec3 n_ = normalize(vWN);
-float sl_ = sqrt(max(1.0 - n_.y * n_.y, 1e-4));
-float onSlope = step(0.25, n_.y) * step(n_.y, 0.985);
-vec2 dn = n_.xz / sl_;
-vec2 rd = vec2(-dn.y, dn.x);
-float rowC = vWP.y / sl_ / 0.3;
-float colC = dot(vWP.xz, rd) / 0.26 + 0.5 * mod(floor(rowC), 2.0);
-vec2 tc = vec2(colC, rowC);
-vec2 aa = fwidth(tc) + 1e-4;
-float lod = clamp(1.0 - max(aa.x, aa.y) * 1.2, 0.0, 1.0) * onSlope;
-vec2 f = fract(tc);
-vec3 base = diffuseColor.rgb;
-float clay = step(0.03, base.r - base.b * 1.3);
-float barrel = sin(f.x * 3.14159);
-float lip = smoothstep(0.0, 0.12, f.y);
-float shadowL = 1.0 - smoothstep(0.7, 1.0, f.y) * 0.5;
-float slot = (1.0 - clay) * aline(f.x - 0.5, 0.035);
-float tileV = h21(floor(tc) + 17.0);
-vec3 col = base * mix(1.0, 0.85 + 0.3 * tileV, lod);
-col *= mix(1.0, mix(0.95 - slot * 0.4, 0.72 + 0.32 * barrel, clay) * shadowL * (0.85 + 0.15 * lip), lod);
-col = mix(col, col * vec3(0.78, 0.84, 0.62), smoothstep(0.55, 0.8, fbm(vWP.xz * 0.4)) * 0.45 * onSlope);
-col *= mix(0.55, 1.0, step(0.0, n_.y));
-diffuseColor.rgb = col;
-bumpW = vec3(rd.x, 0.0, rd.y) * cos(f.x * 3.14159) * 0.35 * clay * lod + vec3(dn.x, 0.0, dn.y) * (1.0 - lip) * 0.4 * lod;
-rough_ = mix(0.88, 0.72, clay);
-lampK = 0.6;`, { vertexColors: true });
-}
-
 export function std(hex, rough = 0.8, metal = 0, extra = {}) {
   return new T.MeshStandardMaterial(Object.assign({ color: lin(hex), roughness: rough, metalness: metal }, extra));
 }
@@ -1309,4 +1225,318 @@ void main(){ if (vA < 0.01) discard; gl_FragColor = vec4(uCol, uA * vA); }`,
     depthWrite: false,
     fog: false,
   });
+}
+
+// ---------- 房屋模型（tools/blender/houses 生成，houses.js 摆放） ----------
+// 一个材质管整栋房子：每个面带材质编号（aM.x），每栋房子带自己的一套颜色（iA、iB，24 位颜色压成一个数）和伸缩量（iC.xy）。
+// aM：x 材质编号（32 以上是玻璃，减 32 是窗号），其余三个：普通面 = 环境光遮蔽、门灯亮度、空；玻璃 = 窗半宽、离窗中心的距离、离室内地面的高度（2 厘米一格）
+// aA：锚点（毫米），x += ax * (sx - 1)，z += az * (sz - 1)，见 kit.py 开头
+const KIT_DECL = `
+attribute vec4 aM; attribute vec2 aA;
+attribute vec4 iA; attribute vec4 iB; attribute vec4 iC;`;
+const KIT_WARP = `transformed.xz += aA * 0.001 * iC.xy;
+float kOpt = floor(iC.w / 4096.0 + 0.0001);
+if ((aM.x > 15.5 && aM.x < 17.5 && mod(kOpt, 2.0) < 0.5) || (aM.x > 14.5 && aM.x < 15.5 && mod(floor(kOpt * 0.5), 2.0) < 0.5)) transformed = vec3(0.0);`;
+const KIT_VERT = `
+varying vec3 vPat; varying vec4 vK; FLATV vec3 vBase; FLATV vec4 vAx; FLATV vec4 vMt;
+vec3 up3(float c){ return pow(floor(mod(vec3(c / 65536.0, c / 256.0, c), 256.0)) / 255.0, vec3(2.2)); }`;
+const KIT_MAIN = `{
+  float m = aM.x;
+  vec3 X_ = mat3(modelMatrix) * instanceMatrix[0].xyz, Z_ = mat3(modelMatrix) * instanceMatrix[2].xyz;
+  vAx = vec4(X_.x, X_.z, Z_.x, Z_.z);
+  // 屋面花纹按没伸缩的坐标画，和檐口的真瓦片对齐；别的按实际尺寸
+  vPat = m > 2.5 && m < 3.5 ? position : transformed;
+  float pk = iC.w;
+  float f1 = mod(pk, 8.0), f2 = mod(floor(pk / 8.0), 8.0), fr_ = mod(floor(pk / 64.0), 8.0), fm = mod(floor(pk / 512.0), 8.0);
+  float id = m;
+  vec3 b = vec3(0.5);
+  if (m < 0.5) { b = up3(iA.x); id = 100.0 + f1; }
+  else if (m < 1.5) { b = up3(iA.y); id = 100.0 + f2; }
+  else if (m < 2.5) b = up3(iA.w);
+  else if (m < 3.5) { b = up3(iA.z); id = 110.0 + fr_; }
+  else if (m < 4.5) b = up3(iA.w) * 0.92;
+  else if (m < 5.5) b = vec3(0.34, 0.325, 0.295);
+  else if (m < 6.5) { b = up3(iB.w); id = 104.0 + fm; }
+  else if (m < 7.5 || (m > 14.5 && m < 15.5)) b = up3(iB.x);
+  else if (m < 8.5) b = up3(iB.y);
+  else if (m < 9.5) b = vec3(0.018, 0.018, 0.02);
+  else if (m < 10.5) b = vec3(0.75, 0.6, 0.4);
+  else if (m < 11.5) b = vec3(0.23, 0.165, 0.115);
+  else if (m < 12.5) b = vec3(0.012);
+  else if (m < 13.5) b = up3(iA.w) * 0.86;
+  else if (m < 14.5) b = vec3(0.36, 0.115, 0.055);
+  else if (m < 16.5) b = vec3(0.008, 0.012, 0.024);
+  else if (m < 17.5) b = vec3(0.45);
+  else if (m < 18.5) b = vec3(0.27, 0.285, 0.3);
+  else if (m < 19.5) b = up3(iB.z);
+  else if (m < 20.5) b = vec3(0.05, 0.095, 0.022);
+  else if (m < 21.5) b = vec3(0.045, 0.028, 0.017);
+  vBase = b;
+  vMt = vec4(m > 31.5 ? 32.0 : id, m - 32.0, iC.z, 0.0);
+  vK = m > 31.5 ? vec4(aM.y * 0.02, (aM.z - 128.0) * 0.02, aM.w * 0.02, 1.0) : vec4(aM.y, aM.z, aM.w, 255.0) / 255.0;
+}`;
+const KIT_FRAG = `
+float mt = floor(vMt.x + 0.5), seed = vMt.z;
+bool isGl = mt > 31.5 && mt < 32.5;
+float ao = isGl ? 1.0 : vK.x, lampB = isGl ? 0.0 : vK.y * vK.y;
+vec3 ln = normalize(vLN), wn = normalize(vWN);
+// 面内坐标：p.x 沿水平方向，p.y 沿墙向上（屋面顺坡向上）；eW、sW 是这两个方向在世界里的朝向
+vec3 el = abs(ln.y) > 0.999 ? vec3(1.0, 0.0, 0.0) : normalize(vec3(ln.z, 0.0, -ln.x));
+vec3 sl = cross(ln, el);
+vec2 p = vec2(dot(vPat, el), dot(vPat, sl));
+#define TOW(a) vec3(vAx.x * a.x + vAx.z * a.z, a.y, vAx.y * a.x + vAx.w * a.z)
+vec3 eW = TOW(el), sW = TOW(sl);
+float y = vLoc.y;
+vec2 pw_ = fwidth(p);
+float px = max(pw_.x, pw_.y) + 1e-5;          // 一个像素盖住多少米
+float dcam = distance(vWP, uCam);
+float up_ = smoothstep(0.35, 0.8, wn.y);
+vec3 col = vBase;
+rough_ = 0.62; metal_ = 0.0;
+// 大块的深浅、雨水往下流的痕迹
+float blot = vn(p * 0.8 + seed * 31.0), strk = vn(vec2(p.x * 2.3 + seed * 9.0, y * 0.18));
+if (mt > 99.5) {
+  if (mt < 100.5) {
+    // 横向挂板：每块板下沿凸出、压着一道影子
+    float q = y / 0.168, f = fract(q), aa = fwidth(q) + 1e-4, L = clamp(1.7 - aa * 3.2, 0.0, 1.0);
+    float r = floor(q);
+    float sh = smoothstep(0.86 - aa, 0.97, f), bt = 1.0 - smoothstep(0.05, 0.07 + aa, f);
+    float jx = p.x / 3.66 + h21(vec2(r, seed * 71.0)) * 5.0;
+    float jt = aline(fract(jx) - 0.5, 0.0009) * clamp(1.4 - px * 90.0, 0.0, 1.0);
+    col *= mix(1.0, 0.95 + 0.1 * h21(vec2(r + floor(jx + 0.5) * 7.0, seed * 5.0)), L);
+    col *= 1.0 - L * (0.5 * sh + 0.35 * jt);
+    bumpW = sW * (0.07 - 0.75 * bt * (1.0 - aa)) * L;
+    col *= (0.93 + 0.12 * blot) * (1.0 - 0.1 * strk);
+  } else if (mt < 101.5) {
+    // 抹灰墙：细颗粒、手抹的起伏
+    float nr = clamp(1.35 - px * 110.0, 0.0, 1.0);
+    float g1 = vn(p * 34.0), g2 = vn(p * 34.0 + 17.3), w1 = vn(p * 3.1 + 5.0), w2 = vn(p * 3.1 + 21.0);
+    bumpW = (eW * (g1 - 0.5) + sW * (g2 - 0.5)) * 0.42 * nr + (eW * (w1 - 0.5) + sW * (w2 - 0.5)) * 0.1;
+    col *= (0.88 + 0.2 * blot) * (0.96 + 0.08 * g1 * nr) * (1.0 - 0.14 * strk * smoothstep(0.35, 0.8, vn(vec2(p.x * 0.6, seed * 50.0))));
+    rough_ = 0.88;
+  } else if (mt < 102.5) {
+    // 木瓦墙：一排排宽窄不一的木片，下沿参差
+    float q = y / 0.17, r = floor(q), aa = fwidth(q) + 1e-4, L = clamp(1.7 - aa * 3.0, 0.0, 1.0);
+    // 每 0.34 米一格，格子里再随机切成两片
+    float u = p.x / 0.34 + h21(vec2(r, 3.7)) * 9.0, i = floor(u), fx = fract(u), cut = 0.22 + 0.56 * h21(vec2(i, r + 0.5));
+    float ax_ = fwidth(u) + 1e-4, L3 = clamp(1.6 - ax_ * 3.0, 0.0, 1.0);
+    float gap = max(aline(fx - cut, 0.006), max(aline(fx, 0.006), aline(fx - 1.0, 0.006))) * L3;
+    float t = h21(vec2(i * 2.0 + step(cut, fx) + 0.3, r + seed * 40.0));
+    float lo = 0.03 + 0.07 * fract(t * 7.1), f = fract(q);
+    float sh = smoothstep(0.86 - aa, 0.99, f), bt = 1.0 - smoothstep(lo, lo + 0.02 + aa, f);
+    col *= mix(1.0, 0.86 + 0.28 * t, L * L3) * (0.95 + 0.1 * vn(vec2(p.x * 60.0, p.y * 3.0)));
+    col *= 1.0 - L * (0.42 * sh + 0.34 * gap + 0.3 * bt);
+    bumpW = (sW * (0.09 - 0.5 * bt) + eW * (fract(t * 13.0) - 0.5) * 0.1) * L;
+    rough_ = 0.85;
+  } else if (mt < 103.5) {
+    // 竖板压条
+    float q = p.x / 0.34, f = fract(q) - 0.5, aa = fwidth(q) + 1e-4, L = clamp(1.7 - aa * 3.0, 0.0, 1.0);
+    float bat = 1.0 - smoothstep(0.075, 0.075 + aa, abs(f));
+    float sd = (smoothstep(0.07, 0.085, abs(f)) - smoothstep(0.085, 0.13 + aa, abs(f)));
+    col *= 1.0 - 0.42 * sd * L;
+    col *= mix(1.0, 0.96 + 0.08 * h21(vec2(floor(q), seed * 9.0)), L) * (0.95 + 0.1 * blot);
+    bumpW = eW * sign(f) * smoothstep(0.06, 0.075, abs(f)) * bat * 0.6 * L;
+  } else if (mt < 104.5) {
+    // 红砖：错缝，砖面略有深浅，灰缝凹进去
+    vec2 b = vec2(p.x / 0.225, p.y / 0.076);
+    b.x += 0.5 * step(1.0, mod(floor(b.y), 2.0));
+    vec2 aa = fwidth(b) + 1e-4, f = fract(b);
+    float L = clamp(1.5 - max(aa.x, aa.y) * 1.3, 0.0, 1.0);
+    float br = rect(f, vec2(0.028, 0.08), vec2(0.972, 0.92), aa);
+    float t = h21(floor(b) + floor(seed * 90.0));
+    vec3 bc = col * (0.72 + 0.55 * t) * mix(vec3(1.0), vec3(0.72, 0.74, 0.82), step(0.86, fract(t * 9.0)));
+    vec3 mc = mix(vec3(0.33, 0.31, 0.28), col, 0.15);
+    col = mix(col * 0.98 + 0.012, mix(mc, bc, br), L) * (0.9 + 0.18 * blot);
+    vec2 e = (f - 0.5) * vec2(2.0, 2.0);
+    bumpW = (eW * sign(e.x) * smoothstep(0.9, 1.0, abs(e.x)) + sW * sign(e.y) * smoothstep(0.8, 1.0, abs(e.y))) * 0.5 * L;
+    rough_ = 0.9;
+  } else if (mt > 105.5 && mt < 109.5) {
+    // 鱼鳞木瓦：下沿是圆的，一排排错开
+    float q = y / 0.13, r = floor(q), f = fract(q), aa = fwidth(q) + 1e-4, L = clamp(1.6 - aa * 2.4, 0.0, 1.0);
+    float u = p.x / 0.15 + 0.5 * mod(r, 2.0), fx = fract(u) - 0.5;
+    float ed = 0.5 - sqrt(max(0.0, 0.25 - fx * fx));      // 圆弧下沿离这一排底边的高度
+    float d = f - ed;
+    float own = step(0.0, d);
+    vec2 id = own > 0.5 ? vec2(floor(u), r) : vec2(floor(u + 0.5) + 0.37, r - 1.0);
+    float t = h21(id + seed * 20.0);
+    col *= mix(1.0, 0.84 + 0.3 * t, L);
+    col *= 1.0 - 0.55 * L * (1.0 - own) * smoothstep(-0.34, 0.0, d) - 0.2 * L * own * (1.0 - smoothstep(0.0, 0.05 + aa, d));
+    bumpW = sW * (0.1 - 0.4 * own * (1.0 - smoothstep(0.0, 0.08 + aa, d))) * L;
+    rough_ = 0.7;
+  } else if (mt < 109.5) {
+    // 毛石：每排高低不同，石块长短不一
+    float k = p.y / 0.34, kr = floor(k), kf = fract(k), sp = 0.36 + 0.28 * h21(vec2(kr, seed * 3.0 + 1.0));
+    float r = kr * 2.0 + step(sp, kf);
+    float hv = kf < sp ? sp : 1.0 - sp, vy = kf < sp ? kf / sp : (kf - sp) / (1.0 - sp);
+    float ws = 0.3 + 0.2 * h21(vec2(r, 5.0));
+    float u = p.x / ws + h21(vec2(r, 2.0)) * 7.0, i = floor(u), fx = fract(u);
+    float sp2 = 0.35 + 0.3 * h21(vec2(i, r));
+    float i2 = i * 2.0 + step(sp2, fx), wx_ = fx < sp2 ? sp2 : 1.0 - sp2, vx = fx < sp2 ? fx / sp2 : (fx - sp2) / (1.0 - sp2);
+    vec2 d = min(vec2(vx, vy), 1.0 - vec2(vx, vy)) * vec2(ws * wx_, 0.34 * hv);
+    float e = min(d.x, d.y), L = clamp(1.4 - px * 22.0, 0.0, 1.0);
+    float st = smoothstep(0.004, 0.012 + px, e), t = h21(vec2(i2, r + seed * 30.0));
+    float gr = vn(p * 26.0) * 0.6 + vn(p * 9.0 + t * 30.0) * 0.4;
+    vec3 sc = col * (0.62 + 0.7 * t) * mix(vec3(1.08, 1.0, 0.9), vec3(0.88, 0.96, 1.05), fract(t * 5.3)) * (0.8 + 0.4 * gr);
+    col = mix(col * 0.92, mix(col * 0.32, sc, st), L);
+    vec2 g = vec2(vx, vy) - 0.5;
+    bumpW = ((eW * g.x + sW * g.y) * 0.5 + (eW * (vn(p * 21.0) - 0.5) + sW * (vn(p * 21.0 + 9.0) - 0.5)) * 0.9) * L * st;
+    rough_ = 0.92;
+  } else if (mt < 110.5) {
+    // 油毡瓦：一排排，瓦片深浅交错，下沿有影子
+    float q = p.y / 0.142, r = floor(q), f = fract(q), aa = fwidth(q) + 1e-4, L = clamp(1.6 - aa * 2.2, 0.0, 1.0);
+    float u = p.x / 0.21 + h21(vec2(r, 11.0)) * 13.0, i = floor(u), t = h21(vec2(i, r)), t2 = h21(vec2(floor(u * 0.37), r * 1.3 + 4.0));
+    float L2 = clamp(1.6 - fwidth(u) * 2.2, 0.0, 1.0);
+    float thick = step(0.55, t);
+    float sh = 1.0 - smoothstep(0.02, 0.1 + aa, f), sh2 = smoothstep(0.9 - aa, 1.0, f) * thick;
+    float big = vn(p * 0.55 + seed * 13.0);
+    col *= mix(1.0, 0.72 + 0.34 * t + 0.24 * t2, min(L, L2) * 0.9) * (0.66 + 0.3 * big);
+    col *= 1.0 - L * (0.38 * sh + 0.3 * sh2) * 0.9;
+    float gn = vn(p * 95.0) * clamp(1.2 - px * 160.0, 0.0, 1.0);
+    col *= 0.94 + 0.16 * gn;
+    bumpW = sW * (0.05 - 0.35 * sh) * L;
+    rough_ = 0.95;
+  } else if (mt < 111.5) {
+    // 陶土筒瓦：盖瓦一道道鼓起，仰瓦凹下去，每排压一道影子；列宽 0.24、行长 0.40 和模型里檐口的真瓦一致
+    float cx = p.x / 0.24, w = fract(cx) - 0.5, ax_ = fwidth(cx) + 1e-4, L = clamp(1.5 - ax_ * 1.6, 0.0, 1.0);
+    float cv = 1.0 - smoothstep(0.32, 0.35, abs(w));
+    float q = p.y / 0.4 + (1.0 - cv) * 0.5, f = fract(q), aa = fwidth(q) + 1e-4, L2 = clamp(1.6 - aa * 2.0, 0.0, 1.0);
+    vec2 id = vec2(floor(cx) + 0.5 * (1.0 - cv) * (w > 0.0 ? 1.0 : -1.0), floor(q));
+    float t = h21(id + 3.3), t2 = fract(t * 7.7);
+    vec3 tc = col * (0.7 + 0.5 * t);
+    tc = mix(tc, col * vec3(0.62, 0.52, 0.5), step(0.82, t2)); tc = mix(tc, col * vec3(1.35, 1.4, 1.35), step(t2, 0.14));
+    col = mix(col, tc, 0.85 * min(L, L2));
+    float sx = clamp(w / 0.34, -1.0, 1.0);
+    float slope = cv > 0.5 ? sx / sqrt(max(1.0 - sx * sx, 0.12)) : (0.5 * sign(w) - w) * 5.0;
+    bumpW = eW * clamp(slope, -1.6, 1.6) * 0.62 * L;
+    float occ = mix(0.42, 1.0, smoothstep(0.5, 0.24, abs(w)));
+    col *= mix(0.78, occ, L);
+    float ed = smoothstep(0.88 - aa, 1.0, f) + 0.6 * (1.0 - smoothstep(0.0, 0.05 + aa, f));
+    col *= 1.0 - 0.45 * ed * L2;
+    col *= 0.86 + 0.28 * vn(p * 0.7 + seed * 11.0);
+    rough_ = 0.82;
+  } else {
+    // 立边咬口的金属屋面
+    float q = p.x / 0.42, f = fract(q) - 0.5, aa = fwidth(q) + 1e-4, L = clamp(1.7 - aa * 3.0, 0.0, 1.0);
+    float rb = 1.0 - smoothstep(0.028, 0.028 + aa, abs(f));
+    float sd = (1.0 - smoothstep(0.03, 0.075 + aa, abs(f))) * (1.0 - rb);
+    col *= (1.0 - 0.4 * sd * L) * (0.95 + 0.1 * h21(vec2(floor(q), 2.0)));
+    bumpW = eW * sign(f) * rb * 0.7 * L;
+    rough_ = 0.42; metal_ = 0.35;
+  }
+  // 墙根溅上的泥水、朝天面积的灰
+  col *= mix(0.8, 1.0, smoothstep(0.25, 1.1, y + 0.25 * blot));
+} else if (isGl) {
+  col = vec3(0.012, 0.014, 0.016);
+  rough_ = 0.045; metal_ = 0.1;
+} else if (mt < 4.5) {
+  // 油漆木件：很淡的木纹和积灰
+  col *= 0.94 + 0.09 * blot;
+  col *= 1.0 - 0.1 * strk;
+  rough_ = mt > 3.5 ? 0.42 : 0.55;
+} else if (mt < 5.5 || mt > 13.5 && mt < 14.5) {
+  if (mt > 6.0) {      // 陶砖地
+    vec2 c = p / 0.3, aa = fwidth(c) + 1e-4;
+    float L = clamp(1.5 - max(aa.x, aa.y) * 1.6, 0.0, 1.0), t = h21(floor(c) + seed * 7.0);
+    float g = rect(fract(c), vec2(0.03), vec2(0.97), aa);
+    col = mix(col, mix(vec3(0.3, 0.26, 0.21), col * (0.7 + 0.6 * t), g), L);
+    rough_ = 0.7;
+  } else {             // 水泥
+    col *= (0.8 + 0.34 * vn(p * 1.4 + seed * 7.0)) * (0.92 + 0.16 * vn(p * 17.0));
+    bumpW = (eW * (vn(p * 60.0) - 0.5) + sW * (vn(p * 60.0 + 7.0) - 0.5)) * 0.25 * clamp(1.2 - px * 120.0, 0.0, 1.0);
+    rough_ = 0.9;
+    if (abs(wn.y) < 0.5) col *= mix(0.72, 1.0, smoothstep(0.0, 0.35, y + 0.1 * blot));
+  }
+} else if (mt < 8.5 || mt > 14.5 && mt < 15.5) {
+  float gr = vn(vec2(p.x * 55.0, p.y * 2.5)) * clamp(1.2 - px * 120.0, 0.0, 1.0);
+  col *= 0.92 + 0.14 * gr;
+  rough_ = 0.4;
+} else if (mt < 9.5) { rough_ = 0.45; metal_ = 0.5; }
+else if (mt < 10.5) {  // 灯罩
+  rough_ = 0.3;
+  glow = vec3(1.0, 0.62, 0.28) * (0.06 + 3.2 * uNight * step(0.22, fract(seed * 17.7)));
+} else if (mt < 11.5) {  // 木地板
+  float q = p.x / 0.135, aa = fwidth(q) + 1e-4, L = clamp(1.6 - aa * 2.4, 0.0, 1.0);
+  col *= mix(1.0, 0.82 + 0.36 * h21(vec2(floor(q), seed * 6.0)), L) * (0.9 + 0.2 * vn(vec2(p.x * 60.0, p.y * 3.0)));
+  col *= 1.0 - 0.6 * aline(fract(q) - 0.5, 0.03) * L;
+  rough_ = 0.62;
+} else if (mt < 13.5) {
+  col *= 0.95 + 0.08 * blot;
+  rough_ = 0.75;
+} else if (mt < 16.5) {  // 太阳能板
+  vec2 c = p / 0.156, aa = fwidth(c) + 1e-4;
+  float g = 1.0 - rect(fract(c), vec2(0.03), vec2(0.97), aa);
+  col += vec3(0.05, 0.055, 0.06) * g * clamp(1.5 - max(aa.x, aa.y) * 2.0, 0.0, 1.0);
+  rough_ = 0.12; metal_ = 0.35;
+} else if (mt < 18.5) { rough_ = 0.4; metal_ = 0.55; col *= 0.85 + 0.25 * vn(p * 6.0); }
+else if (mt < 19.5) { rough_ = 0.45; }
+else if (mt < 20.5) {  // 灌木、花草
+  float a = vn(p * 21.0), b = vn(p * 47.0 + 5.0), nr = clamp(1.4 - px * 26.0, 0.0, 1.0);
+  col *= mix(0.9, 0.35 + 1.3 * a * b * 1.6, nr) * (0.8 + 0.5 * h21(floor(vPat.xz * 1.7)));
+  bumpW = (eW * (a - 0.5) + sW * (b - 0.5)) * 1.4 * nr;
+  rough_ = 0.85;
+} else { col *= 0.6 + 0.8 * vn(p * 30.0); rough_ = 1.0; }
+
+// 淋雨：朝天的面和没有遮挡的墙颜色变深、变亮滑；廊檐底下是干的
+float wet = isGl ? 0.0 : uWet * smoothstep(0.45, 0.95, ao) * mix(0.45, 1.0, up_);
+col *= 1.0 - 0.38 * wet;
+rough_ = mix(rough_, mix(0.42, 0.2, up_), wet * 0.8);
+
+if (isGl) {
+  // 窗后的房间：窗帘、百叶帘；夜里一半亮灯，个别在看电视
+  float wid = floor(vMt.y + 0.5), hw = vK.x, u = vK.y, v = vK.z;
+  float wr = h21(vec2(wid * 1.37 + 0.5, seed * 91.7)), wr2 = fract(wr * 7.31), wr3 = fract(wr * 23.7);
+  vec3 V = normalize(vWP - uCam);
+  vec3 amb = uSkyH * (1.0 - uNight) * 1.3 + 0.01;
+  float lit = step(0.42, wr) * uNight * (0.65 + 0.5 * wr3);
+  vec3 wl = mix(vec3(1.0, 0.62, 0.32), vec3(1.0, 0.8, 0.58), wr2);
+  float near_ = (1.0 - smoothstep(45.0, 75.0, dcam)) * uQ;
+  float wx = clamp(u / max(hw, 0.05) * 0.5 + 0.5, 0.0, 1.0);
+  float open_ = 0.5 - 0.42 * fract(wr * 11.7);
+  float cur = step(0.3, wr2) * step(0.5, hw) * max(step(wx, open_ * 0.75), step(1.0 - open_ * 0.75, wx));
+  float bl = (1.0 - step(0.3, wr2)) * step(2.15 - 1.5 * wr3 * wr3, v);
+  float fold = 0.8 + 0.2 * sin(u * 44.0) * near_;
+  vec3 cc = mix(vec3(0.6, 0.56, 0.48), vec3(0.42, 0.45, 0.48), step(0.6, wr3)) * fold;
+  vec3 bc = vec3(0.6, 0.58, 0.54) * (0.82 + 0.18 * step(0.4, fract(v / 0.05)) * clamp(1.5 - px * 60.0, 0.0, 1.0));
+  float cover_ = max(cur, bl);
+  vec3 cvC = mix(cc, bc, bl);
+  vec3 inter = amb * 0.06 + wl * lit * 0.22;
+  if (near_ > 0.001 && cover_ < 0.5) {
+    float rw = max(hw * 2.0 + 1.5, 3.4);
+    vec3 it = interior(vec2(u + rw * 0.5, v), vec2(rw, 2.6), mix(3.4, 5.0, wr3), V, eW, wn, wr, wl, lit, amb, 0.0);
+    float tv = step(0.9, wr) * (0.6 + 0.4 * sin(uTime * 7.0 + wr * 40.0) * sin(uTime * 2.3 + wr * 11.0)) * uNight;
+    it += tv * vec3(0.1, 0.17, 0.45) * 0.6;
+    inter = mix(inter, it, near_);
+  }
+  float Fr = 0.05 + 0.95 * pow(1.0 - clamp(dot(-V, wn), 0.0, 1.0), 5.0);
+  glow = mix(inter, cvC * (amb * 0.3 + wl * lit * 0.62), cover_) * (1.0 - Fr) * 0.92;
+  bumpW = (eW * (wr - 0.5) + sW * (wr2 - 0.5)) * 0.035 + (eW * (vn(p * 2.4) - 0.5) + sW * (vn(p * 2.4 + 8.0) - 0.5)) * 0.018;
+  lampK = 0.1;
+} else {
+  glow += col * vec3(1.0, 0.6, 0.29) * lampB * 1.9 * uNight * step(0.22, fract(seed * 17.7));
+  lampK = mix(0.35, 1.0, ao);
+}
+diffuseColor.rgb = col * mix(1.0, ao, 0.18);
+kAO = mix(0.34, 1.0, ao);`;
+const kitPost = sh => {
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <uv_pars_vertex>', KIT_DECL + KIT_VERT + '\n#include <uv_pars_vertex>')
+    .replace('#include <project_vertex>', KIT_MAIN + '\n#include <project_vertex>');
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <uv_pars_fragment>', 'varying vec3 vPat; varying vec4 vK; FLATV vec3 vBase; FLATV vec4 vAx; FLATV vec4 vMt; float kAO = 1.0;\n#include <uv_pars_fragment>')
+    // 遮蔽主要压环境光，直射的阳光交给阴影贴图
+    .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= kAO; reflectedLight.indirectSpecular *= kAO;');
+};
+export function houseMat() {
+  return patched('house-kit', KIT_FRAG, {}, { vert: KIT_WARP, post: kitPost });
+}
+// 阴影贴图也要按同样的办法伸缩
+export function houseDepthMat() {
+  const m = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking });
+  m.onBeforeCompile = sh => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>' + KIT_DECL)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + KIT_WARP);
+  };
+  m.customProgramCacheKey = () => 'house-kit-depth';
+  return m;
 }

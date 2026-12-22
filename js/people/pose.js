@@ -111,11 +111,11 @@ function stepFoot(g, u) {
   const s = (u - g.D) / (1 - g.D);
   plant(g, g.D); const z1 = F.z, y1 = F.y, p1 = F.p;
   plant(g, 0); const z0 = F.z, y0 = F.y, p0 = F.p;
-  const m = -g.S / g.D * (1 - g.D), m1 = m * g.follow, m0 = m * 0.25;
+  const m = -g.S / g.D * (1 - g.D), m1 = m * g.follow, m0 = m * 0.65;   // 落地前脚已经开始往回收，不会一路蹭着地面
   const s2 = s * s, s3 = s2 * s;
   F.z = (2 * s3 - 3 * s2 + 1) * z1 + (s3 - 2 * s2 + s) * m1 + (-2 * s3 + 3 * s2) * z0 + (s3 - s2) * m0;
   const e = s2 * (3 - 2 * s);
-  F.y = lerp(y1, y0, e) + g.lift * Math.pow(sin(PI * Math.pow(s, 0.8)), 1.25) - g.dip * sin(PI * s);
+  F.y = lerp(y1, y0, e) + g.lift * Math.pow(sin(PI * Math.pow(s, 0.8)), 1.25) - g.dip * sin(PI * s) + g.clear * sin(PI * Math.pow(s, 1.7));
   F.p = lerp(p1, p0, 1 - Math.pow(1 - s, g.tuck)) + g.curl * Math.pow(sin(PI * Math.pow(s, 0.75)), 2);
 }
 const g_ = {};
@@ -132,6 +132,7 @@ function gait(v) {
   g.follow = lerp(0.45, 0.75, run);
   g.lift = lerp(0.03 * (1 - sm(0.8, 1.5, v)), 0.30 + 0.05 * clamp(v - 3.6, 0, 3), sm(1.7, 4.2, v)) * k;
   g.dip = lerp(0.008 * sm(0.9, 1.4, v), 0, run);
+  g.clear = lerp(0.040 * sm(0.2, 1.0, v), 0.03, run) * k;
   g.tuck = lerp(2.2, 1.3, run);
   g.curl = lerp(0.12, 0.75, run);
   return g;

@@ -1,11 +1,11 @@
 // 建筑细节，全部跟着建筑数据确定性地生成（同一座城每次都一样）：
 // 公寓楼的阳台（混凝土栏板或玻璃栏板）、窗下的空调外机、落水管；
 // 平屋顶的女儿墙、楼梯间、空调机组、水箱、太阳能热水器、卫星天线；高楼顶上的机房、桅杆和航空障碍灯；
-// 独栋住宅的坡屋顶（瓦面、山墙、檐板、烟囱、太阳能板）、门廊、门前小路和草坪。
+// 独栋住宅院子里的草坪、门前小路、车道、空调室外机（房子本身是模型，见 houses.js）。
 // 阳台的位置要和墙面着色器里画的阳台门对齐：两边用同一套窗格算法和同一组标志位（见 materials.js 的 normal）。
 import { mulberry32 } from './util.js';
-import { GeoBuilder, UNIT_BOX, BOX0, inst } from './geo.js';
-import { U, detailMat, parapetMat, louverMat, roofTileMat, vcMat, pavingMat, grassMat, haloMat, std, lin } from './materials.js';
+import { GeoBuilder, BOX0, inst } from './geo.js';
+import { U, detailMat, parapetMat, louverMat, pavingMat, grassMat, haloMat, std, lin } from './materials.js';
 const T = window.THREE;
 
 const fr = x => x - Math.floor(x);
@@ -161,7 +161,7 @@ export function buildDetails(scene, L, hi) {
     wall: [], para: [], metal: [], glass: [], pent: [], mast: [], red: [], path: [], lawn: [],
     ac: [], hvac: [], tank: [], bulk: [], solar: [], dish: [],
   };
-  const seeds = { tower: [], normal: [], house: [], rib: [], villa: [] };
+  const seeds = { tower: [], normal: [], rib: [], villa: [] };
   for (const b of L.bld.rib) seeds.rib.push(seedOf(b.x, b.z), 0);
   // 山上的别墅：标志位是门朝哪面；平顶一圈矮矮的压顶
   for (const b of L.bld.villa) {
@@ -300,40 +300,22 @@ export function buildDetails(scene, L, hi) {
     }
   }
 
-  // ---- 独栋住宅：门朝马路，门廊、小路、坡屋顶、烟囱 ----
-  const roofB = new GeoBuilder(), trimB = new GeoBuilder();
+  // ---- 独栋住宅（模型在 houses.js）：草坪、门前小路、车道、侧墙边的空调室外机 ----
   const lawnSeen = new Set();
-  for (let i = 0; i < L.bld.house.length; i++) {
-    const b = L.bld.house[i], rf = L.roofs[i];
-    const seed = seedOf(b.x, b.z);
-    const R = mulberry32(Math.floor(seed * 4294967296));
-    const { x0, x1, z0, z1, key } = b.lot;
+  for (const b of L.bld.house) {
+    const { x0, x1, z0, z1, key } = b.lot, h = b.hs;
     if (!lawnSeen.has(key)) {
       lawnSeen.add(key);
       K.lawn.push({ x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0, c: 0x6c8c46 });
     }
-    // 门朝离得最近的那条马路；街角的房子（两边差不多近）随机挑一边
-    const gap = [(b.z - b.d / 2) - z0, x1 - (b.x + b.w / 2), z1 - (b.z + b.d / 2), (b.x - b.w / 2) - x0];
-    const ord = [0, 1, 2, 3].sort((a, c) => gap[a] - gap[c]);
-    const fid = gap[ord[1]] - gap[ord[0]] < 3 && R() < 0.5 ? ord[1] : ord[0];
-    seeds.house.push(seed, fid);
-    const fw = faceW(b, fid), mid = fw / 2;
-    // 门前小路：从台阶通到人行道
-    const dist = gap[fid];
-    if (dist > 1.4) K.path.push(faceBox(b, fid, mid - 0.65, mid + 0.65, 1.15, dist + 0.05, 0, 0.2, 0xb8b0a4));
-    // 门廊：一级台阶、两根柱子、一块小雨棚、门边一盏壁灯
-    const add = (bx, col, emit = 0) => trimB.box(bx.x, bx.y + bx.h / 2, bx.z, bx.w, bx.h, bx.d, col, emit);
-    add(faceBox(b, fid, mid - 1.0, mid + 1.0, 0, 1.2, 0.12, 0.33), 0xa8a49c);
-    add(faceBox(b, fid, mid - 1.3, mid + 1.3, 0, 1.45, 2.45, 2.6), 0xe9e5dc);
-    for (const s of [-1, 1]) add(faceBox(b, fid, mid + s * 1.12 - 0.06, mid + s * 1.12 + 0.06, 1.2, 1.32, 0.33, 2.45), 0xe9e5dc);
-    add(faceBox(b, fid, mid + 0.7, mid + 0.86, 0, 0.1, 1.85, 2.05), 0xffd9a0, 0.6);
-    // 空调室外机：放在侧面墙根
+    const strip = (r, top, c) => { if (r.x1 - r.x0 > 0.3 && r.z1 - r.z0 > 0.3) K.path.push({ x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2, w: r.x1 - r.x0, d: r.z1 - r.z0, y: 0, h: top, c }); };
+    strip(h.path, 0.2, 0xb8b0a4);
+    if (h.drive) strip(h.drive, 0.202, 0xaaa59b);
+    const R = mulberry32(Math.floor(h.seed * 4294967296) ^ 77);
     if (R() < 0.6) {
-      const sf = (fid + (R() < 0.5 ? 1 : 3)) % 4, sw = faceW(b, sf);
-      const [x, z] = facePt(b, sf, sw * (0.2 + R() * 0.6), 0.45);
-      K.hvac.push({ x, z, y: 0.15, ry: FACE_RY[sf], s: 0.4 });
+      const sg = R() < 0.5 ? -1 : 1, [x, z] = h.at(sg * (h.FW / 2 + 0.5), -h.FD * (0.12 + R() * 0.2));
+      K.hvac.push({ x, z, y: 0.15, ry: h.ry + sg * Math.PI / 2, s: 0.4 });
     }
-    houseRoof(roofB, trimB, b, rf, R);
   }
 
   // ---- 网格 ----
@@ -356,16 +338,6 @@ export function buildDetails(scene, L, hi) {
   inst(scene, dishGeo(), dm, K.dish, kit, hi, true);
   const mastGeo = new T.CylinderGeometry(0.06, 0.16, 1, 6).translate(0, 0.5, 0);
   inst(scene, mastGeo, std(0xc8ccd0, 0.5, 0.6), K.mast, (o, m) => { o.position.set(m.x, m.y, m.z); o.scale.set(m.thin ? 0.45 : 1, m.h, m.thin ? 0.45 : 1); }, hi, false);
-  if (!roofB.empty) {
-    const m = new T.Mesh(roofB.build(), roofTileMat());
-    m.castShadow = true; m.receiveShadow = true;
-    scene.add(m);
-  }
-  if (!trimB.empty) {
-    const m = new T.Mesh(trimB.build(), vcMat('static'));
-    m.castShadow = true; m.receiveShadow = true;
-    scene.add(m);
-  }
   // 航空障碍灯：夜里一闪一闪的红灯（白天只是个暗红的小灯罩）
   const anim = [];
   if (K.red.length) {
@@ -400,45 +372,4 @@ function balcony(K, b, fid, a0, a1, y, glass) {
     K.metal.push(faceBox(b, fid, a0, a0 + 0.06, 0, D - 0.08, y + 0.98, y + 1.04, 0x9a9ea2));
     K.metal.push(faceBox(b, fid, a1 - 0.06, a1, 0, D - 0.08, y + 0.98, y + 1.04, 0x9a9ea2));
   }
-}
-
-// 独栋住宅的坡屋顶：两块有厚度的斜屋面（铺瓦）、屋脊、两头的山墙（墙色）、檐口封板、烟囱、太阳能板。
-// 先在屋顶自己的坐标系里拼（屋脊沿 x，两坡朝 ±z），再转到世界坐标
-function houseRoof(roofB, trimB, b, rf, R) {
-  const rb = new GeoBuilder(), tb = new GeoBuilder();
-  const W = rf.w, Dp = rf.d, H = rf.h, hs = Dp / 2, Ls = Math.hypot(hs, H), al = Math.atan2(H, hs), t = 0.16;
-  const Lw = W - 0.8, Sh = Dp - 0.8;
-  const trim = 0xe9e5dc;
-  for (const sg of [-1, 1]) {
-    const ny = hs / Ls, nz = (sg * H) / Ls;
-    rb.box(0, H / 2 - (ny * t) / 2, (sg * hs) / 2 - (nz * t) / 2, W, t, Ls + 0.02, rf.c, 0, 0, sg * al);
-    tb.box(0, -0.05, sg * (hs - 0.03), W, 0.2, 0.06, trim);
-  }
-  rb.box(0, H + 0.02, 0, W, 0.14, 0.3, shade(rf.c, 0.8));
-  const hc = H - t / Math.cos(al) - 0.03;
-  for (const sx of [-1, 1]) {
-    const xa = (sx * Lw) / 2;
-    tb.prism([[-Sh / 2, 0], [Sh / 2, 0], [0, hc]], Math.min(xa, xa - sx * 0.12), Math.max(xa, xa - sx * 0.12), b.c);
-    tb.box(xa + sx * 0.01, hc * 0.42, 0, 0.04, 0.45, 0.6, 0x3a3836);
-    for (const sg of [-1, 1]) tb.box(sx * (W / 2 - 0.03), H / 2 - 0.06, (sg * hs) / 2, 0.06, 0.22, Ls, trim, 0, 0, sg * al);
-  }
-  // 烟囱：靠近一头山墙，从屋里穿出屋面，高出屋脊
-  if (R() < 0.45) {
-    const cx = (R() < 0.5 ? -1 : 1) * (Lw / 2 - 0.9 - R() * 1.2), cz = (R() < 0.5 ? -1 : 1) * (0.3 + R() * 1.0);
-    const ch = H + 0.55 + R() * 0.4;
-    const brick = [0x8c4f3e, 0x7a6a5e, 0x9a5a48][Math.floor(R() * 3)];
-    tb.box(cx, (ch - 0.5) / 2, cz, 0.75, ch + 0.5, 0.6, brick);
-    tb.box(cx, ch, cz, 0.9, 0.08, 0.75, 0x55524e);
-    tb.box(cx + 0.15, ch + 0.16, cz, 0.22, 0.25, 0.22, 0x4a4744);
-  }
-  // 太阳能板：贴在一面坡上
-  if (R() < 0.22) {
-    const sg = R() < 0.5 ? -1 : 1, len = Math.min(6, Lw - 1.6), ws = Ls * 0.55;
-    const ny = hs / Ls, nz = (sg * H) / Ls, sa = Ls * 0.55;
-    const pz = (sg * hs) * (sa / Ls), py = H * (1 - sa / Ls);
-    tb.box(0, py + ny * 0.09, pz + nz * 0.09, len, 0.05, ws, 0x1b2330, 0, 0, sg * al);
-  }
-  const m = new T.Matrix4().makeRotationY(rf.rot).setPosition(rf.x, rf.base, rf.z);
-  roofB.merge(rb, m);
-  trimB.merge(tb, m);
 }

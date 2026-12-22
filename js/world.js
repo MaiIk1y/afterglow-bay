@@ -6,6 +6,7 @@ import { mulberry32, clamp } from './util.js';
 import { GeoBuilder, BOX0, inst } from './geo.js';
 import { U, buildingMat, groundMat, slabMat, grassMat, pavingMat, yardMat, vcMat, haloMat, waterMat, beamMat, std, lin } from './materials.js';
 import { buildDetails } from './details.js';
+import { planHouses, buildHouses } from './houses.js';
 import { buildFlora } from './flora.js';
 import { buildRoadMeshes } from './roadmesh.js';
 import { terrainH, onTerrain } from './terrain.js';
@@ -20,8 +21,6 @@ const PAL = {
   warm: [0xe1cdb0, 0xc58e6a, 0xe8dcc8, 0xd6a68e, 0xdcb48e, 0xb98a80, 0xd8d2c6, 0xb89a7a, 0xa4644c, 0xd4b47a],
   pastel: [0xeec3b8, 0xb9d8cc, 0xefdca6, 0xf2efe8, 0xb8d0e0, 0xeccaa8],
   house: [0xece6da, 0xd9ccb4, 0xb9c4c9, 0xd6c9a0, 0xc9a58a, 0xb7bfa8, 0xe3d3c2],
-  // 屋面：陶土红瓦、深褐、石板灰、炭黑、旧红、棕
-  roof: [0x8a4a24, 0x5a4136, 0x4f5458, 0x3a3c40, 0x7a3c22, 0x6e5040],
   ware: [0x6f8fa8, 0xb5543c, 0x8a9a7a, 0xc9b48a, 0x9aa0a6],
   cont: [0xb5432f, 0x2f6fa8, 0x3f8f5a, 0xe0b030, 0xe8e4dc, 0x707a84, 0x2a9a9a, 0xd96a2a],
   // 树叶本身的颜色在贴图里，这里只是每棵树的一点色调差别（偏黄、偏蓝绿……）
@@ -56,7 +55,7 @@ export function layout() {
   const pk = a => a[Math.floor(R() * a.length)];
   const net = buildNet();
   const L = {
-    blocks: [], cellBlk: [], bld: { tower: [], normal: [], house: [], rib: [], villa: [] }, roofs: [], props: [],
+    blocks: [], cellBlk: [], bld: { tower: [], normal: [], house: [], rib: [], villa: [] }, props: [],
     trees: [], palms: [], pines: [], lamps: [], umbrellas: [], slabs: [], grass: [], paving: [], yards: [],
     ponds: [], boxes: [], parking: [], signs: [], places: { givers: [] }, outer: [], net,
   };
@@ -265,8 +264,7 @@ export function layout() {
         const hx = b.x0 + (a + 0.5) * sw + r(-1.5, 1.5), hz = b.z0 + (q + 0.5) * sd + r(-1.5, 1.5);
         const w = Math.min(sw - 7, r(9, 12.5)), d = Math.min(sd - 7, r(8, 11)), h = R() < 0.4 ? r(6, 7) : r(3.6, 4.4);
         B('house', hx, hz, w, d, h, pk(PAL.house), 0.15, true, { lot });
-        const rot = R() < 0.5 ? 0 : Math.PI / 2;
-        L.roofs.push({ x: hx, z: hz, w: (rot ? d : w) + 0.8, d: (rot ? w : d) + 0.8, h: r(1.8, 2.8), base: 0.15 + h, c: pk(PAL.roof), rot });
+        R(); R(); R();        // 屋顶以前用掉的三个随机数：留着，后面的树和街区才不会变样
         for (let k = 0; k < 3; k++) {
           const tx = b.x0 + a * sw + r(1.5, sw - 1.5), tz = b.z0 + q * sd + r(1.5, sd - 1.5);
           if (Math.abs(tx - hx) > w / 2 + 1.6 || Math.abs(tz - hz) > d / 2 + 1.6) tree(tx, tz, r(0.8, 1.15));
@@ -721,6 +719,12 @@ function baseAt(x, z, ped, y) {
     const i = colAt(x), j = rowAt(z);
     if (i >= 0 && i < NX && j >= 0 && j < NZ) {
       const b = CB[i][j];
+      // 房子的台阶、门廊地面：只给走路的人算，够得着（不高过一步）才算
+      if (ped && b && b.pads) {
+        let h = 0;
+        for (const s of b.pads) if (s.y > h && s.y < y + 0.6 && x > s.x0 && x < s.x1 && z > s.z0 && z < s.z1) h = s.y;
+        if (h) return h;
+      }
       if (b) for (const s of b.slabs) if (x > s.x0 && x < s.x1 && z > s.z0 && z < s.z1) return 0.15;
     } else for (const s of OUTER) if (x > s.x0 && x < s.x1 && z > s.z0 && z < s.z1) return 0.15;
   }
@@ -797,6 +801,7 @@ function lampLightMap(lamps) {
 
 export function buildWorld(scene, quality) {
   const L = layout();
+  planHouses(L);          // 给每块宅地挑好房子，碰撞盒换成跟房子一样的
   for (const b of L.boxes) grid.add(b);
   CB = L.cellBlk; OUTER = L.outer; NETR = L.net;
   if (L.places.fountain) U.uPlaza.value.set(L.places.fountain.x, L.places.fountain.z);
@@ -835,14 +840,16 @@ export function buildWorld(scene, quality) {
   inst(scene, BOX0, pavingMat(), L.paving.map(s => Object.assign({ c: 0xcdb894 }, s)), (o, s) => { o.position.set(s.x, 0, s.z); o.scale.set(s.w, 0.2, s.d); }, false, true);
   inst(scene, BOX0, yardMat(), L.yards.map(s => Object.assign({ c: 0x8c8880 }, s)), (o, s) => { o.position.set(s.x, 0, s.z); o.scale.set(s.w, 0.02, s.d); }, false, true);
 
-  // 建筑：每栋楼带上种子和标志位（阳台朝向、门朝向），细节部件（阳台、空调外机、屋顶设备、坡屋顶、门廊……）按同一套规则摆
+  // 建筑：每栋楼带上种子和标志位（阳台朝向、门朝向），细节部件（阳台、空调外机、屋顶设备……）按同一套规则摆
   const det = buildDetails(scene, L, hi);
   W.anim.push(...det.anim);
-  for (const kind of ['tower', 'normal', 'house', 'rib', 'villa']) {
+  for (const kind of ['tower', 'normal', 'rib', 'villa']) {
     const g = BOX0.clone();
     g.setAttribute('iSeed', new T.InstancedBufferAttribute(new Float32Array(det.seeds[kind]), 2));
     inst(scene, g, buildingMat(kind), L.bld[kind], (o, b) => { o.position.set(b.x, b.base, b.z); o.scale.set(b.w, b.h, b.d); }, true, true);
   }
+  // 独栋住宅：Blender 脚本生成的模型
+  buildHouses(scene, L, hi);
 
   // 树：插片式树冠（阔叶树、松树、棕榈）
   buildFlora(scene, L, hi);
