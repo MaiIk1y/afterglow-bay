@@ -152,8 +152,8 @@ def atlas(path):
 
 # ---------- 头部曲面 ----------
 class Skull:
-    def __init__(self, P, L, extra=None):
-        """P：整个人的顶点（这张脸）；extra：头发要避开的其它点（衣服、肩膀）"""
+    def __init__(self, P, L, pad=0.0, neck=1.5):
+        """P：整个人的顶点（这张脸）；pad：脖子（高度 neck）以下往外让出多少，给衣服留地方"""
         B = h.base()
         S = cl.Suit(('body',), 1)
         self.L = L
@@ -174,8 +174,8 @@ class Skull:
         lo = self.V[:, 1] > L['chin'][1] - 0.30
         keep = lo & (self.ear < 0.25)
         self.kv, self.kn = self.V[keep], self.N[keep]
-        if extra is not None:
-            self.kv, self.kn = np.concatenate([self.kv, extra[0]]), np.concatenate([self.kn, extra[1]])
+        if pad:
+            self.kv = self.kv + self.kn * (pad * sstep(neck + 0.03, neck - 0.04, self.kv[:, 1]))[:, None]
         self.tree = cKDTree(self.kv)
 
     def near(self, p, k=6):
@@ -273,28 +273,24 @@ def ribbons(sk, S, width, tiles, seed=1, taper=0.6, twist=0.15, dark=0.55, nb=0.
     t = np.linspace(0, 1, m)
     w = np.broadcast_to(np.asarray(width, float).reshape(-1, 1), (n, 1)) * (1 - taper * t[None, :] ** 2) * np.interp(t, [0, 0.12, 1], [0.8, 1, 1])[None, :]
     A, Bv = S - Bt * w[..., None] / 2, S + Bt * w[..., None] / 2
-    # 中间略微拱起
-    M = S + Nn * (w[..., None] * 0.10)
-    V = np.stack([A, M, Bv], 2).reshape(-1, 3)
+    V = np.stack([A, Bv], 2).reshape(-1, 3)
     ti = r.integers(0, len(tiles), size=n)
     fl = r.uniform(size=n) < 0.5
-    UV = np.zeros((n, m, 3, 2))
+    UV = np.zeros((n, m, 2, 2))
     for k, tl in enumerate(tiles):
         s = ti == k
-        for j, u in enumerate((0.02, 0.5, 0.98)):
+        for j, u in enumerate((0.02, 0.98)):
             uu = np.where(fl[s], 1 - u, u)[:, None]
             UV[s, :, j] = uvt(tl, np.broadcast_to(uu, (s.sum(), m)), np.broadcast_to(v0 + (1 - v0) * t[None, :], (s.sum(), m)))
     sm = out * nb + Nn * (1 - nb)
-    side = np.stack([-Bt * 0.35, Bt * 0, Bt * 0.35], 2)
-    NN = sm[:, :, None, :] + side
+    NN = sm[:, :, None, :] + np.stack([-Bt * 0.35, Bt * 0.35], 2)
     NN /= np.linalg.norm(NN, axis=3, keepdims=True)
     C = np.interp(t, [0, 0.35, 1], [dark, 0.95, 1.08])[None, :, None] * (1 + r.normal(size=(n, 1, 1)) * 0.10)
-    C = np.broadcast_to(C, (n, m, 3))
+    C = np.broadcast_to(C, (n, m, 2))
     F = []
     for j in range(m - 1):
-        for c in range(2):
-            a0 = np.arange(n) * m * 3 + j * 3 + c
-            F += [np.stack([a0, a0 + 1, a0 + 4], 1), np.stack([a0, a0 + 4, a0 + 3], 1)]
+        a0 = np.arange(n) * m * 2 + j * 2
+        F += [np.stack([a0, a0 + 1, a0 + 3], 1), np.stack([a0, a0 + 3, a0 + 2], 1)]
     F = np.concatenate(F)
     # 三角形朝外
     fn = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
@@ -536,7 +532,7 @@ def messy(sk, seed=6, ln=0.085, kind='m', n=(420, 330)):
 
 def long_(sk, seed=7, ln=0.42, part=0.0, wave=0.0, n=330, kind='f', vol=0.009, tiles=('s0', 's1', 's2', 's3'), nseg=11, w=0.026, curl=0.0):
     """长发：从发缝往两边梳，沿着脸侧和脖子垂到肩膀、后背"""
-    out = [cap(sk, kind, lambda p, e: 0.006 * sstep(-0.004, 0.025, e) + 0.0008, 1000, 0.022, 0.5)]
+    out = [cap(sk, kind, lambda p, e: 0.006 * sstep(-0.004, 0.020, e) + 0.0010, 1000, 0.010, 0.5, lo=-0.005)]
     R, N = sk.roots(kind, n, seed)
     r = np.random.default_rng(seed)
     e = hairline(R, sk.L, kind)
@@ -689,7 +685,7 @@ def tube(pts, rad, seg, region, tile='solid'):
     return dict(V=V, F=F, UV=uvt(tile, u, v), N=N, C=np.full(len(V), 0.9), R=np.full(len(V), region))
 
 
-def beard(sk, P, L, layers=5, thick=0.0060, tris=560):
+def beard(sk, P, L, layers=4, thick=0.0060, tris=640):
     """络腮胡：几层贴着脸的壳，贴短毛贴图，越外层越稀"""
     import facetex as ft
     m = ft.beard_mask(sk.V, L)
@@ -715,7 +711,7 @@ def beard(sk, P, L, layers=5, thick=0.0060, tris=560):
     for i in range(layers):
         t = (i + 0.35) / layers
         tl = 'fur0' if i < 3 else 'fur1'
-        V = V2 + n2 * (A[:, 3] * t + 0.0015)[:, None] + np.array([0, -0.0035, 0.0010]) * (t * sstep(0.2, 0.8, A[:, 3] / thick))[:, None]
+        V = V2 + n2 * (A[:, 3] * t + 0.0024)[:, None] + np.array([0, -0.0035, 0.0010]) * (t * sstep(0.2, 0.8, A[:, 3] / thick))[:, None]
         out.append(dict(V=V, F=F2, UV=uvt(tl, np.clip(u + 0.013 * i, 0, 1), np.clip(v + 0.02 * i, 0, 1)), N=n2, C=np.full(len(V), 0.62 + 0.42 * t)))
     return join(out)
 

@@ -109,12 +109,12 @@ STYLE = {
     'm4': dict(hl='old', scalp=0.25, scalpc=(0.5, 0.5, 0.5), brow=(0.55, 1.05), lip=(0.92, 0.75, 0.73), stub=0.22, line=1.0, spots=1, browc=(0.80, 0.80, 0.82), seed=4),
     'm5': dict(scalpc=(0.34, 0.26, 0.21), brow=(0.85, 1.1), lip=(0.95, 0.66, 0.64), stub=1.5, beardc=(0.30, 0.22, 0.17), line=0.2, red=1.3, browc=(0.42, 0.31, 0.24), seed=5),
     'm6': dict(brow=(0.95, 1.15), lip=(0.92, 0.70, 0.68), stub=0.55, line=0.25, seed=6),
-    'f1': dict(brow=(0.75, 0.72), lip=(0.93, 0.50, 0.52), liner=0.9, blush=0.7, seed=7),
+    'f1': dict(hup=0.007, brow=(0.75, 0.72), lip=(0.93, 0.50, 0.52), liner=0.9, blush=0.7, seed=7),
     'f2': dict(scalpc=(0.45, 0.33, 0.24), brow=(0.7, 0.70), lip=(0.92, 0.52, 0.52), liner=0.8, blush=0.8, red=1.1, browc=(0.45, 0.33, 0.25), freck=0.5, seed=8),
     'f3': dict(brow=(0.85, 0.75), lip=(0.90, 0.60, 0.62), liner=1.0, blush=0.4, seed=9, dark=1),
-    'f4': dict(brow=(0.7, 0.75), lip=(0.90, 0.52, 0.52), liner=0.6, blush=0.5, line=0.4, seed=10),
+    'f4': dict(hup=0.007, brow=(0.7, 0.75), lip=(0.90, 0.52, 0.52), liner=0.6, blush=0.5, line=0.4, seed=10),
     'f5': dict(scalp=0.4, scalpc=(0.5, 0.5, 0.5), brow=(0.4, 0.75), lip=(0.92, 0.66, 0.66), liner=0.2, blush=0.5, line=1.0, spots=1, browc=(0.72, 0.68, 0.66), seed=11),
-    'f6': dict(brow=(0.9, 0.80), lip=(0.88, 0.48, 0.48), liner=1.0, blush=0.6, seed=12),
+    'f6': dict(hup=0.007, brow=(0.9, 0.80), lip=(0.88, 0.48, 0.48), liner=1.0, blush=0.6, seed=12),
 }
 
 
@@ -222,7 +222,7 @@ def paint(name, P):
     sc = st.get('scalp', 0.62)
     if sc:
         import hair as hr
-        e = hr.hairline(pos, L, st.get('hl', name[0]))
+        e = hr.hairline(pos, L, st.get('hl', name[0])) + st.get('hup', 0.0)
         e = e + 0.0035 * noise(sh, 4, sd + 50, 2) + 0.002 * noise(sh, 1.5, sd + 51, 1)
         w = sstep(-0.004, 0.012, e) * (1 - np.clip(mask('ears') * 1.4, 0, 1))
         sp = np.clip(0.85 + 0.35 * noise(sh, 1.4, sd + 52, 1), 0.2, 1.3)

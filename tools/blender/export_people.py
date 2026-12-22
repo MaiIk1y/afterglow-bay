@@ -81,3 +81,67 @@ def write(path, head, body):
         f.write(f'// 自动生成，不要手改：{head}\n')
         f.write('export default ' + json.dumps(body, ensure_ascii=False, separators=(',', ':')) + ';\n')
     print(path, os.path.getsize(path) // 1024, 'KB')
+
+
+def index(out):
+    """models.js：把所有衣服、头、帽子的数据文件汇总起来"""
+    names = sorted(f[:-3] for f in os.listdir(out) if f.endswith('.js') and f != 'index.js')
+    body = [n for n in names if n[:2] in ('m_', 'f_')]
+    head = [n[5:] for n in names if n.startswith('head_')]
+    with open(f'{out}/index.js', 'w') as f:
+        f.write('// 自动生成，不要手改：tools/blender/export_people.py\n')
+        for n in body:
+            f.write(f"import {n} from './{n}.js';\n")
+        for n in head:
+            f.write(f"import {n} from './head_{n}.js';\n")
+        f.write("import HATS from './hats.js';\n")
+        f.write(f"export const BODIES = {{ {', '.join(body)} }};\nexport const HEADS = {{ {', '.join(head)} }};\nexport {{ HATS }};\n")
+        f.write(f"export const BONES = {json.dumps(h.BONES)};\nexport const RANGE = {PS};\n")
+    print('index', body, head)
+
+
+if __name__ == '__main__':
+    # python export_people.py <衣服 pkl 文件夹> <头 pkl 文件夹> <输出 js/people/data> [只导出哪几个...]
+    import pickle
+    kits, heads, out = sys.argv[1:4]
+    only = sys.argv[4:]
+    os.makedirs(out, exist_ok=True)
+    want = lambda n: not only or n in only
+    for f in sorted(os.listdir(kits)):
+        n = f[:-4]
+        if not f.endswith('.pkl') or not want(n):
+            continue
+        r = pickle.load(open(f'{kits}/{f}', 'rb'))
+        import weights as wt
+        fix = []
+        for l in ('near', 'mid', 'far'):
+            r[l], k = wt.clean(r[l], r['J'], n in ('f_dress', 'f_skirt'))
+            fix.append(k)
+        print('  权重整理', n, fix)
+        hd, b = model(r, False, lift=r['sole'])
+        write(f'{out}/{n}.js', f'一套衣服（{n}）的近、中、远三档网格，tools/blender/wardrobe.py 建模，底模 MakeHuman（CC0）',
+              dict(j=joints(r['J'], r['sole']), sole=round(float(r['sole']), 4), lod=hd, b=b))
+    for f in sorted(os.listdir(heads)):
+        n = f[:-4]
+        if not f.endswith('.pkl') or n == 'hats' or not want(n):
+            continue
+        r = pickle.load(open(f'{heads}/{f}', 'rb'))
+        hd, b = model(r, True, ('face', 'hair', 'mid', 'far'))
+        write(f'{out}/head_{n}.js', f'一张脸和头发（{n}），tools/blender/headkit.py 建模，底模 MakeHuman（CC0）',
+              dict(j=joints(r['J'], 0.0), lod=hd, b=b))
+    if want('hats') and os.path.exists(f'{heads}/hats.pkl'):
+        r = pickle.load(open(f'{heads}/hats.pkl', 'rb'))
+        body = {}
+        for s, (hs, ln) in r.items():
+            body[s] = dict(line=[round(x, 4) for x in ln])
+            for k, q in hs.items():
+                hd, b = model(q, False)
+                body[s][k] = dict(j=joints(q['J'], 0.0), lod=hd, b=b)
+        write(f'{out}/hats.js', '帽子（警帽、棒球帽、毛线帽），男女各一套，tools/blender/headkit.py 建模', body)
+    if want('tex'):
+        import headkit as hk
+        import shutil
+        hk.face_atlas(heads, f'{out}/face.jpg')
+        shutil.copy(f'{heads}/hair.png', f'{out}/hair.png')
+        print('贴图', os.path.getsize(f'{out}/face.jpg') // 1024, os.path.getsize(f'{out}/hair.png') // 1024, 'KB')
+    index(out)
