@@ -349,7 +349,7 @@ export function buildHouses(scene, L, hi) {
 // ---------- 院子：布局 ----------
 // 每块宅地按房子分成几格，一格是一家：临街那边按房型配栅栏、矮墙、铁栏杆或绿篱（在小路、车道那里断开），两家之间从房子正面往后立木板围栏，
 // 墙根是花坛，门口是花盆，路边是信箱，侧墙边是垃圾桶。栅栏和绿篱有薄薄的碰撞盒，灌木花草没有（能踩过去）。
-// 结果放进 L.yards（每块宅地一项：solid 硬的小件，plant 植物），草坪放进 L.lawns
+// 结果放进 L.gardens（每块宅地一项：solid 硬的小件，plant 植物），草坪放进 L.lawns
 const NV = [[0, -1], [1, 0], [0, 1], [-1, 0]];      // 四边朝外的方向：−z、+x、+z、−x
 const inR = (r, x, z, m = 0) => x > r.x0 - m && x < r.x1 + m && z > r.z0 - m && z < r.z1 + m;
 // 一节长、半厚、碰撞高（矮的比看上去低一点，跳起来能翻过去；木板围栏翻不过去）
@@ -361,7 +361,7 @@ const FRONT = {
 const PETAL = [0xf4f0ea, 0xd9568a, 0xc22f4e, 0xf0b63a, 0xe9813a, 0x8a5bb8, 0xe7a3bd, 0xb23a8e];
 const LAWN = [0x66733f, 0x5f7040, 0x6e7845, 0x757644, 0x647241];
 function planYards(L) {
-  L.yards = []; L.lawns = [];
+  L.gardens = []; L.lawns = [];
   const by = new Map();
   for (const b of L.bld.house) { if (!by.has(b.lot.key)) by.set(b.lot.key, []); by.get(b.lot.key).push(b); }
   for (const [key, list] of by) {
@@ -556,7 +556,7 @@ function planYards(L) {
         for (let i = 0, n = Math.floor(r(3, 7)); i < n; i++) { const w = (i / n) * 6.283 + r(-0.3, 0.3); plant(acc2 === 'tuft' ? 'daisy' : acc2, t.x + Math.cos(w) * 0.42, t.z + Math.sin(w) * 0.42, r(0.55, 0.75), { y: 0.2, t: tint2, thin: true }); }
       }
     }
-    L.yards.push(Y);
+    L.gardens.push(Y);
   }
 }
 
@@ -749,7 +749,7 @@ function buildYards(scene, L) {
 
   // 近处：每种一张实例网格
   const fields = new Map();
-  for (const Y of L.yards) {
+  for (const Y of L.gardens) {
     Y.items = [];
     for (const set of ['solid', 'plant']) for (const it of Y[set]) {
       if (!fields.has(it.k)) fields.set(it.k, { k: it.k, plant: set === 'plant', all: 0, n: 0, dirty: false });
@@ -831,7 +831,7 @@ function buildYards(scene, L) {
     return m;
   };
   const big = new Map();
-  for (const Y of L.yards) {
+  for (const Y of L.gardens) {
     Y.mid = merge([Y], 1);
     const k = Math.floor(Y.x / 200) + ',' + Math.floor(Y.z / 200);
     if (!big.has(k)) big.set(k, []);
@@ -845,7 +845,7 @@ function buildYards(scene, L) {
     const c = camera.position, [r0, r1] = yardBand();
     pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); fr.setFromProjectionMatrix(pv);
     for (const f of fields.values()) { f.n = 0; f.dirty = false; }
-    for (const Y of L.yards) {
+    for (const Y of L.gardens) {
       const d = Math.hypot(Y.x - c.x, Y.z - c.z) - Y.r;
       if (Y.mid) Y.mid.visible = d < r1;
       if (d > r0 || !r0) continue;
