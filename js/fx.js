@@ -108,6 +108,13 @@ export class FX {
   spray(x, y, z) {
     this.soft.emit(x + rand(-0.2, 0.2), y, z + rand(-0.2, 0.2), rand(-1.2, 1.2), rand(4, 6), rand(-1.2, 1.2), rand(0.8, 1.2), 0.35, 0.6, 0.8, 0.92, 1.0, 0.6, 9, 0.2);
   }
+  // 撞断的消防栓：白花花的水柱，散开的水珠，落地溅起的水花
+  jet(x, y, z, v) {
+    const S = this.soft;
+    for (let i = 0; i < 2; i++) S.emit(x + rand(-0.05, 0.05), y + rand(0, 0.5), z + rand(-0.05, 0.05), rand(-0.3, 0.3), v * rand(0.92, 1.06), rand(-0.3, 0.3), rand(0.7, 1.0), 0.3, 0.62, 0.9, 0.95, 1.0, 0.75, 9.5, 0.1);
+    S.emit(x, y + 0.2, z, rand(-1.7, 1.7), v * rand(0.7, 1.0), rand(-1.7, 1.7), rand(1.3, 2.0), 0.2, 0.75, 0.84, 0.92, 1.0, 0.5, 9.5, 0.1);
+    if (Math.random() < 0.6) { const a = rand(0, 6.283), r = rand(0.3, 2.6); S.emit(x + Math.cos(a) * r, 0.2, z + Math.sin(a) * r, rand(-0.5, 0.5), rand(0.6, 1.8), rand(-0.5, 0.5), rand(0.25, 0.45), 0.25, 0.8, 0.88, 0.94, 1.0, 0.4, 6, 0.4); }
+  }
   explosion(x, y, z) {
     this.glow.emit(x, y + 1, z, 0, 0, 0, 0.35, 14, 22, 1, 0.85, 0.5, 1);
     for (let i = 0; i < 36; i++) {

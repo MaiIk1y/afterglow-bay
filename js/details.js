@@ -2,10 +2,11 @@
 // 公寓楼的阳台（混凝土栏板或玻璃栏板）、窗下的空调外机、落水管；
 // 平屋顶的女儿墙、楼梯间、空调机组、水箱、太阳能热水器、卫星天线；高楼顶上的机房、桅杆和航空障碍灯；
 // 独栋住宅院子里的草坪、门前小路、车道、空调室外机（房子本身是模型，见 houses.js）。
-// 阳台的位置要和墙面着色器里画的阳台门对齐：两边用同一套窗格算法和同一组标志位（见 materials.js 的 normal）。
+// 阳台的位置要和墙面着色器里画的阳台门对齐：两边用同一套窗格算法和同一组标志位（见 facade.js 的 normal）。
 import { mulberry32 } from './util.js';
 import { GeoBuilder, BOX0, inst } from './geo.js';
 import { U, detailMat, parapetMat, louverMat, pavingMat, grassMat, haloMat, std, lin } from './materials.js';
+import { uh, shopAt } from './shops.js';
 const T = window.THREE;
 
 const fr = x => x - Math.floor(x);
@@ -28,11 +29,11 @@ function faceBox(b, fid, a0, a1, o0, o1, y0, y1, c) {
 }
 const faceW = (b, fid) => (fid & 1 ? b.d : b.w);
 
-// 普通楼的窗格（和 normal 着色器同一套算法）
-function grid(b, seed) {
+// 普通楼的窗格（和 normal 着色器同一套算法）；civic：警局、医院，底层是玻璃大堂
+function grid(b, seed, civic) {
   const s1 = fr(seed * 7.31), s2 = fr(seed * 3.17), s4 = fr(seed * 23.3);
-  const shops = b.base <= 0.5 && s4 >= 0.25;
-  return { shops, gf: shops ? 4.3 : 0.9, fh: 3.0 + 0.45 * s2, bayT: 2.9 + 0.9 * s1, mg: 0.7, top: b.base + b.h };
+  const shops = !civic && b.base <= 0.5 && s4 >= 0.25;
+  return { shops, s1, gf: shops || civic ? 4.3 : 0.9, fh: 3.0 + 0.45 * s2, bayT: 2.9 + 0.9 * s1, mg: 0.7, top: b.base + b.h };
 }
 function bays(g, fw) {
   const nb = Math.max(1, Math.floor((fw - 2 * g.mg) / g.bayT));
@@ -65,6 +66,8 @@ function ring(list, b, y, h, t, c) {
     { x: b.x, z: z0 + t / 2, w: b.w, d: t, y, h, c }, { x: b.x, z: z1 - t / 2, w: b.w, d: t, y, h, c },
     { x: x0 + t / 2, z: b.z, w: t, d: b.d - 2 * t, y, h, c }, { x: x1 - t / 2, z: b.z, w: t, d: b.d - 2 * t, y, h, c });
 }
+// 砖的颜色：红砖、深红、棕、米黄、灰褐
+const BRICK = [0x9a5442, 0x7e4234, 0xa8705a, 0xb8946c, 0x7a5a4a, 0xc4a684, 0x6a4438, 0x96604a, 0xa04a3a, 0x8a7462];
 const shade = (hex, k) => {
   const c = new T.Color(hex);
   c.r = Math.min(1, c.r * k); c.g = Math.min(1, c.g * k); c.b = Math.min(1, c.b * k);
@@ -163,8 +166,9 @@ export function buildDetails(scene, L, hi) {
   };
   const seeds = { tower: [], normal: [], rib: [], villa: [] };
   for (const b of L.bld.rib) seeds.rib.push(seedOf(b.x, b.z), 0);
-  // 山上的别墅：标志位是门朝哪面；平顶一圈矮矮的压顶
+  // 天文台的展厅：标志位是门朝哪面；平顶一圈矮矮的压顶（别墅另有模型）
   for (const b of L.bld.villa) {
+    if (b.kit) continue;
     seeds.villa.push(seedOf(b.x, b.z), b.fid || 0);
     ring(K.para, b, b.base + b.h, 0.3, 0.22, 0xe6e2da);
   }
@@ -210,12 +214,36 @@ export function buildDetails(scene, L, hi) {
   }
 
   // ---- 普通楼：阳台、空调外机、落水管、屋顶 ----
+  const fronts = [], doors = [];
   for (const b of L.bld.normal) {
-    const seed = seedOf(b.x, b.z);
-    const R = mulberry32(Math.floor(seed * 4294967296));
+    const seed0 = seedOf(b.x, b.z), seed = Math.round(seed0 * 65536) / 65536;       // 传给着色器的种子取整到 1/65536：两边算出来的整数哈希才一样
+    const R = mulberry32(Math.floor(seed0 * 4294967296));
     const civic = b.kind === 'police' || b.kind === 'hospital';
-    const g = grid(b, seed);
-    let flags = 0;
+    const g = grid(b, seed, civic);
+    let flags = (g.shops ? 64 : 0) | (civic ? 1 << 17 : 0);
+    // 哪几面临街：贴着街区边、那条边又有马路（海滩一排楼朝海的那面也算）
+    const k = L.blocks.find(q => b.x > q.x0 - 5 && b.x < q.x1 + 5 && b.z > q.z0 - 5 && b.z < q.z1 + 5);
+    const edge = k ? [b.z - b.d / 2 - k.z0, k.x1 - b.x - b.w / 2, k.z1 - b.z - b.d / 2, b.x - b.w / 2 - k.x0] : [9, 9, 9, 9];
+    let nStreet = 0;
+    for (let i = 0; i < 4; i++) if (edge[i] < 3 && (k.road[i] || (b.kind === 'beach' && i === 3))) { flags |= 1 << (12 + i); nStreet++; }
+    if (!nStreet) flags |= 15 << 12;
+    // 砖墙还是涂料、窗型、窗框颜色、公寓大门在哪一头
+    const h = uh(Math.round(seed * 65536), 1001), brick = !civic && b.kind !== 'beach' && (h & 255) < 150, h1 = (h >>> 8) & 255, h2 = (h >>> 16) & 255;
+    if (b.kind === 'beach') b.c = new T.Color(b.c).lerp(new T.Color(0xe6dfd0), 0.42).getHex();       // 粉彩的墙压淡一点
+    if (brick) { flags |= 128; b.c = BRICK[(h >>> 24) % BRICK.length]; }
+    flags |= (brick ? (h1 < 120 ? 0 : h1 < 180 ? 3 : 1) : h1 < 90 ? 2 : h1 < 180 ? 1 : 0) << 8;
+    flags |= (brick ? (h2 < 90 ? 0 : h2 < 170 ? 1 : h2 < 215 ? 2 : 3) : h2 < 150 ? 0 : 1) << 10;
+    if (h & 0x10000000) flags |= 1 << 16;
+    // 底层：店面一家两个开间，单出来的开间是公寓大门；没有店的楼，临街那面中间开大门
+    const wc = lin(b.c), st = g.s1 >= 0.5 ? [wc.r * 0.5 + 0.2, wc.g * 0.5 + 0.2, wc.b * 0.5 + 0.2] : [0.42, 0.41, 0.38];
+    if (!civic) for (let fid = 0; fid < 4; fid++) {
+      if (!(flags >> (12 + fid) & 1)) continue;
+      const { nb, bay } = bays(g, faceW(b, fid));
+      if (!g.shops) { doors.push({ b, fid, a0: g.mg + (Math.floor(nb * 0.5) + 0.5) * bay, st, k: 0 }); continue; }
+      const odd = nb % 2, first = odd && flags >> 16 & 1;
+      for (let i = 0; i < nb >> 1; i++) fronts.push({ b, fid, a0: g.mg + (first + i * 2) * bay, sw: bay * 2, d: shopAt(seed, fid, i) });
+      if (odd) doors.push({ b, fid, a0: g.mg + (first ? 0.5 : nb - 0.5) * bay, st, k: 1 });
+    }
     if (!civic && R() < (b.kind === 'beach' ? 0.85 : 0.5)) {
       const f1 = b.kind === 'beach' ? 3 : Math.floor(R() * 4);
       flags |= 1 << f1;
@@ -345,7 +373,8 @@ export function buildDetails(scene, L, hi) {
       redMat.color.copy(off).lerp(on, k);
     });
   }
-  return { seeds, anim };
+  L.fronts = fronts;
+  return { seeds, anim, fronts, doors };
 }
 
 // 阳台：楼板 + 栏板（混凝土，墙色）或 玻璃栏板 + 金属扶手

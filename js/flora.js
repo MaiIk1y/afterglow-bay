@@ -274,7 +274,7 @@ function broadleaf(seed, lv) {
   if (lv) tube(wood, [0, -0.3, 0], top, 0.22, 0.13, Q.sides, bark, true);
   else {
     tube(wood, [0, -0.3, 0], [lx * 0.12, 0.35, lz * 0.12], 0.31, 0.19, Q.sides);
-    tube(wood, [lx * 0.12, 0.35, lz * 0.12], top, 0.19, 0.13, Q.sides);
+    tube(wood, [lx * 0.105, 0.3, lz * 0.105], top, 0.194, 0.13, Q.sides);      // 往下插进一截：两段的朝向略有不同，正好接在一起会露出一圈缝
     tube(wood, top, [lx * 1.4, th + 1.6, lz * 1.4], 0.11, 0.04, 6);
   }
   for (const lb of lobes.slice(1)) tube(wood, top, [lb.c[0] * 0.85, lb.c[1] - 0.2, lb.c[2] * 0.85], 0.09, 0.03, lv ? 3 : 6, bark, lv > 0);

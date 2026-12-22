@@ -1,0 +1,334 @@
+# 26 个房间的布置。用法（在本文件夹里）：python rooms.py <输出文件夹> [每像素采样] [缩小倍数] [名字…]
+# 每间渲成一张线性颜色的 .npy；再用 atlas.py 拼成图集写进 js/models/rooms.js
+import sys, os, time, math
+import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from roomkit import *
+
+WH, CR = 0xf0eee8, 0xe9e2d2
+def grid_lights(k, xs, ys, z, w=1.15, d=0.55, power=55, c=0xffffff):
+    for x in xs:
+        for y in ys: k.panel(x - w / 2, x + w / 2, y - d / 2, y + d / 2, z, power, c)
+
+# ———————————— 店铺：6.6 × 3.4，进深 5.5 ————————————
+def store(k, W, H, D):          # 便利店：冷柜、货架、收银台
+    k.shell(W, H, D, (0xeceae4, 'm'), (0xd9d7d0, 'tile'), (0xf2f1ee, 'ceil'))
+    grid_lights(k, (1.7, 4.9), (0.9, 2.7, 4.4), H, 1.2, 0.5, 50)
+    for i in range(6):          # 后墙一排饮料冷柜
+        x = 0.25 + i * 1.02; k.box(x, x + 1.0, D - 0.12, D, 0, 2.15, 0xdfe6ea); k.box(x, x + 1.0, D - 0.7, D, 0, 0.18, 0x2a2c30); k.box(x, x + 1.0, D - 0.7, D, 2.1, 2.45, 0x24603c if i % 2 else 0x2a6a44)
+        for a in (x, x + 0.95): k.box(a, a + 0.05, D - 0.7, D, 0.18, 2.1, 0x33363a)
+        for j in range(5): z = 0.24 + j * 0.37; k.box(x + 0.05, x + 0.95, D - 0.62, D - 0.1, z - 0.015, z, 0xc8ccd0); k.goods(x + 0.07, x + 0.93, D - 0.6, D - 0.3, z, 0.32, 'bottle', DRINK)
+        k.box(x + 0.07, x + 0.09, D - 0.66, D - 0.64, 0.2, 2.08, 0xffffff, 'e4'); k.lamp(x + 0.5, D - 0.72, 2.05, 0.8, 0.1, 10, 0xf2f8ff); k.box(x + 0.9, x + 0.93, D - 0.75, D - 0.7, 0.8, 1.5, 0xc0c4c8, 's')
+    k.box(0.2, W - 0.2, D - 0.72, D - 0.7, 2.18, 2.38, 0xf4f8f2, 'e1.6')
+    for x in (2.05, 3.75):      # 两排中岛货架，端头朝外
+        k.box(x - 0.42, x + 0.42, 1.7, 4.1, 0, 0.14, 0x9a9a96); k.box(x - 0.02, x + 0.02, 1.7, 4.1, 0, 1.5, 0xe2e0da)
+        for sgn in (90, -90):
+            with k.at(x, 2.9, 0, sgn):
+                for j in range(4): z = 0.16 + j * 0.34; k.box(-1.2, 1.2, -0.42, -0.02, z - 0.02, z, 0xe8e6e0); k.goods(-1.18, 1.18, -0.4, -0.06, z, 0.27)
+        with k.at(x, 1.7): k.shelf(-0.42, 0.42, -0.34, 0, 1.45, 4)
+    with k.at(0, 2.6, 0, 90): k.shelf(-1.9, 1.9, -0.4, 0, 2.0, 5)
+    k.box(4.95, 6.3, 0.9, 1.45, 0, 0.95, 0xe8e6e0); k.box(4.93, 6.32, 0.88, 1.47, 0.95, 1.0, 0x5a4a3a, 'w'); k.box(4.95, 6.3, 0.885, 0.9, 0.3, 0.6, 0xd8622a)      # 收银台
+    k.cb(5.5, 1.15, 1.0, 0.34, 0.3, 0.12, 0x2a2a2e); k.cb(5.5, 1.22, 1.12, 0.3, 0.04, 0.24, 0x1a1c20, 'g'); k.goods(5.8, 6.25, 0.95, 1.15, 1.0, 0.2); k.goods(5.0, 5.3, 0.95, 1.1, 1.0, 0.16)
+    with k.at(W, 1.2, 0, -90): k.shelf(-0.8, 0.8, -0.3, 0, 2.3, 7, 0xdedbd4, 'box', None, 1.0)
+    with k.at(W, 3.5, 0, -90): k.shelf(-1.2, 1.2, -0.4, 0, 2.0, 5)
+    for x, c in ((1.0, 0xe04a2a), (2.9, 0x2a7a4a), (4.7, 0xe8b02a)): k.box(x - 0.35, x + 0.35, 2.0, 2.01, 2.45, 2.85, c); k.box(x - 0.26, x + 0.26, 1.995, 2.0, 2.53, 2.77, 0xf6f4ee)
+
+def boutique(k, W, H, D):       # 服装店：两侧挂衣杆、中间叠衣台、橱窗模特
+    k.shell(W, H, D, (0xe8e2d6, 'plaster'), (0xb08a5e, 'plank'), (0xf2f0ea, 'm'), (0x4a5a54, 'plaster'))
+    for x in (0.9, 2.5, 4.1, 5.7):
+        for y in (0.8, 2.4, 4.0): k.spot(x, y, H, 30, 0xffe8cc)
+    k.skirt(W, D, 0xf4f0e8)
+    def rail(L, n):
+        k.rod((-L, 0, 1.75), (L, 0, 1.75), 0.015, 0x1c1c1e, 's')
+        for q in (-L, L): k.rod((q, 0, 1.75), (q, 0.28, 1.75), 0.015, 0x1c1c1e)
+        x = -L + 0.08
+        while x < L - 0.06:
+            c = mul(k.pal(CLOTH), k.R.uniform(0.8, 1.15)); h = k.R.uniform(0.72, 1.15)
+            for _ in range(k.R.randint(2, 5)):
+                t = k.R.uniform(0.02, 0.035); k.add([(x, -0.2, 1.62), (x + t, -0.2, 1.62), (x + t, 0.2, 1.62), (x, 0.2, 1.62), (x, -0.05, 1.72), (x + t, -0.05, 1.72), (x + t, 0.05, 1.72), (x, 0.05, 1.72), (x - 0.005, -0.23, 1.7 - h), (x + t + 0.01, -0.23, 1.7 - h), (x + t + 0.01, 0.23, 1.7 - h), (x - 0.005, 0.23, 1.7 - h)], [(4, 5, 6, 7), (0, 1, 5, 4), (2, 3, 7, 6), (1, 2, 6, 5), (3, 0, 4, 7), (8, 9, 1, 0), (9, 10, 2, 1), (10, 11, 3, 2), (11, 8, 0, 3)], mul(c, k.R.uniform(0.92, 1.06)))
+                x += t + 0.02
+                if x > L - 0.06: break
+            x += k.R.uniform(0.02, 0.12)
+    for y in (1.5, 3.9):
+        with k.at(0.32, y, 0, 90): rail(1.0, 20)
+        with k.at(W - 0.32, y, 0, -90): rail(1.0, 20)
+    for i in range(3):          # 后墙格架
+        x = 0.7 + i * 1.8
+        for z in (0.5, 0.95, 1.4, 1.85): k.box(x, x + 1.55, D - 0.36, D, z - 0.03, z, 0xc8a070, 'w'); k.goods(x + 0.02, x + 1.53, D - 0.33, D - 0.05, z, 0.24, 'fold' if z < 1.6 else 'shoe', CLOTH)
+        for q in (x - 0.03, x + 1.55): k.box(q, q + 0.03, D - 0.36, D, 0, 1.85, 0xc8a070, 'w')
+        k.lamp(x + 0.78, D - 0.6, 2.7, 1.3, 0.1, 22, 0xffe2c0)
+    k.table(3.3, 2.7, 1.7, 0.85, 0.8, 0xc8a070); k.goods(2.55, 4.05, 2.4, 2.65, 0.8, 0.2, 'fold', CLOTH); k.goods(2.55, 4.05, 2.75, 3.0, 0.8, 0.14, 'fold', CLOTH)
+    k.sofa(1.5, 1.7, 1.3, 180, 0xc8b8a0); k.plant(6.1, 1.3, 1.6, 0xe8e6e0)      # 模特在 displays.py 的橱窗陈列里
+    for x in (1.2, 5.4): k.lamp(x, 0.3, 3.2, 1.2, 0.2, 30, 0xfff0e0)
+
+def cafe(k, W, H, D):           # 咖啡馆：木墙、吧台、黑板菜单、小圆桌
+    k.shell(W, H, D, (0xd9cdb8, 'plaster'), (0x8a6a48, 'plank'), (0x3a3632, 'm'), (0x9a5a44, 'brick'), (0x6a4a30, 'panelw'))
+    k.box(1.9, 6.3, 3.6, 4.25, 0, 1.05, 0x5a3c26, 'panelw'); k.box(1.86, 6.34, 3.55, 4.3, 1.05, 1.1, 0xe6e0d4, 'marble')
+    for i in range(11): k.box(1.95 + i * 0.4, 2.3 + i * 0.4, 3.585, 3.6, 0.12, 0.98, 0x6e4a2e, 'w')
+    k.box(2.1, 3.7, 3.65, 4.15, 1.1, 1.52, 0xd8e2e6, 'g'); k.goods(2.15, 3.65, 3.62, 3.65, 1.14, 0.2, 'bread', BREAD); k.goods(2.15, 3.65, 3.62, 3.65, 1.32, 0.18, 'bread', BREAD); k.box(2.08, 3.72, 3.6, 4.2, 1.52, 1.55, 0x222222)
+    k.cb(4.9, 3.95, 1.1, 0.85, 0.5, 0.42, 0xb8bcc0, 's'); k.cb(4.9, 3.72, 1.2, 0.7, 0.06, 0.1, 0x202022); k.cb(4.9, 3.95, 1.52, 0.8, 0.45, 0.03, 0x2a2a2c)
+    for i in range(6): k.cyl(4.6 + i * 0.12, 3.85, 1.55, 1.63, 0.035, 0xf2efe8, 'g', 10)
+    k.cb(5.8, 3.9, 1.1, 0.3, 0.28, 0.3, 0x2a2a2e)
+    for i in range(3): x = 2.2 + i * 1.4; k.box(x, x + 1.25, D - 0.05, D - 0.02, 1.95, 2.85, 0x1c201e); k.box(x - 0.03, x + 1.28, D - 0.03, D, 1.92, 2.88, 0x8a6240, 'w'); [k.box(x + 0.1, x + 0.1 + k.R.uniform(0.3, 0.95), D - 0.056, D - 0.05, 2.7 - j * 0.12, 2.73 - j * 0.12, 0xe8e6de) for j in range(6)]
+    for z in (1.35, 1.65): k.box(2.0, 6.2, D - 0.28, D, z - 0.03, z, 0x8a6240, 'w'); k.goods(2.1, 6.1, D - 0.25, D - 0.05, z, 0.24, 'bottle', DRINK + [0xf2efe8] * 4)
+    for x in (2.5, 3.5, 4.5, 5.5): k.pendant(x, 3.75, 2.1, H, 0.16, 0x1e1e20, 30)
+    for x, y in ((1.0, 1.0), (1.2, 2.5), (3.2, 1.7), (5.4, 1.2)):
+        k.rtable(x, y, 0.34); k.chair(x - 0.55, y, 90); k.chair(x + 0.55, y, -90); k.pendant(x, y, 2.05, H, 0.15, 0xc8a878, 22); k.cyl(x + 0.1, y, 0.74, 0.82, 0.04, 0xf4f2ec, 'g', 10)
+    with k.at(0, 2.6, 0, 90): k.box(-1.8, 1.8, -0.45, 0, 0, 0.46, 0x5a3c26, 'w'); k.box(-1.8, 1.8, -0.1, 0, 0.46, 0.95, 0x7a3a2a); [k.frame(-1.2 + i * 1.2, 1.8, 0.6, 0.75, 0) for i in range(3)]
+    k.plant(0.45, 4.9, 1.9, 0x9a5a3a); k.plant(6.2, 0.5, 1.3); k.lamp(3.3, 1.8, H - 0.1, 5, 2.5, 60, 0xffe0b8)
+
+def noodle(k, W, H, D):         # 面馆：方桌、条凳、灯笼、明档厨房
+    k.shell(W, H, D, (0xe2d4b8, 'plaster'), (0x6a5a4c, 'tile'), (0x4a3626, 'panelw'), (0xe2d4b8, 'plaster'), (0x7a2a20, 'panelw'), (0x7a2a20, 'panelw'))
+    k.box(0, W, D - 0.9, D - 0.8, 0, 1.05, 0x5a3422, 'panelw'); k.box(0, W, D - 1.0, D - 0.7, 1.05, 1.1, 0x9a6a40, 'w'); k.box(0, W, D - 0.95, D - 0.85, 2.15, H, 0x5a3422, 'panelw')
+    k.box(0.05, W - 0.05, D - 0.05, D, 1.1, 2.15, 0xd8dcdc, 'subway'); k.lamp(W / 2, D - 0.5, 2.1, 5, 0.3, 60, 0xfff4e4)
+    for i in range(8): k.box(0.35 + i * 0.76, 1.0 + i * 0.76, D - 0.97, D - 0.955, 1.82, 2.15, 0x8a2a22 if i % 2 else 0xefe6d2)      # 门帘
+    for x in (1.2, 2.2, 4.4): k.cyl(x, D - 0.45, 1.1, 1.42, 0.2, 0xb8bcc0, 's'); k.cyl(x, D - 0.45, 1.42, 1.44, 0.21, 0x8a8e92, 's')
+    k.goods(3.0, 4.0, D - 0.3, D - 0.1, 1.1, 0.3, 'bottle'); k.goods(5.0, 6.4, D - 0.3, D - 0.1, 1.1, 0.12, 'bread', [0xf4f2ec, 0xe8e4da, 0x6a8ab0])
+    for i in range(9): k.box(0.5 + i * 0.66, 0.72 + i * 0.66, D - 0.965, D - 0.95, 2.35, 3.05, 0xf0e2bc); [k.box(0.57 + i * 0.66, 0.65 + i * 0.66, D - 0.97, D - 0.965, 2.95 - j * 0.13, 3.02 - j * 0.13, 0x5a1a14) for j in range(4)]
+    for x in (1.25, 3.3, 5.35):
+        for y in (1.1, 2.9):
+            k.table(x, y, 1.15, 0.7, 0.75, 0x8a5a34); [k.stool(x + a, y + b) for a in (-0.32, 0.32) for b in (-0.62, 0.62)]
+            k.cyl(x - 0.35, y, 0.75, 0.88, 0.04, 0x8a5a34); k.cyl(x - 0.2, y, 0.75, 0.87, 0.028, 0x8a1f1a, 'g'); k.cyl(x + 0.2, y - 0.1, 0.75, 0.82, 0.09, 0xf2eee4, 'g')
+            k.rod((x, y, 2.5), (x, y, H), 0.006, 0x222222); k.ball(x, y, 2.3, 0.2, 0.2, 0.2, 0xe04a28, 'e2.2', 18, 10); k.cyl(x, y, 2.08, 2.12, 0.08, 0x2a1a10); k.cyl(x, y, 2.48, 2.52, 0.08, 0x2a1a10); k.lamp(x, y, 2.05, 0.3, 0.3, 32, 0xffc890)
+    with k.at(0, 2.6, 0, 90): [k.frame(-1.3 + i * 1.3, 1.75, 0.7, 0.9, 0, 0x2a1a10) for i in range(3)]
+    k.lamp(W / 2, 1.8, H - 0.05, 5, 3, 45, 0xffdcb0); k.plant(6.2, 0.45, 1.2, 0x4a6a8a)
+
+def books(k, W, H, D):          # 书店：顶天立地的书架、中间书台
+    k.shell(W, H, D, (0xd8c8a8, 'plaster'), (0x8a5f3c, 'plank'), (0xefe9dc, 'm')); wd = 0x6a4426
+    for i in range(4): k.shelf(0.1 + i * 1.6, 1.68 + i * 1.6, D - 0.34, D, 2.75, 8, wd, 'book', BOOK, 0.15)
+    for sgn, x in ((90, 0), (-90, W)):
+        with k.at(x, 2.9, 0, sgn): [k.shelf(-2.2 + i * 1.5, -0.72 + i * 1.5, -0.32, 0, 2.75, 8, wd, 'book', BOOK, 0.15) for i in range(3)]
+    for x, y in ((2.0, 1.6), (4.6, 1.6), (3.3, 3.4)):
+        k.box(x - 0.8, x + 0.8, y - 0.45, y + 0.45, 0, 0.62, 0x5a3a20, 'w'); k.box(x - 0.86, x + 0.86, y - 0.5, y + 0.5, 0.62, 0.67, 0x8a5a34, 'w')
+        for i in range(5):
+            for j in range(3): c = k.pal(BOOK + PACK); n = k.R.randint(1, 5); k.cb(x - 0.66 + i * 0.33, y - 0.3 + j * 0.3, 0.67, 0.2, 0.25, 0.028 * n, mul(c, 0.9), 'm', k.R.uniform(-4, 4)); k.cb(x - 0.66 + i * 0.33, y - 0.3 + j * 0.3, 0.67 + 0.028 * n, 0.12, 0.05, 0.002, 0xf4f0e4)
+        k.goods(x - 0.5, x + 0.5, y + 0.1, y + 0.28, 0.67, 0.3, 'book', BOOK)
+    for x in (1.3, 3.3, 5.3):
+        for y in (1.1, 3.0): k.pendant(x, y, 2.45, H, 0.24, 0x2a5a44, 45, 0xffdca8, 0.14)
+    k.lamp(W / 2, 2.6, H - 0.05, 5, 4, 60, 0xffe8c8); k.box(5.7, 5.76, 4.1, 4.9, 0, 2.6, wd); k.box(5.4, 5.46, 4.1, 4.9, 0, 0.02, wd)
+
+def salon(k, W, H, D):          # 理发店：镜子、理发椅、黑白格地板
+    k.shell(W, H, D, (0xf0eeea, 'plaster'), (0xece9e2, 'check'), (0xf4f3f0, 'm'), (0x2f4a52, 'plaster'))
+    for i in range(4):
+        x = 0.95 + i * 1.57; k.box(x - 0.5, x + 0.5, D - 0.06, D - 0.03, 1.0, 2.35, 0xf4f4f2, 'mirror'); k.box(x - 0.55, x + 0.55, D - 0.04, D, 0.95, 2.4, 0x1c1c1e); k.box(x - 0.54, x - 0.5, D - 0.09, D - 0.03, 1.0, 2.35, 0xfff2dc, 'e5'); k.box(x + 0.5, x + 0.54, D - 0.09, D - 0.03, 1.0, 2.35, 0xfff2dc, 'e5')
+        k.box(x - 0.55, x + 0.55, D - 0.36, D, 0.82, 0.88, 0x9a6a40, 'w'); k.goods(x - 0.5, x + 0.5, D - 0.3, D - 0.1, 0.88, 0.22, 'bottle', DRINK); k.lamp(x, D - 0.5, 2.3, 1, 0.1, 25, 0xfff0dc)
+    def bchair(x, y, rz):
+        with k.at(x, y, 0, rz):
+            k.cyl(0, 0, 0, 0.05, 0.32, 0xc0c4c8, 's', 24); k.cyl(0, 0, 0.05, 0.42, 0.06, 0xc0c4c8, 's'); k.box(-0.28, 0.28, -0.3, 0.26, 0.42, 0.56, 0x16161a, 'g'); k.box(-0.26, 0.26, 0.2, 0.32, 0.56, 1.15, 0x16161a, 'g'); k.box(-0.14, 0.14, 0.24, 0.32, 1.18, 1.36, 0x16161a, 'g')
+            for q in (-0.31, 0.31): k.box(q - 0.04, q + 0.04, -0.28, 0.2, 0.7, 0.76, 0x16161a, 'g'); k.rod((q, 0, 0.5), (q, 0, 0.7), 0.02, 0xc0c4c8, 's')
+            k.box(-0.2, 0.2, -0.62, -0.5, 0.18, 0.22, 0xc0c4c8, 's')
+    for i in range(4): bchair(0.95 + i * 1.57, D - 1.25, 170 + i * 8)
+    k.box(0.15, 0.6, 0.6, 3.0, 0, 0.45, 0x2a2a2e); k.box(0.05, 0.2, 0.6, 3.0, 0.45, 0.95, 0x2a2a2e)      # 等位沙发
+    k.box(4.7, 6.2, 0.9, 1.4, 0, 1.05, 0xf0eee8, 'g'); k.box(4.65, 6.25, 0.85, 1.45, 1.05, 1.1, 0x9a6a40, 'w'); k.monitor(5.4, 1.2, 1.1, 0.42, 180, 0xffffff, False); k.plant(6.25, 2.0, 1.5)
+    with k.at(W, 3.0, 0, -90): k.shelf(-0.7, 0.7, -0.26, 0, 2.0, 5, 0xe8e4da, 'bottle', DRINK, 0.4)
+    with k.at(0, 1.8, 0, 90): [k.frame(-0.8 + i * 0.85, 1.85, 0.6, 0.8, 0) for i in range(3)]
+    for x in (1.2, 3.3, 5.4):
+        for y in (1.0, 2.8): k.panel(x - 0.5, x + 0.5, y - 0.12, y + 0.12, H, 45, 0xfff8f0)
+
+def laundry(k, W, H, D):        # 自助洗衣房：两排不锈钢滚筒机
+    k.shell(W, H, D, (0xe6eef0, 'plaster'), (0xc8d0d2, 'tile'), (0xf2f2f0, 'ceil'), (0x3a7a96, 'plaster'))
+    def washer(x, z, r=0.2, w=0.68, h=0.86, c=0xc4c8cc):
+        k.box(x - w / 2 + 0.01, x + w / 2 - 0.01, -0.7, 0, z, z + h - 0.02, c, 's'); k.box(x - w / 2 + 0.03, x + w / 2 - 0.03, -0.712, -0.7, z + h - 0.17, z + h - 0.05, 0x20242a); k.box(x + 0.02, x + 0.2, -0.716, -0.712, z + h - 0.14, z + h - 0.09, 0x7ac8f0, 'e1.5')
+        k.disc(x, -0.74, z + h * 0.42, r + 0.05, 0xe8eaec, 's', 0.04); k.disc(x, -0.75, z + h * 0.42, r, 0x14181c, 'g', 0.02); k.disc(x + 0.03, -0.752, z + h * 0.38, r * 0.6, k.pal([0x6a7a8a, 0x8a4a4a, 0xd8d8d2, 0x3a4a6a]), 'm', 0.005)
+        k.box(x + r + 0.02, x + r + 0.05, -0.78, -0.74, z + h * 0.42 - 0.07, z + h * 0.42 + 0.07, 0x2a2c30)
+    with k.at(0, D): [washer(0.55 + i * 0.69, z) for i in range(9) for z in (0.12, 1.0)]; k.box(0.2, 6.4, -0.72, 0, 0, 0.12, 0x5a6268); k.box(0.2, 6.4, -0.6, 0, 1.86, 1.98, 0x2f6a84)
+    with k.at(W, 2.5, 0, -90): [washer(-1.6 + i * 0.8, 0.12, 0.27, 0.78, 1.25, 0xb8bcc0) for i in range(5)]; k.box(-2, 2, -0.72, 0, 0, 0.12, 0x5a6268)
+    k.table(2.6, 2.5, 2.4, 0.8, 0.88, 0xf2f2ee, 0x8a8e92, 'g'); k.cyl(1.9, 2.5, 0.88, 1.12, 0.22, 0xe8eaec, 'm', 20, 0.28); k.goods(2.4, 3.6, 2.35, 2.6, 0.88, 0.16, 'fold', CLOTH)
+    with k.at(0, 2.2, 0, 90):
+        for i in range(5): k.box(-1.5 + i * 0.58, -1.04 + i * 0.58, -0.5, -0.06, 0.42, 0.46, 0xe07a2a if i % 2 else 0xf0eee8, 'g'); k.box(-1.5 + i * 0.58, -1.04 + i * 0.58, -0.1, -0.06, 0.46, 0.85, 0xe07a2a if i % 2 else 0xf0eee8, 'g'); k.rod((-1.27 + i * 0.58, -0.28, 0), (-1.27 + i * 0.58, -0.28, 0.42), 0.02, 0x8a8e92, 's')
+        k.box(-1.6, 1.4, -0.03, 0, 1.4, 2.2, 0xf6f6f2); [k.box(-1.45 + i * 0.95, -0.7 + i * 0.95, -0.035, -0.03, 1.5, 2.1, c) for i, c in enumerate((0x2f7a9a, 0xe8a02a, 0x3a8a5a))]
+    with k.at(4.6, 1.2, 0, 20): k.box(-0.35, 0.35, -0.25, 0.25, 0.3, 0.7, 0xb8c0c4, 's'); k.rod((0.33, 0, 0.7), (0.33, 0, 1.6), 0.015, 0xb8bcc0, 's'); k.rod((-0.33, 0, 1.6), (0.33, 0, 1.6), 0.015, 0xb8bcc0, 's')
+    grid_lights(k, (1.2, 3.3, 5.4), (0.9, 2.6, 4.2), H, 1.15, 0.3, 45, 0xf0f8ff)
+
+def pharmacy(k, W, H, D):       # 药房：浅色货架、发光柜台
+    k.shell(W, H, D, (0xf2f5f4, 'm'), (0xe2e6e6, 'bigtile'), (0xf6f6f4, 'ceil'))
+    k.box(1.0, 5.6, 3.7, 4.2, 0, 1.0, 0xf6f8f8, 'g'); k.box(0.95, 5.65, 3.65, 4.25, 1.0, 1.05, 0x3a9a6a, 'g'); k.box(1.2, 5.4, 3.69, 3.7, 0.25, 0.75, 0xdff4e8, 'e1.4')
+    for i in range(4): k.shelf(0.3 + i * 1.52, 1.78 + i * 1.52, D - 0.34, D, 2.35, 7, 0xf4f6f6, 'box', MED, 0.2)
+    k.box(0.2, 6.4, D - 0.4, D, 2.4, 2.85, 0x2f8f62, 'g'); k.box(3.2, 3.4, D - 0.42, D - 0.4, 2.47, 2.78, 0xffffff, 'e3'); k.box(3.145, 3.455, D - 0.42, D - 0.4, 2.57, 2.68, 0xffffff, 'e3')
+    for sgn, x in ((90, 0), (-90, W)):
+        with k.at(x, 1.9, 0, sgn): k.shelf(-1.5, 0, -0.35, 0, 2.1, 6, 0xf4f6f6, 'box', MED); k.shelf(0.02, 1.5, -0.35, 0, 2.1, 6, 0xf4f6f6, 'bottle', MED); k.box(-1.5, 1.5, -0.36, 0, 2.1, 2.35, 0x2f8f62, 'g')
+    k.box(2.4, 4.2, 1.7, 2.3, 0, 0.3, 0xdfe5e5); [k.box(2.4, 4.2, 1.7, 2.3, z - 0.02, z, 0xf4f6f6) for z in (0.32, 0.62, 0.92)]; [k.goods(2.42, 4.18, 1.72, 1.95, z, 0.26, 'box', MED) for z in (0.32, 0.62, 0.92)]; k.box(2.4, 4.2, 1.98, 2.02, 0.3, 1.3, 0xf4f6f6)
+    k.monitor(2.0, 3.95, 1.05, 0.42, 180, 0xffffff, False); k.monitor(4.6, 3.95, 1.05, 0.42, 180, 0xffffff, False); k.plant(6.2, 4.4, 1.3, 0xf0f0ee)
+    grid_lights(k, (1.2, 3.3, 5.4), (0.9, 2.7, 4.5), H, 1.15, 0.55, 42, 0xf6fbff)
+
+def gadgets(k, W, H, D):        # 电器店：一墙电视、展示台、线条灯
+    k.shell(W, H, D, (0x3a3e44, 'plaster'), (0x8a8c8e, 'bigtile'), (0x1c1e20, 'm'), (0x24272c, 'plaster'))
+    def tv(x, z, w, on):
+        h = w * 0.56; k.box(x - w / 2, x + w / 2, D - 0.08, D - 0.02, z, z + h, 0x08080a, 'g'); y = D - 0.085; a, b = x - w / 2 + 0.02, x + w / 2 - 0.02; sky, hill, sea = on
+        k.box(a, b, y, y + 0.004, z + h * 0.42, z + h - 0.02, sky, 'e1.6'); k.box(a, b, y, y + 0.004, z + 0.02, z + h * 0.42, sea, 'e1.2'); k.ball(x + w * 0.12, y, z + h * 0.42, w * 0.22, 0.004, h * 0.26, hill, 'e0.9'); k.disc(x - w * 0.22, y - 0.003, z + h * 0.68, h * 0.09, 0xfff0c0, 'e3', 0.002)
+    T = [(0xf2a070, 0x5a3a5a, 0x6a5a8a), (0x6ab0e8, 0x2f6a3a, 0x2a6a9a), (0x9ac8f0, 0x7a8a9a, 0x3a8a6a), (0xf0c890, 0x8a4a2a, 0xc89a5a), (0x4a5aa8, 0x1a1f3a, 0x7a4a8a)]
+    for i in range(4): tv(1.05 + i * 1.5, 1.75, 1.32, T[i]); tv(1.05 + i * 1.5, 0.85, 1.32, T[(i + 2) % 5])
+    for x in (1.7, 4.9):
+        for y in (1.2, 3.0):
+            k.box(x - 0.95, x + 0.95, y - 0.4, y + 0.4, 0.78, 0.86, 0xf2f2f0, 'g'); k.box(x - 0.8, x + 0.8, y - 0.3, y + 0.3, 0, 0.78, 0xe2e2e0); k.box(x - 0.95, x + 0.95, y - 0.405, y - 0.4, 0.765, 0.78, 0xbfe2ff, 'e4')
+            for i in range(5): k.cb(x - 0.75 + i * 0.37, y - 0.12, 0.86, 0.09, 0.02, 0.16, 0x101014, 'g'); k.cb(x - 0.75 + i * 0.37, y - 0.135, 0.875, 0.075, 0.006, 0.13, k.pal([0x7ab8f0, 0xf0a878, 0xa8e0b8, 0xd0a8f0]), 'e1.6'); k.cb(x - 0.75 + i * 0.37, y + 0.2, 0.86, 0.26, 0.18, 0.015, 0x2a2c30)
+    for sgn, x in ((90, 0), (-90, W)):
+        with k.at(x, 2.8, 0, sgn): k.shelf(-1.9, 1.9, -0.32, 0, 2.2, 5, 0x55595f, 'box', [0xf4f4f4, 0x18181a, 0x2a5a9a, 0xe8e8ea, 0xd84a2a]); k.box(-1.9, 1.9, -0.33, -0.31, 2.2, 2.23, 0xbfe2ff, 'e5')
+    for x in (1.0, 2.6, 4.2, 5.8): k.box(x - 0.03, x + 0.03, 0.4, 5.0, H - 0.03, H, 0xffffff, 'e7'); k.lamp(x, 2.7, H - 0.05, 0.1, 4.4, 65, 0xf4f8ff)
+
+def bakery(k, W, H, D):         # 面包房：玻璃柜、后墙面包架
+    k.shell(W, H, D, (0xf2ece0, 'subway'), (0xc8a884, 'tile'), (0xf0e8d8, 'm'), (0xf2ece0, 'subway'))
+    k.box(0.9, 5.7, 2.9, 3.6, 0, 0.5, 0x8a5a34, 'panelw'); k.box(0.9, 5.7, 3.0, 3.6, 0.5, 1.2, 0xe8eef0, 'g'); k.box(0.86, 5.74, 2.86, 3.64, 1.2, 1.25, 0xe8e2d4, 'marble')
+    for z in (0.52, 0.86): k.box(0.95, 5.65, 2.9, 3.0, z - 0.02, z, 0xf4f2ec); k.goods(0.98, 5.62, 2.88, 3.0, z, 0.3, 'bread', BREAD + [0xf4e8d8, 0x6a3a1e, 0xd86a7a]); k.box(0.95, 5.65, 2.9, 2.92, z + 0.29, z + 0.31, 0xffe2b0, 'e5')
+    k.lamp(3.3, 2.85, 1.15, 4.4, 0.1, 25, 0xffdca8)
+    for i in range(4):
+        x = 0.4 + i * 1.5; k.box(x, x + 0.04, D - 0.45, D, 0, 2.5, 0x6a4426, 'w'); k.box(x + 1.36, x + 1.4, D - 0.45, D, 0, 2.5, 0x6a4426, 'w')
+        for j in range(5):
+            z = 0.45 + j * 0.42; k.add([(x, D - 0.45, z - 0.06), (x + 1.4, D - 0.45, z - 0.06), (x + 1.4, D, z + 0.06), (x, D, z + 0.06)], [(0, 1, 2, 3)], 0x9a6a40, 'w'); k.box(x + 0.04, x + 1.36, D - 0.46, D - 0.44, z - 0.08, z - 0.01, 0x8a5a34, 'w')
+            if j % 2: k.goods(x + 0.06, x + 1.34, D - 0.42, D - 0.1, z - 0.02, 0.4, 'bread', BREAD)
+            else: [k.rod((x + 0.12 + q * 0.09, D - 0.4, z), (x + 0.12 + q * 0.09, D - 0.02, z + 0.3), 0.035, mul(k.pal(BREAD), k.R.uniform(0.8, 1.1)), 'm', 10) for q in range(14)]
+        k.lamp(x + 0.7, D - 0.8, 2.8, 1.2, 0.1, 35, 0xffdcac)
+    for x in (1.5, 2.7, 3.9, 5.1): k.pendant(x, 3.1, 2.15, H, 0.2, 0xb8683a, 35)
+    for x in (0.7, 5.9): k.table(x, 1.2, 0.8, 1.2, 0.7, 0xb8885a); k.goods(x - 0.35, x + 0.35, 0.8, 1.05, 0.7, 0.28, 'bread', BREAD); k.goods(x - 0.35, x + 0.35, 1.25, 1.55, 0.7, 0.28, 'bread', BREAD)
+    k.cb(4.9, 3.3, 1.25, 0.32, 0.3, 0.3, 0x2a2a2e); k.plant(0.35, 2.5, 1.2, 0xf0ece2); k.lamp(3.3, 1.6, H - 0.05, 5, 2.4, 70, 0xffe8cc)
+
+def florist(k, W, H, D):        # 花店：阶梯花架、桶装鲜花、吊兰
+    k.shell(W, H, D, (0xdfe2d4, 'plaster'), (0x9a9488, 'tile'), (0xeceade, 'm'), (0x5a7060, 'plaster')); R = k.R
+    FL = [0xd8405a, 0xf0a0b8, 0xf6f0ea, 0xf2c83a, 0xe8762a, 0x9a5ab8, 0xf4d8e0, 0xc02a3a, 0x6a7ad0]
+    def bunch(x, y, z, h=0.5, r=0.15, c=None):
+        c = c or k.pal(FL); k.cyl(x, y, z, z + 0.26, 0.085, k.pal([0xb8bcc0, 0x7a8a90, 0x3a4a44, 0xd8d4ca]), 's', 14, 0.115)
+        for i in range(20):
+            a, q = R.uniform(0, 6.28), R.uniform(0, 1) ** 0.6 * r; px, py, pz = x + q * math.cos(a), y + q * math.sin(a), z + h * R.uniform(0.8, 1.12) - q * 0.5
+            k.rod((x + q * 0.3 * math.cos(a), y + q * 0.3 * math.sin(a), z + 0.2), (px, py, pz), 0.005, 0x3a6a30, 'm', 4)
+            if i % 4 == 3: k.add([(px, py, pz - 0.12), (px + 0.06, py, pz - 0.06), (px + 0.09, py - 0.02, pz + 0.02), (px, py + 0.03, pz - 0.03)], [(0, 1, 2, 3)], mul(0x4a7a3a, R.uniform(0.7, 1.3)))
+            else: k.ball(px, py, pz, 0.034, 0.034, 0.03, mul(c, R.uniform(0.8, 1.1)), 'm', 8, 5)
+    for j, (y, z) in enumerate(((D - 0.3, 1.15), (D - 0.75, 0.75), (D - 1.2, 0.35))):
+        k.box(0.3, 6.3, y - 0.22, y + 0.22, z - 0.04, z, 0x9a7048, 'w'); [k.box(x, x + 0.05, y - 0.2, y + 0.2, 0, z - 0.04, 0x7a5432, 'w') for x in (0.35, 3.27, 6.2)]; [bunch(0.6 + i * 0.45, y, z) for i in range(13)]
+    for sgn, x in ((90, 0), (-90, W)):
+        with k.at(x, 1.9, 0, sgn): [k.box(-1.3, 1.3, -0.35, 0, z - 0.03, z, 0x9a7048, 'w') for z in (0.5, 1.2, 1.85)]; [bunch(-1.1 + i * 0.37, -0.18, z, 0.42, 0.12) for i in range(7) for z in (0.5, 1.2)]; [k.plant(-1.0 + i * 0.66, -0.18, 0.5) for i in range(0)]
+    k.table(3.3, 2.0, 2.0, 0.8, 0.85, 0xb08a5e); [bunch(2.6 + i * 0.35, 2.0, 0.85, 0.4, 0.12) for i in range(3)]; k.cyl(3.9, 1.95, 0.87, 1.5, 0.05, 0xc8a878); k.goods(3.7, 4.2, 2.1, 2.3, 0.85, 0.15, 'fold', FL)
+    for x, y in ((1.0, 1.0), (5.6, 0.9), (4.9, 3.2)): k.plant(x, y, R.uniform(1.2, 1.9), 0xc07a52, 0x35652e, 0.5)
+    for x in (1.2, 2.6, 4.0, 5.4):
+        k.rod((x, 3.0, 2.7), (x, 3.0, H), 0.005, 0x333333); k.ball(x, 3.0, 2.62, 0.14, 0.14, 0.1, 0x8a6a4a)
+        for i in range(26): a = R.uniform(0, 6.28); L = R.uniform(0.25, 0.8); p = (x + 0.13 * math.cos(a), 3 + 0.13 * math.sin(a)); k.add([(p[0], p[1], 2.7), (p[0] + 0.05, p[1], 2.6), (p[0] + 0.1 * math.cos(a), p[1] + 0.1 * math.sin(a), 2.7 - L), (p[0] - 0.03, p[1], 2.6)], [(0, 1, 2, 3)], mul(0x4a7a38, R.uniform(0.6, 1.4)))
+    for x in (1.2, 3.3, 5.4):
+        for y in (1.0, 3.6): k.pendant(x, y, 2.5, H, 0.2, 0xe8e2d2, 50, 0xfff0d8)
+    k.lamp(3.3, 2.5, H - 0.05, 5, 4, 70, 0xfff6e8)
+
+def agency(k, W, H, D):         # 中介 / 旅行社：办公桌、海报墙
+    k.shell(W, H, D, (0xeeece6, 'plaster'), (0x8a9298, 'carpet'), (0xf4f3f0, 'ceil'), (0x2f5a7a, 'plaster'))
+    for i in range(3):
+        x = 1.2 + i * 2.1; y = 3.1; k.box(x - 0.8, x + 0.8, y - 0.38, y + 0.38, 0.72, 0.76, 0xc8a070, 'w'); k.box(x - 0.76, x + 0.76, y - 0.3, y - 0.28, 0.1, 0.72, 0xf0eee8); k.monitor(x + 0.25, y, 0.76, 0.5, 200 - i * 10, 0xffffff, False); k.officechair(x, y + 0.75, 0); k.chair(x - 0.35, y - 0.85, 180, 0x3a6a8a, 0x8a8e92, cls='m'); k.chair(x + 0.4, y - 0.8, 172, 0x3a6a8a, 0x8a8e92, cls='m'); k.goods(x - 0.7, x - 0.3, y - 0.1, y + 0.15, 0.76, 0.06, 'fold', [0xffffff, 0xf0eee8]); k.cyl(x - 0.15, y - 0.2, 0.76, 0.86, 0.04, 0xd8622a, 'g')
+    for i in range(4): k.frame(0.95 + i * 1.57, 1.8, 1.15, 0.85, D, 0xf4f2ee)
+    k.box(2.2, 4.4, D - 0.03, D, 2.5, 2.9, 0xf4f8fa, 'e1.6')
+    with k.at(0, 2.4, 0, 90): k.shelf(-1.0, 1.0, -0.36, 0, 1.6, 4, 0xf0eee8, 'book', BOOK + PACK); k.plant(1.5, -0.35, 1.6)
+    with k.at(W, 2.4, 0, -90): [k.box(-1.4 + i * 0.62, -0.88 + i * 0.62, -0.03, 0, 1.1 + j * 0.52, 1.52 + j * 0.52, k.pal([0xe8a02a, 0x3a8ab0, 0xf2efe8, 0x5a9a6a, 0xd85a3a])) for i in range(5) for j in range(3)]
+    k.plant(0.6, 0.6, 1.5, 0xe8e6e0); k.table(5.4, 1.0, 0.9, 0.5, 0.45, 0xf0eee8); k.goods(5.05, 5.75, 0.9, 1.1, 0.45, 0.05, 'fold', PACK)
+    grid_lights(k, (1.2, 3.3, 5.4), (1.0, 2.9, 4.6), H, 1.15, 0.55, 42)
+
+# ———————————— 住家：3.4 × 3.0，进深 4.0；从楼下往上看，所以相机放得低 ————————————
+def living(k, W, H, D):
+    k.shell(W, H, D, (0xd8cbb2, 'plaster'), (0x9a7048, 'plank'), (0xf0ece2, 'm')); k.skirt(W, D, 0xf0ece4)
+    k.sofa(1.6, D - 0.55, 2.0, 0, 0x5a6a72); k.cb(0.95, D - 0.7, 0.46, 0.42, 0.14, 0.36, 0xd8a03a, 'm', 12); k.cb(2.25, D - 0.7, 0.46, 0.42, 0.14, 0.36, 0xb8503a, 'm', -10)
+    k.frame(1.05, 1.75, 0.7, 0.9, D); k.frame(1.95, 1.85, 0.55, 0.7, D); k.table(1.6, D - 1.7, 1.1, 0.55, 0.42, 0x8a5a34); k.box(0.7, 2.6, D - 2.4, D - 1.0, 0, 0.012, 0xb8a48a, 'carpet')
+    k.rod((2.95, D - 0.45, 0), (2.95, D - 0.45, 1.5), 0.015, 0x222222); k.cyl(2.95, D - 0.45, 1.45, 1.75, 0.22, 0xffd8a0, 'e2.6', 20, 0.16); k.lamp(2.95, D - 0.6, 1.6, 0.3, 0.3, 28, 0xffcf90, (1.2, 0, 0))
+    with k.at(0, 2.2, 0, 90): k.shelf(-0.9, 0.9, -0.3, 0, 2.1, 6, 0x7a5432, 'book', BOOK)
+    k.cyl(W / 2, D * 0.45, H - 0.1, H, 0.2, 0xfff0d8, 'e4', 24); k.lamp(W / 2, D * 0.45, H - 0.13, 0.4, 0.4, 55, 0xffe2b8); k.plant(3.0, 1.2, 1.5)
+def bedroom(k, W, H, D):
+    k.shell(W, H, D, (0xb8c4c8, 'plaster'), (0xb09468, 'plank'), (0xf2f0ea, 'm'), (0x8a9ca4, 'plaster')); k.skirt(W, D, 0xf2f0ea)
+    k.box(0.75, 2.45, D - 0.1, D, 0.2, 1.25, 0x6a4a34, 'w'); k.box(0.8, 2.4, D - 2.1, D - 0.1, 0.12, 0.34, 0x6a4a34, 'w'); k.box(0.82, 2.38, D - 2.08, D - 0.1, 0.34, 0.56, 0xf2efe8); k.box(0.78, 2.42, D - 2.12, D - 0.75, 0.4, 0.62, 0xc8b8a0)
+    for x in (1.2, 2.0): k.ball(x, D - 0.36, 0.6, 0.34, 0.2, 0.13, 0xf6f4ee)
+    for x in (0.45, 2.75): k.box(x - 0.22, x + 0.22, D - 0.42, D, 0, 0.5, 0x7a5638, 'w'); k.cyl(x, D - 0.22, 0.5, 0.7, 0.03, 0xc8a060, 's'); k.cyl(x, D - 0.22, 0.7, 0.92, 0.14, 0xffd8a0, 'e3', 20, 0.1); k.lamp(x, D - 0.35, 0.95, 0.25, 0.25, 16, 0xffcf90, (2.2, 0, 0))
+    k.frame(1.6, 1.85, 1.2, 0.7, D); k.box(0, 0.6, 1.2, 2.9, 0, 2.3, 0xe8e2d6); [k.box(0.6, 0.615, 1.22 + i * 0.56, 1.75 + i * 0.56, 0.05, 2.25, 0xf0ebe0) for i in range(3)]
+    k.cyl(W / 2, D * 0.4, H - 0.12, H, 0.24, 0xfff0d8, 'e3.5', 24, 0.2); k.lamp(W / 2, D * 0.4, H - 0.15, 0.4, 0.4, 42, 0xffe6c4)
+def kitchen(k, W, H, D):
+    k.shell(W, H, D, (0xe6e0d0, 'plaster'), (0xc8c0b0, 'tile'), (0xf4f2ec, 'm'), (0xeeece4, 'subway')); c = 0x5a7468
+    k.box(0, 2.55, D - 0.6, D, 0, 0.86, c); k.box(0, 2.6, D - 0.64, D, 0.86, 0.9, 0xd8d2c4, 'marble'); [k.box(0.03 + i * 0.63, 0.61 + i * 0.63, D - 0.615, D - 0.6, 0.08, 0.82, mul(c, 1.12)) for i in range(4)]; [k.box(0.25 + i * 0.63, 0.4 + i * 0.63, D - 0.635, D - 0.615, 0.74, 0.76, 0xd0b070, 's') for i in range(4)]
+    k.box(0, 0.95, D - 0.35, D, 1.5, 2.3, c); k.box(1.62, 2.55, D - 0.35, D, 1.5, 2.3, c); [k.box(a + 0.02, a + 0.44, D - 0.365, D - 0.35, 1.53, 2.27, mul(c, 1.12)) for a in (0, 0.47, 1.62, 2.09)]
+    k.box(1.0, 1.58, D - 0.45, D, 1.75, 1.85, 0xb8bcc0, 's'); k.box(1.18, 1.4, D - 0.3, D, 1.85, 2.6, 0xb8bcc0, 's'); k.box(1.0, 1.58, D - 0.58, D - 0.06, 0.9, 0.915, 0x141416, 'g'); k.cyl(1.2, D - 0.3, 0.915, 1.05, 0.1, 0xb03a2a, 'g')
+    k.box(2.62, 3.32, D - 0.68, D, 0, 1.95, 0xe4e6e6, 'g'); k.box(2.62, 3.32, D - 0.69, D - 0.68, 0.7, 0.715, 0x8a8c8e); k.box(2.68, 2.7, D - 0.73, D - 0.68, 0.85, 1.4, 0xb8bcc0, 's'); k.goods(0.1, 0.9, D - 0.25, D - 0.08, 0.9, 0.28, 'bottle'); k.goods(1.7, 2.5, D - 0.25, D - 0.08, 0.9, 0.22, 'box')
+    k.rtable(1.5, 1.6, 0.5, 0.74, 0xc8a070); k.chair(0.85, 1.6, 90, 0xe8e4da, cls='m'); k.chair(2.15, 1.6, -90, 0xe8e4da, cls='m'); k.pendant(1.5, 1.6, 1.85, H, 0.22, 0xd8a03a, 45); k.ball(1.5, 1.6, 0.76, 0.16, 0.16, 0.08, 0xe8762a)
+    k.panel(1.2, 2.2, 2.4, 2.6, H, 45, 0xfff4e4); k.lamp(1.3, D - 0.35, 1.48, 2.2, 0.1, 10, 0xfff0d8)
+def dining(k, W, H, D):
+    k.shell(W, H, D, (0xa84a38, 'plaster'), (0x7a5236, 'plank'), (0xefe9dc, 'm'), (0x9a4434, 'plaster')); k.skirt(W, D, 0xf0e8d8, 0.12); k.box(0, W, D - 0.03, D, 0.9, 0.96, 0xf0e8d8)
+    k.table(1.7, 1.9, 1.7, 0.9, 0.75, 0x6a4024); [k.chair(1.7 + a, 1.9 + b, 180 if b < 0 else 0, 0x5a3820) for a in (-0.45, 0.45) for b in (-0.65, 0.65)]; k.cyl(1.7, 1.9, 0.75, 1.0, 0.06, 0xe8e4da, 'g'); [k.ball(1.7 + k.R.uniform(-0.12, 0.12), 1.9 + k.R.uniform(-0.1, 0.1), k.R.uniform(1.05, 1.25), 0.05, 0.05, 0.045, k.pal([0xf2c83a, 0xf6f0ea, 0xe8762a])) for _ in range(12)]
+    k.pendant(1.35, 1.9, 1.75, H, 0.18, 0x2a2a2c, 35); k.pendant(2.05, 1.9, 1.75, H, 0.18, 0x2a2a2c, 35)
+    k.box(0.4, 2.0, D - 0.45, D, 0.1, 0.85, 0x5a3820, 'w'); k.goods(0.5, 1.9, D - 0.35, D - 0.12, 0.85, 0.35, 'bottle'); k.frame(1.2, 1.95, 1.3, 0.85, D, 0xc8a060); k.plant(2.9, D - 0.5, 1.7); k.lamp(W / 2, 2.2, H - 0.05, 2, 2, 25, 0xffe2b8)
+def study(k, W, H, D):
+    k.shell(W, H, D, (0x5f7468, 'plaster'), (0x8a5f3c, 'plank'), (0xeeeae0, 'm')); k.skirt(W, D, 0xeae6da)
+    k.shelf(0.15, 1.65, D - 0.32, D, 2.4, 7, 0xe8e2d4, 'book', BOOK); k.shelf(1.67, 3.2, D - 0.32, D, 2.4, 7, 0xe8e2d4, 'book', BOOK)
+    k.table(1.7, 2.3, 1.5, 0.7, 0.74, 0x8a5a34); k.monitor(1.55, 2.35, 0.74, 0.55, 180, 0xffffff, False); k.officechair(1.7, 2.95, 0); k.rod((2.3, 2.3, 0.74), (2.2, 2.2, 1.15), 0.01, 0xc8a060); k.cyl(2.16, 2.16, 1.08, 1.2, 0.09, 0xffd8a0, 'e4', 16, 0.05); k.lamp(2.15, 2.15, 1.07, 0.15, 0.15, 14, 0xffd8a0)
+    k.cyl(W / 2, 2.0, H - 0.1, H, 0.2, 0xfff4e0, 'e4', 24); k.lamp(W / 2, 2.0, H - 0.13, 0.4, 0.4, 60, 0xffeed0); k.plant(0.45, 1.0, 1.6)
+def tvroom(k, W, H, D):
+    k.shell(W, H, D, (0x3f5f6a, 'plaster'), (0xa88a68, 'carpet'), (0xf0ede6, 'm'), (0xd8d2c4, 'plaster')); k.skirt(W, D, 0xf0ece4)
+    k.box(0.6, 2.8, D - 0.42, D, 0.12, 0.5, 0xb08a5e, 'w'); k.box(0.95, 2.45, D - 0.1, D - 0.04, 0.75, 1.6, 0x0a0a0c, 'g'); k.box(0.98, 2.42, D - 0.105, D - 0.1, 0.78, 1.57, 0x4a7ab0, 'e1.2'); k.ball(1.5, D - 0.105, 0.95, 0.5, 0.003, 0.3, 0xd8a060, 'e1.3')
+    for z, a, b in ((1.95, 0.4, 1.6), (2.25, 1.8, 3.0)): k.box(a, b, D - 0.24, D, z - 0.03, z, 0xb08a5e, 'w'); k.goods(a + 0.05, b - 0.2, D - 0.2, D - 0.04, z, 0.25, 'book', BOOK)
+    k.sofa(1.7, 1.1, 1.8, 180, 0xb8603a); k.plant(3.05, D - 0.5, 1.8); k.plant(0.35, D - 0.4, 1.1); k.box(0, 0.03, 1.4, 2.9, 1.2, 2.1, 0x222222); k.box(0.03, 0.035, 1.45, 2.85, 1.25, 2.05, 0xe8d8b8)
+    k.cyl(W / 2, 2.1, H - 0.14, H, 0.26, 0xffeacc, 'e3', 24, 0.22); k.lamp(W / 2, 2.1, H - 0.17, 0.4, 0.4, 48, 0xffe0b4)
+
+def kid(k, W, H, D):
+    k.shell(W, H, D, (0xe8c8b0, 'plaster'), (0xc8a478, 'plank'), (0xf6f3ec, 'm'), (0x7ab0b8, 'plaster')); k.skirt(W, D, 0xf6f2ea)
+    k.box(0.1, 1.15, D - 2.1, D - 0.05, 0.15, 0.36, 0xf2efe6); k.box(0.12, 1.13, D - 2.08, D - 0.1, 0.36, 0.52, 0xe86a4a); k.ball(0.62, D - 0.35, 0.56, 0.32, 0.18, 0.1, 0xf6f4ee); k.box(0.08, 1.17, D - 0.08, D, 0.15, 0.95, 0xf2efe6)
+    for i in range(3):
+        for j in range(3): k.box(1.45 + i * 0.44, 1.87 + i * 0.44, D - 0.36, D, 0.02 + j * 0.42, 0.04 + j * 0.42, 0xf6f4ee); k.box(1.49 + i * 0.44, 1.83 + i * 0.44, D - 0.33, D - 0.05, 0.05 + j * 0.42, 0.3 + j * 0.42, k.pal([0xe8a02a, 0x3a8ab0, 0xf2d24a, 0x5a9a6a, 0xd85a3a, 0xf6f4ee]))
+    [k.box(1.43 + i * 0.44, 1.46 + i * 0.44, D - 0.36, D, 0, 1.3, 0xf6f4ee) for i in range(4)]; k.box(1.43, 2.78, D - 0.36, D, 1.28, 1.31, 0xf6f4ee); k.goods(1.5, 2.2, D - 0.3, D - 0.1, 1.31, 0.25, 'book', PACK); k.ball(2.5, D - 0.2, 1.45, 0.14, 0.12, 0.15, 0x9a6a44); k.ball(2.5, D - 0.22, 1.66, 0.1, 0.1, 0.1, 0x9a6a44)
+    k.frame(0.65, 1.7, 0.75, 0.6, D, 0xf6f4ee); k.frame(2.15, 2.05, 0.6, 0.6, D, 0xf6f4ee); k.rtable(1.9, 1.7, 0.42, 0.5, 0xf2d24a); k.stool(1.35, 1.6, 0.32, 0x5a9a6a); k.stool(2.45, 1.8, 0.32, 0xd85a3a); k.box(0.8, 2.9, 1.0, 2.5, 0, 0.012, 0x6a9ab0, 'carpet')
+    k.rod((W / 2, 1.9, 2.4), (W / 2, 1.9, H), 0.006, 0x333333); k.ball(W / 2, 1.9, 2.25, 0.2, 0.2, 0.2, 0xfff0d0, 'e2.6', 20, 12); k.lamp(W / 2, 1.9, 2.02, 0.3, 0.3, 55, 0xffecd0); k.lamp(W / 2, 1.9, 2.5, 0.5, 0.5, 12, 0xffecd0, (3.14159, 0, 0))
+def loft(k, W, H, D):
+    k.shell(W, H, D, (0xb06a50, 'brick'), (0x5a4230, 'plank'), (0xd8d4cc, 'm'), None, (0xe2ddd2, 'plaster'), (0x4a4e52, 'plaster')); k.sofa(1.55, D - 0.6, 2.0, 0, 0x7a4426); k.cb(0.95, D - 0.75, 0.46, 0.4, 0.13, 0.34, 0xe2dccf, 'm', 8)
+    k.box(0.6, 2.6, D - 2.5, D - 1.1, 0, 0.012, 0x8a3a34, 'carpet'); k.table(1.6, D - 1.8, 1.0, 0.55, 0.4, 0x6a4a30); k.goods(1.3, 1.8, D - 1.9, D - 1.7, 0.4, 0.05, 'fold', PACK); k.frame(1.55, 1.95, 1.5, 0.95, D, 0x1a1a1c)
+    k.rod((2.95, D - 0.4, 0), (2.95, D - 0.4, 1.75), 0.018, 0x1a1a1c); k.rod((2.95, D - 0.4, 1.75), (2.55, D - 0.7, 1.85), 0.012, 0x1a1a1c); k.cyl(2.5, D - 0.74, 1.68, 1.86, 0.15, 0x1a1a1c, 'm', 20, 0.05); k.ball(2.5, D - 0.74, 1.7, 0.07, 0.07, 0.07, 0xffd090, 'e9'); k.lamp(2.5, D - 0.74, 1.64, 0.2, 0.2, 38, 0xffcf90)
+    for x in (0.9, 1.7, 2.5): k.rod((x, 2.0, 2.25), (x, 2.0, H), 0.005, 0x1a1a1c); k.ball(x, 2.0, 2.18, 0.07, 0.07, 0.1, 0xffc070, 'e6', 14, 10); k.lamp(x, 2.0, 2.05, 0.12, 0.12, 24, 0xffcc88)
+    k.box(0, W, 1.2, 1.35, H - 0.2, H, 0x5a4230, 'w'); k.box(0, W, 3.0, 3.15, H - 0.2, H, 0x5a4230, 'w'); k.plant(0.4, 1.4, 1.7, 0x9a5a3a, 0x2f5a2a, 0.5)
+    with k.at(W, 2.0, 0, -90): k.shelf(-0.8, 0.8, -0.3, 0, 1.9, 5, 0x2a2a2c, 'book', BOOK)
+
+# ———————————— 写字楼：7 × 3.0，进深 7；大堂：12 × 5，进深 9 ————————————
+def openplan(k, W, H, D):
+    k.shell(W, H, D, (0xe8e6e0, 'plaster'), (0x5a6168, 'carpet'), (0xe4e4e0, 'ceil'), (0x3a5a72, 'plaster')); grid_lights(k, (1.2, 3.5, 5.8), (1.0, 2.8, 4.6, 6.3), H, 1.2, 0.58, 42, 0xf6faff)
+    for y in (1.6, 3.6, 5.5):
+        for x in (1.1, 2.7, 4.3, 5.9):
+            k.box(x - 0.75, x + 0.75, y - 0.35, y + 0.35, 0.7, 0.74, 0xe8e4da); k.box(x - 0.75, x + 0.75, y + 0.33, y + 0.36, 0.74, 1.15, 0x8a98a2); k.box(x - 0.72, x - 0.68, y - 0.33, y + 0.33, 0, 0.7, 0xa8acb0); k.box(x + 0.68, x + 0.72, y - 0.33, y + 0.33, 0, 0.7, 0xa8acb0)
+            k.monitor(x - 0.28, y + 0.12, 0.74, 0.5, 5, k.pal([0x9ab8d8, 0xd8e4ee, 0xb8d0c0])); k.monitor(x + 0.28, y + 0.12, 0.74, 0.5, -5, k.pal([0x9ab8d8, 0xd8e4ee, 0xc8c0d8])); k.officechair(x + k.R.uniform(-0.2, 0.2), y - 0.75, 180 + k.R.uniform(-30, 30)); k.goods(x - 0.7, x - 0.55, y, y + 0.2, 0.74, 0.2, 'book')
+    k.plant(0.4, 6.4, 1.8); k.plant(6.6, 0.8, 1.6); [k.box(a, a + 0.95, D - 0.05, D, 0, 2.15, 0xc8a070, 'w') for a in (1.0, 5.0)]; k.box(2.6, 4.4, D - 0.03, D, 1.0, 2.0, 0xf4f4f2, 'g')
+def meeting(k, W, H, D):
+    k.shell(W, H, D, (0xe4e0d6, 'plaster'), (0x4a5058, 'carpet'), (0xeeede8, 'm'), (0x8a6240, 'panelw')); k.box(1.0, 6.0, 2.6, 3.9, 0.7, 0.75, 0x6a4830, 'w'); k.box(2.0, 2.5, 3.0, 3.5, 0, 0.7, 0x2a2a2c); k.box(4.5, 5.0, 3.0, 3.5, 0, 0.7, 0x2a2a2c)
+    for i in range(5): k.officechair(1.45 + i * 1.02, 2.2, 180); k.officechair(1.45 + i * 1.02, 4.3, 0); k.cb(1.45 + i * 1.02, 2.85, 0.75, 0.3, 0.22, 0.012, 0xf4f4f2)
+    k.box(2.2, 4.8, D - 0.08, D - 0.03, 0.95, 2.35, 0x0a0a0c, 'g'); k.box(2.24, 4.76, D - 0.085, D - 0.08, 0.99, 2.31, 0xe8f0f6, 'e1.3'); [k.box(2.6 + i * 0.4, 2.85 + i * 0.4, D - 0.09, D - 0.085, 1.15, 1.15 + h, 0x2f6a9a, 'e1') for i, h in enumerate((0.35, 0.55, 0.45, 0.8, 0.95))]
+    for x in (1.6, 3.5, 5.4): k.panel(x - 0.75, x + 0.75, 3.15, 3.35, H, 70, 0xfff6ea); k.spot(x, 5.6, H, 35)
+    k.plant(0.5, 6.3, 1.8); k.box(6.2, 6.9, 4.8, 6.4, 0, 0.85, 0x6a4830, 'w'); k.goods(6.25, 6.85, 5.0, 5.2, 0.85, 0.2, 'bottle'); k.lamp(3.5, 1.2, H - 0.05, 5, 1, 40)
+def cubicle(k, W, H, D):
+    k.shell(W, H, D, (0xdedacb, 'plaster'), (0x6a665c, 'carpet'), (0xe0dfd8, 'ceil')); grid_lights(k, (1.75, 5.25), (0.9, 2.7, 4.5, 6.2), H, 1.2, 0.58, 55, 0xfffaf0)
+    for y in (1.2, 3.1, 5.0):
+        for x in (0.2, 2.45, 4.7):
+            k.box(x, x + 2.1, y + 0.9, y + 0.95, 0, 1.4, 0x9a9484, 'carpet'); k.box(x, x + 0.05, y - 0.5, y + 0.9, 0, 1.4, 0x9a9484, 'carpet'); k.box(x + 0.05, x + 1.9, y + 0.3, y + 0.9, 0.7, 0.74, 0xd8d0be); k.monitor(x + 0.8, y + 0.65, 0.74, 0.5, 0, k.pal([0x9ab8d8, 0xe8e4d0, 0xb8d0c0])); k.officechair(x + 0.8 + k.R.uniform(-0.2, 0.2), y - 0.05, 170, 0x3a4a5a); k.goods(x + 1.3, x + 1.85, y + 0.6, y + 0.85, 0.74, 0.28, 'book'); k.box(x + 1.4, x + 1.85, y + 0.35, y + 0.85, 0, 0.68, 0xb0aca0)
+            [k.box(x + 0.2 + i * 0.25, x + 0.38 + i * 0.25, y + 0.885, y + 0.9, 1.05, 1.28, k.pal([0xffffff, 0xf2e27a, 0xa8d0e8, 0xf0b8b8])) for i in range(6)]
+    [k.box(0.3 + i * 0.5, 0.78 + i * 0.5, D - 0.5, D, 0, 1.35, 0xa8a898, 's') for i in range(6)]; k.plant(6.5, 6.3, 1.9); k.box(4.4, 5.3, D - 0.04, D, 0, 2.1, 0x7a5638, 'w')
+def lounge(k, W, H, D):
+    k.shell(W, H, D, (0xe2dccf, 'plaster'), (0x9a7a56, 'plank'), (0xf0eee8, 'm'), (0x2f3f3a, 'panelw')); k.sofa(2.0, 5.2, 2.2, 0, 0x4a5a6a); k.sofa(5.0, 4.6, 2.0, -20, 0xb87a4a); k.rtable(3.4, 3.9, 0.5, 0.4, 0xc8a070); k.box(1.0, 5.6, 2.8, 5.8, 0, 0.012, 0xb8ab98, 'carpet')
+    k.shelf(4.4, 6.6, D - 0.34, D, 2.3, 5, 0x6a4a30, 'book', BOOK, 0.15, True, 0.03, 0.8); k.frame(2.0, 1.9, 1.8, 1.0, D, 0xc8a060); k.plant(0.6, 6.2, 2.1, 0xe8e6e0, 0x2f5a2a, 0.55); k.plant(6.4, 2.2, 1.7); k.table(1.6, 1.8, 1.5, 0.7, 1.05, 0x8a5a34); [k.stool(1.1 + i * 0.5, 1.2, 0.72, 0x2a2a2c) for i in range(3)]
+    for x, y in ((1.6, 1.8), (3.4, 3.9), (5.4, 3.0)): k.pendant(x, y, 2.0, H, 0.26, 0x1e1e20, 50)
+    for x in (1.2, 3.5, 5.8):
+        for y in (1.0, 3.0, 5.5): k.spot(x, y, H, 35)
+def lobby(k, W, H, D):
+    k.shell(W, H, D, (0xd8d2c6, 'marble'), (0xb8b0a4, 'bigtile'), (0xf2f0ea, 'm'), (0x5a4030, 'panelw')); k.box(3.8, 8.2, 6.2, 7.0, 0, 1.1, 0x3a3a3e, 'marble'); k.box(3.7, 8.3, 6.1, 7.1, 1.1, 1.16, 0xe8e2d4, 'marble'); k.box(4.0, 8.0, 6.19, 6.2, 0.12, 0.2, 0xffe2b0, 'e4'); [k.monitor(x, 6.7, 1.16, 0.5, 180, 0xffffff, False) for x in (5.0, 7.0)]
+    k.box(4.2, 7.8, D - 0.1, D - 0.05, 2.1, 3.5, 0xe8dcc4, 'marble'); k.box(4.1, 7.9, D - 0.06, D - 0.02, 2.0, 3.6, 0xffdca8, 'e3')
+    for x in (0.7, 2.0, 9.4, 10.7): k.box(x - 0.55, x + 0.55, D - 0.06, D, 0, 2.5, 0xb8bcc0, 's'); k.box(x - 0.005, x + 0.005, D - 0.07, D - 0.06, 0, 2.5, 0x3a3a3c); k.box(x - 0.65, x + 0.65, D - 0.04, D, 0, 2.62, 0x4a3426); k.box(x - 0.1, x + 0.1, D - 0.05, D - 0.04, 2.7, 2.8, 0xffb060, 'e3')
+    for x in (1.6, 10.4): k.sofa(x, 3.4, 2.2, 90 if x < 5 else -90, 0x6a625a); k.plant(x, 1.4, 2.2, 0x2a2a2c, 0x2f5a2a, 0.6)
+    for x in (3.0, 9.0): k.box(x - 0.35, x + 0.35, 4.6, 5.3, 0, H, 0xe2dccf, 'marble')
+    for x in (1.5, 4.5, 7.5, 10.5):
+        for y in (1.5, 4.0, 6.5): k.panel(x - 0.8, x + 0.8, y - 0.1, y + 0.1, H, 130, 0xfff2e0, 6)
+def lobby2(k, W, H, D):
+    k.shell(W, H, D, (0x8a9298, 'bigtile'), (0x4a4e54, 'bigtile'), (0xe8e8e6, 'm'), (0xe6e2da, 'marble')); k.box(1.2, 5.0, 6.0, 6.7, 0, 1.1, 0xe8e6e0, 'g'); k.box(1.1, 5.1, 5.9, 6.8, 1.1, 1.15, 0x3a2a20, 'w'); k.box(1.4, 4.8, 5.99, 6.0, 0.4, 0.7, 0x9ad0f0, 'e2'); k.monitor(3.0, 6.4, 1.15, 0.5, 180, 0xffffff, False)
+    for i in range(5): x = 6.6 + i * 1.0; k.box(x - 0.09, x + 0.09, 5.4, 6.8, 0, 1.0, 0xc0c4c8, 's'); k.box(x - 0.06, x + 0.06, 5.45, 5.6, 1.0, 1.01, 0x4ad080, 'e4')
+    k.box(6.4, 11.4, D - 0.03, D, 0, 3.0, 0x1c2024, 'g'); [k.box(6.7 + i * 1.6, 7.9 + i * 1.6, D - 0.06, D - 0.03, 0, 2.4, 0xc0c4c8, 's') for i in range(3)]; k.box(1.0, 5.2, D - 0.06, D, 1.8, 3.6, 0x2f4a5a, 'g'); [k.box(1.5 + i * 0.8, 2.0 + i * 0.8, D - 0.09, D - 0.06, 2.3, 3.0, 0xf4f8fa, 'e2') for i in range(4)]
+    for x, rz in ((2.2, 180), (5.0, 180)): k.sofa(x, 2.4, 2.0, rz, 0x2f5a6a)
+    k.rtable(3.6, 3.2, 0.5, 0.4, 0xe8e6e0); k.plant(0.7, 1.2, 2.3, 0xe8e6e0, 0x2f5a2a, 0.6); k.plant(11.2, 1.6, 2.3, 0xe8e6e0, 0x2f5a2a, 0.6)
+    for y in (1.2, 3.2, 5.2, 7.4): k.box(0.6, 11.4, y - 0.05, y + 0.05, H - 0.03, H, 0xffffff, 'e6'); k.lamp(6, y, H - 0.06, 10, 0.12, 330, 0xf6faff)
+
+SHOP = dict(W=6.6, H=3.4, D=5.5, cy=1.55, dc=7.0, px=1024, py=512)
+FLAT = dict(W=3.4, H=3.0, D=4.0, cy=0.9, dc=5.0, px=384, py=256)
+OFFICE = dict(W=7.0, H=3.0, D=7.0, cy=0.7, dc=8.0, px=512, py=256)
+LOBBY = dict(W=12.0, H=5.0, D=9.0, cy=1.7, dc=10.0, px=512, py=256)
+ROOMS = {}
+for f in (store, boutique, cafe, noodle, books, salon, laundry, pharmacy, gadgets, bakery, florist, agency): ROOMS[f.__name__] = (f, SHOP)
+for f in (living, bedroom, kitchen, dining, study, tvroom, kid, loft): ROOMS[f.__name__] = (f, FLAT)
+for f in (openplan, meeting, cubicle, lounge): ROOMS[f.__name__] = (f, OFFICE)
+for f in (lobby, lobby2): ROOMS[f.__name__] = (f, LOBBY)
+
+if __name__ == '__main__':
+    out = sys.argv[1]; spp = int(sys.argv[2]) if len(sys.argv) > 2 else 48; q = float(sys.argv[3]) if len(sys.argv) > 3 else 1; names = sys.argv[4:] or list(ROOMS)
+    os.makedirs(out, exist_ok=True)
+    for n in names:
+        fn, o = ROOMS[n]; t = time.time(); o = dict(o); px, py = int(o.pop('px') / q), int(o.pop('py') / q)
+        a = shoot(fn, list(ROOMS).index(n) * 7 + 3, px=px, py=py, spp=spp, path=os.path.join(out, n + '.exr'), **o)
+        np.save(os.path.join(out, n + '.npy'), a.astype(np.float16)); print(n, a.shape, '亮度 %.3f' % a.mean(), '%.1fs' % (time.time() - t), flush=True)

@@ -649,6 +649,7 @@ function boot(hot) {
       updatePed(ch, dt, G);
     }
     carCharCollisions(G.cars, G.chars, G);
+    W.street.update(dt, G);
     G.missions.update(dt);
     G.story.update(dt);
     G.nav.update(dt);

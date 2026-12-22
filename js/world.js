@@ -6,6 +6,8 @@ import { mulberry32, clamp } from './util.js';
 import { GeoBuilder, BOX0, inst } from './geo.js';
 import { U, buildingMat, groundMat, slabMat, grassMat, pavingMat, yardMat, vcMat, haloMat, waterMat, beamMat, std, lin } from './materials.js';
 import { buildDetails } from './details.js';
+import { buildShops, frontPt, SHOPS, WARM_SHOP } from './shops.js';
+import { buildStreet } from './street.js';
 import { planHouses, buildHouses } from './houses.js';
 import { buildFlora } from './flora.js';
 import { buildRoadMeshes } from './roadmesh.js';
@@ -57,7 +59,7 @@ export function layout() {
   const L = {
     blocks: [], cellBlk: [], bld: { tower: [], normal: [], house: [], rib: [], villa: [] }, props: [],
     trees: [], palms: [], pines: [], lamps: [], umbrellas: [], slabs: [], grass: [], paving: [], yards: [],
-    ponds: [], boxes: [], parking: [], signs: [], places: { givers: [] }, outer: [], net,
+    ponds: [], boxes: [], parking: [], signs: [], kerbs: [], places: { givers: [] }, outer: [], net,
   };
   let curK = 'mid';
   const col = (x0, z0, x1, z1, h, y0 = 0) => L.boxes.push({ x0, z0, x1, z1, h, y0 });
@@ -376,6 +378,7 @@ export function layout() {
     for (const [ok, x0, z0, x1, z1, dx, dz] of sides) {
       if (!ok) continue;
       const len = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(len / 34));
+      L.kerbs.push({ x0, z0, x1, z1, dx, dz, kind, len });
       const at = [];
       for (let k = 0; k < n; k++) {
         const f = (k + 0.5) / n, x = x0 + (x1 - x0) * f, z = z0 + (z1 - z0) * f;
@@ -588,7 +591,7 @@ export function collideCircle(p, r, y = 0) {
   let best = 0;
   for (let i = 0; i < list.length; i++) {
     const b = list[i];
-    if (y > b.h - 0.05 || y + 1.6 < b.y0) continue;
+    if (y > b.h - 0.05 || y + 1.6 < b.y0 || (b.soft && (b.off || r > 0.6))) continue;      // soft：街道家具，只挡人；车撞上由 street.js 撞飞
     let nx, nz, pen;
     if (b.seg) {
       // 墙段（防撞墙、隔离墩）：线段加厚度
@@ -665,7 +668,7 @@ export function rayHit(ox, oy, oz, dx, dy, dz, maxT) {
   // 高架桥的桥面板（相机在桥下时不要穿到桥面上去）
   let best = deckRay(ox, oy, oz, dx, dy, dz, maxT);
   for (const b of list) {
-    if (b.seg || (b.x1 - b.x0 < 1.2 && b.z1 - b.z0 < 1.2) || b.h >= 199) continue;
+    if (b.seg || b.soft || (b.x1 - b.x0 < 1.2 && b.z1 - b.z0 < 1.2) || b.h >= 199) continue;
     let t0 = 0, t1 = best;
     const sl = (o, d, lo, hi) => {
       if (Math.abs(d) < 1e-9) return o >= lo && o <= hi;
@@ -764,7 +767,7 @@ function signTexture(s) {
 
 // 路灯光照图：每盏灯按真实的照度衰减（离灯脚越远越暗，大约是 h / (h² + r²)^1.5），
 // 沿道路方向拉长一些（路灯的配光把光往路上打）。图里的数值是线性光强。
-function lampLightMap(lamps) {
+function lampLightMap(lamps, fronts) {
   const x0 = BOUNDS.x0 - 20, z0 = BOUNDS.z0 - 20, w = BOUNDS.x1 - BOUNDS.x0 + 40, d = BOUNDS.z1 - BOUNDS.z0 + 40, R = 2048;
   const cv = document.createElement('canvas');
   cv.width = cv.height = R;
@@ -791,6 +794,16 @@ function lampLightMap(lamps) {
     g.beginPath();
     g.arc(0, 0, rad * sz, 0, Math.PI * 2);
     g.fill();
+  }
+  // 店里的灯光透过橱窗洒在门前的人行道上：咖啡馆、面馆、书店……偏暖，便利店、药房……偏冷
+  for (const f of fronts) {
+    const [x, z] = frontPt(f.b, f.fid, f.a0 + f.sw / 2, 1.3), al = f.fid & 1;
+    g.setTransform(1, 0, 0, 1, (x - x0) * sx, (z - z0) * sz);
+    g.scale((al ? 3.4 : f.sw * 0.66) * sx, (al ? f.sw * 0.66 : 3.4) * sz);
+    const gr = g.createRadialGradient(0, 0, 0, 0, 0, 1), c = WARM_SHOP[SHOPS[f.d].k] ? '255,196,130' : '226,238,255';
+    for (const [t, e] of [[0, 0.36], [0.35, 0.29], [0.7, 0.1], [1, 0]]) gr.addColorStop(t, `rgba(${c},${e})`);
+    g.fillStyle = gr;
+    g.fillRect(-1, -1, 2, 2);
   }
   const tex = new T.CanvasTexture(cv);
   tex.flipY = false;
@@ -848,6 +861,10 @@ export function buildWorld(scene, quality) {
     g.setAttribute('iSeed', new T.InstancedBufferAttribute(new Float32Array(det.seeds[kind]), 2));
     inst(scene, g, buildingMat(kind), L.bld[kind], (o, b) => { o.position.set(b.x, b.base, b.z); o.scale.set(b.w, b.h, b.d); }, true, true);
   }
+  // 近处的立体店面、公寓大门
+  buildShops(scene, det.fronts, det.doors, hi);
+  // 街道家具：垃圾桶、消防栓、长椅、计时器、信箱、报箱、候车亭
+  W.street = buildStreet(scene, L, hi, b => grid.add(b));
   // 独栋住宅：Blender 脚本生成的模型
   buildHouses(scene, L, hi);
 
@@ -865,7 +882,7 @@ export function buildWorld(scene, quality) {
   // 灯头的光晕（夜里才看得见，正对镜头）
   inst(scene, new T.PlaneGeometry(1, 1), haloMat(), L.lamps.map(l => ({ x: l.x + l.dx * 1.6, y: l.y || 0, z: l.z + l.dz * 1.6, c: 0xffd9a8 })), (o, l) => { o.position.set(l.x, l.y + 6.2, l.z); o.scale.set(4.2, 4.2, 4.2); }, false, false);
   // 路灯照到地面、墙脚的光：画在一张俯视图上，地面和墙的着色器去查
-  lampLightMap(L.lamps);
+  lampLightMap(L.lamps, det.fronts);
 
   // 遮阳伞
   inst(scene, new T.CylinderGeometry(0.05, 0.05, 2.4, 5).translate(0, 1.2, 0), std(0xeeeeee, 0.6), L.umbrellas.map(u => ({ x: u.x, z: u.z })), (o, u) => o.position.set(u.x, 0, u.z), false, false);

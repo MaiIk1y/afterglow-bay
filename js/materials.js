@@ -33,6 +33,8 @@ export const U = {
   uQ: { value: 1 },
   // 广场喷泉的位置（广场地砖围着它铺一圈圈的花纹）
   uPlaza: { value: new T.Vector2(0, 0) },
+  // 街面（js/shops.js 填）：内景图集、店面设计表、招牌的字、立体店面摆到多远（米）
+  uRooms: { value: null }, uShop: { value: null }, uSign: { value: null }, uKit: { value: 0 },
 };
 
 const HASH = `
@@ -65,6 +67,7 @@ function injectWorld(sh, extraFrag, opt = {}) {
   Object.assign(sh.uniforms, {
     uNight: U.uNight, uTime: U.uTime, uCam: U.uCam, uWet: U.uWet, uSkyH: U.uSkyH,
     uLampMap: U.uLampMap, uLampBox: U.uLampBox, uSunDir: U.uSunDir, uSunC: U.uSunC, uQ: U.uQ,
+    uRooms: U.uRooms, uShop: U.uShop, uSign: U.uSign, uKit: U.uKit,
   });
   sh.vertexShader = sh.vertexShader
     .replace('#include <common>', `#include <common>
@@ -149,6 +152,38 @@ function patched(key, frag, params = {}, opt = {}) {
 
 export function buildingMat(kind) {
   return patched('bld-' + kind, BUILDING[kind], {}, { defines: { USE_ISEED: '' }, pre: INTERIOR });
+}
+
+// 立体店面的小方块（柱子、窗框、门框、檐口……）：iSeed 里放的是粗糙度和金属度
+export function shopMat() {
+  return patched('shop-kit', `
+diffuseColor.rgb *= (0.9 + 0.2 * vn(vWP.xz * 1.7 + vWP.y * 1.3)) * mix(0.62, 1.0, smoothstep(0.0, 0.5, vWP.y - 0.15));
+rough_ = vSeed; metal_ = vFlags;`, {}, { defines: { USE_ISEED: '' } });
+}
+// 招牌板：iSeed 里是哪一种店面、朝哪一面；正面画字，侧面是板的颜色
+export function signMat() {
+  return patched('shop-sign', `
+int d_ = int(vSeed + 0.5), fid = int(vFlags + 0.5);
+vec3 ln = normalize(vLN);
+vec3 on = fid == 0 ? vec3(0.0, 0.0, -1.0) : fid == 1 ? vec3(1.0, 0.0, 0.0) : fid == 2 ? vec3(0.0, 0.0, 1.0) : vec3(-1.0, 0.0, 0.0);
+float al = fid == 0 ? vLoc.x : fid == 1 ? vLoc.z : fid == 2 ? -vLoc.x : -vLoc.z, W = (fid & 1) == 1 ? vSize.z : vSize.x;
+vec3 g = vec3(0.0);
+vec3 c = signPaint(d_, al, vLoc.y, W, distance(vWP, uCam), g);
+float fr = step(0.5, dot(ln, on));
+diffuseColor.rgb = mix(c * 0.0 + texelFetch(uShop, ivec2(d_, 1), 0).rgb * texelFetch(uShop, ivec2(d_, 1), 0).rgb * 0.7, c, fr);
+glow = g * fr; rough_ = 0.45; lampK = 1.0 - 0.6 * uNight;`, {}, { defines: { USE_ISEED: '' }, pre: INTERIOR });
+}
+// 遮阳篷：iSeed.x 是哪一种店面；条纹、下沿一道包边、积灰；太阳从上面照透篷布，站在底下看是亮的
+export function awningMat() {
+  return patched('shop-awning', `
+int d_ = int(vSeed + 0.5);
+vec4 t2 = texelFetch(uShop, ivec2(d_, 2), 0), t3 = texelFetch(uShop, ivec2(d_, 3), 0), t4 = texelFetch(uShop, ivec2(d_, 4), 0);
+float a_ = vLoc.x + vSize.x * 0.5, ks = clamp(1.6 - fwidth(a_) * 6.0, 0.0, 1.0);
+vec3 A = t3.rgb * t3.rgb, B = t4.rgb * t4.rgb;
+float n_ = max(1.0, floor(vSize.x / 0.56 + 0.5)), st = step(0.5, fract(a_ / vSize.x * n_ + 0.25));
+diffuseColor.rgb = (int(t2.a * 255.0 + 0.5) / 16 == 2 ? mix(A, B, mix(0.5, st, ks)) : A) * (0.86 + 0.24 * vn(vWP.xz * 1.9 + vWP.y)) * (1.0 - 0.25 * smoothstep(0.35, 0.8, vn(vec2(a_ * 3.0, vLoc.z * 0.7))));
+glow = gl_FrontFacing ? vec3(0.0) : diffuseColor.rgb * uSunC * 0.1 * max(uSunDir.y, 0.0);
+rough_ = 0.92;`, { side: T.DoubleSide }, { defines: { USE_ISEED: '' }, pre: INTERIOR });
 }
 
 // 地面：沙滩、码头混凝土、城外草地；城里路面下面垫一层沥青色（路面、人行道各有自己的网格盖在上面）
@@ -1241,7 +1276,8 @@ if (isGl) {
   vec3 inter = amb * 0.06 + wl * lit * 0.22;
   if (near_ > 0.001 && cover_ < 0.5) {
     float rw = max(hw * 2.0 + 1.5, 3.4);
-    vec3 it = interior(vec2(u + rw * 0.5, v), vec2(rw, 2.6), mix(3.4, 5.0, wr3), V, eW, wn, wr, wl, lit, amb, 0.0);
+    roomPx = px;
+    vec3 it = interior(vec2(u + rw * 0.5, v), vec2(rw, 2.6), wr, V, eW, wn, wl, lit, amb, 18.0 + floor(wr3 * 7.99));
     float tv = step(0.9, wr) * (0.6 + 0.4 * sin(uTime * 7.0 + wr * 40.0) * sin(uTime * 2.3 + wr * 11.0)) * uNight;
     it += tv * vec3(0.1, 0.17, 0.45) * 0.6;
     inter = mix(inter, it, near_);
