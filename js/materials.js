@@ -926,11 +926,26 @@ export function skyMat() {
     fragmentShader: `
 uniform vec3 uTop, uHor, uBot, uSun, uSunCol; uniform float uNight, uTime, uCloud, uEnv;
 varying vec3 vDir;
-float h3(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float hh(vec2 p){ p = fract(p * vec2(234.34, 435.345)); p += dot(p, p + 34.23); return fract(p.x * p.y); }
 float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hh(i), hh(i + vec2(1.0, 0.0)), f.x), mix(hh(i + vec2(0.0, 1.0)), hh(i + vec2(1.0, 1.0)), f.x), f.y); }
 float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++){ s += a * n2(p); p *= 2.03; a *= 0.5; } return s; }
+// 星星：天空按立方体的六个面分格（约一度一格），每格最多一颗；大小跟着像素走，多数很暗、少数很亮，颜色有冷有暖，轻轻闪烁
+vec3 stars(vec3 d, float px){
+  vec3 a = abs(d); vec2 p; float m, f;
+  if (a.x > a.y && a.x > a.z) { p = d.yz; m = a.x; f = d.x > 0.0 ? 1.0 : 2.0; }
+  else if (a.y > a.z) { p = d.xz; m = a.y; f = 3.0; }
+  else { p = d.xy; m = a.z; f = d.z > 0.0 ? 4.0 : 5.0; }
+  p = p / m * 46.0 + 50.0;
+  vec2 i = floor(p), g = (i + f * vec2(131.0, 57.0)) * 0.0137;
+  float r = hh(g + 0.31), b = hh(g + 0.73), k = hh(g + 0.11);
+  if (r > 0.17) return vec3(0.0);
+  vec2 q = fract(p) - 0.5 - (vec2(hh(g + 0.47), hh(g + 0.59)) - 0.5) * 0.66;
+  b = 0.05 + 0.95 * pow(b, 7.0);
+  float w = max(px * 46.0 / m * 0.72, 0.026) * (0.85 + 0.75 * b);
+  float tw = 0.82 + 0.18 * sin(uTime * (2.5 + 5.0 * k) + k * 90.0);
+  return mix(vec3(1.0, 0.8, 0.6), vec3(0.7, 0.82, 1.0), smoothstep(0.05, 0.6, k)) * exp(-dot(q, q) / (w * w)) * b * tw;
+}
 void main(){
   vec3 d = normalize(vDir);
   float y = d.y;
@@ -957,11 +972,20 @@ void main(){
     cc = mix(cc, vec3(0.01, 0.012, 0.025), uNight * 0.9);
     cc *= 1.0 - uCloud * 0.5;
     col = mix(col, cc, c * mix(0.88, 0.98, uCloud));
-    float st = step(0.9965, h3(floor(d * 240.0))) * uNight * smoothstep(0.05, 0.35, y) * (1.0 - c) * (1.0 - uCloud);
-    col += st * 0.6 * (1.0 - uEnv);
   }
-  float md = max(dot(d, -uSun), 0.0);
-  col += vec3(0.85, 0.88, 1.0) * smoothstep(0.9993, 0.9997, md) * uNight * (1.0 - uCloud) * 1.5 * (1.0 - uEnv);
+  // 月亮在太阳对面，所以总是满月：深色的月海、边缘略暗；星星被月亮和云挡住
+  float md = max(dot(d, -uSun), 0.0), px = max(length(dFdx(d)), length(dFdy(d)));
+  if (uNight > 0.01 && uEnv < 0.5 && y > -0.05) {
+    vec3 t = normalize(cross(vec3(0.0, 1.0, 0.001), -uSun));
+    vec2 q = vec2(dot(d, t), dot(d, cross(-uSun, t))) / 0.03;
+    float r = length(q), e = px / 0.03, disc = (1.0 - smoothstep(1.0 - e * 1.6, 1.0, r)) * step(0.5, md);
+    float sea = smoothstep(0.42, 0.68, n2(q * 1.7 + 5.3) * 0.7 + n2(q * 4.6 + 1.7) * 0.3) * smoothstep(1.05, 0.7, r + 0.15);
+    vec3 moon = vec3(0.92, 0.93, 1.0) * (1.0 - 0.62 * sea) * (0.9 + 0.16 * n2(q * 9.0)) * (0.72 + 0.28 * sqrt(max(1.0 - r * r, 0.0)));
+    float clear = uNight * (1.0 - uCloud);
+    col += stars(d, px) * 1.5 * clear * smoothstep(0.02, 0.3, y) * (1.0 - c) * (1.0 - disc);
+    col = mix(col, moon * 0.62, disc * clear * (1.0 - 0.75 * c));
+    col += vec3(0.16, 0.19, 0.28) * pow(md, 900.0) * clear * (1.0 - 0.5 * c);
+  }
   col += vec3(0.05, 0.07, 0.15) * pow(md, 30.0) * 0.35 * uNight * (1.0 - uCloud);
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
