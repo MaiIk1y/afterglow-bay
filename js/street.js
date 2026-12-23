@@ -193,13 +193,13 @@ export function buildStreet(scene, L, hi, addBox) {
   const knock = (it, car, G) => {
     const v = Math.hypot(car.vx, car.vz), R = Math.random;
     it.off = it.box.off = true;
-    it.fly = { vx: car.vx * (1.0 + R() * 0.25), vy: 1.6 + v * (0.14 + R() * 0.1), vz: car.vz * (1.0 + R() * 0.25), ax: car.vz / v + (R() - 0.5) * 0.7, ay: (R() - 0.5) * 0.8, az: -car.vx / v + (R() - 0.5) * 0.7, w: (2.5 + v * 0.45) * it.S.w, t: 0, rest: false };
+    it.fly = { vx: car.vx * (1.0 + R() * 0.25), vy: Math.min(1.6, v * 0.5) + v * (0.14 + R() * 0.1), vz: car.vz * (1.0 + R() * 0.25), ax: car.vz / v + (R() - 0.5) * 0.7, ay: (R() - 0.5) * 0.8, az: -car.vx / v + (R() - 0.5) * 0.7, w: (Math.min(2.5, 0.8 + v) + v * 0.45) * it.S.w, t: 0, rest: false };
     flying.push(it);
     car.vx *= it.S.k; car.vz *= it.S.k;
-    if (it.type === 'hydrant') jets.push({ x: it.home[0], z: it.home[1], t: 24 });
+    if (it.type === 'hydrant') jets.push({ x: it.home[0], z: it.home[1], t: 24, a: 0 });
     const d = Math.hypot(it.x - G.playerPos.x, it.z - G.playerPos.z);
-    if (d < 70) { G.sfx.thud(); if (it.type !== 'bench') G.sfx.crash(Math.min(9, v * 0.5) * Math.max(0.15, 1 - d / 70)); G.fx.sparks(it.x, 0.5, it.z, 6, 4); }
-    if (car === G.playerCar) G.shake = Math.min(1.2, G.shake + 0.12 + (1 - it.S.k));
+    if (d < 70) { G.sfx.thud(); if (v > 3 && it.type !== 'bench') { G.sfx.crash(Math.min(9, v * 0.5) * Math.max(0.15, 1 - d / 70)); G.fx.sparks(it.x, 0.5, it.z, 6, 4); } }
+    if (car === G.playerCar) G.shake = Math.min(1.2, G.shake + (0.12 + (1 - it.S.k)) * Math.min(1, v / 8));
   };
   // 物体八个角里最低的那个离它原点多低（翻滚时贴着地面不陷进去）
   const lowest = it => { const S = it.S; let lo = 1e9; for (let i = 0; i < 8; i++) { _v.set(i & 1 ? S.a : -S.a, i & 2 ? S.h : 0, i & 4 ? S.b : -S.b).applyQuaternion(it.q); if (_v.y < lo) lo = _v.y; } return lo; };
@@ -208,7 +208,7 @@ export function buildStreet(scene, L, hi, addBox) {
     for (const c of G.cars) {
       if (c.sleep || c.y > 1.5 || c.y < -0.6 || Math.abs(c.x - px) > 160 || Math.abs(c.z - pz) > 160) continue;
       const v2 = c.vx * c.vx + c.vz * c.vz;
-      if (v2 < 2) continue;
+      if (v2 < 0.36) continue;
       const s = Math.sin(c.h), o = Math.cos(c.h), hl = c.t.len / 2, hw = c.t.wid / 2, i0 = Math.floor((c.x - 3.6) / CELL), i1 = Math.floor((c.x + 3.6) / CELL), j0 = Math.floor((c.z - 3.6) / CELL), j1 = Math.floor((c.z + 3.6) / CELL);
       for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const it of cells.get(i * 65536 + j) || []) {
         if (it.off) continue;
@@ -248,7 +248,8 @@ export function buildStreet(scene, L, hi, addBox) {
     for (let n = jets.length - 1; n >= 0; n--) {
       const j = jets[n]; j.t -= dt;
       if (j.t <= 0) { jets.splice(n, 1); continue; }
-      if (Math.hypot(j.x - px, j.z - pz) < 130) G.fx.jet(j.x, 0.2, j.z, 4 + 7 * Math.min(1, j.t / 6));
+      // 每秒喷 60 次，和屏幕刷新率无关
+      for (j.a = Math.min(j.a + dt, 0.1); j.a >= 1 / 60; j.a -= 1 / 60) if (Math.hypot(j.x - px, j.z - pz) < 130) G.fx.jet(j.x, 0.2, j.z, 4 + 7 * Math.min(1, j.t / 6));
     }
   };
   return { list, update };
