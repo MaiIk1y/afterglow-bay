@@ -273,16 +273,117 @@ lampK = 0.0;`);
   return m;
 }
 // 泳池水面：池底的光斑，夜里池灯亮着
+// 泳池、按摩池的水面（houses.js 摆放，一池一个实例）：水面以下是按折射光线现算出来的池壁、池底，太阳照着是一片晃动的光网，夜里池壁上的灯亮起来
+// iSeed：x 水深，y 是不是按摩池（水面翻泡）
 export function poolMat() {
   return patched('pool', `
+vec3 V = normalize(vWP - uCam);
+vec2 hs = vSize.xz * 0.5, q = vLoc.xz, p = vWP.xz, g;
+float t = uTime, px = max(fwidth(p.x), fwidth(p.y)) + 1e-4, nr = clamp(1.3 - px * 7.0, 0.0, 1.0);
+g = (vec2(vn(p * 1.9 + vec2(t * 0.35, t * 0.2)), vn(p * 1.9 + vec2(7.0 - t * 0.3, 3.0 + t * 0.24))) - 0.5) * 0.09;
+g += (vec2(vn(p * 5.3 + vec2(-t * 0.8, t * 0.5)), vn(p * 5.3 + vec2(11.0 + t * 0.7, 5.0 - t * 0.6))) - 0.5) * 0.08 * nr;
+if (vFlags > 0.5) g += (vec2(vn(p * 12.0 + vec2(t * 2.6, -t * 2.1)), vn(p * 12.0 + vec2(5.0 - t * 2.4, t * 2.2))) - 0.5) * 0.55 * nr;
+bumpW = vec3(g.x, 0.0, g.y);
+vec3 N = normalize(vec3(g.x, 1.0, g.y)), r = refract(V, N, 0.75);
+vec2 s = vec2(r.x > 0.0 ? 1.0 : -1.0, r.z > 0.0 ? 1.0 : -1.0), tt = (s * hs - q) / max(abs(r.xz), vec2(1e-3)) * s;
+float tb = vSeed / max(-r.y, 0.05), tw = min(tt.x, tt.y), tm = max(min(tb, tw), 0.0);
+vec3 h = vec3(q.x, 0.0, q.y) + r * tm;           // 折射光线打到池底、池壁的位置
+bool bot = tb < tw;
+vec2 cp = p - q + h.xz + (bot ? vec2(0.0) : vec2(h.y * 0.7));
+vec2 wq = cp * 2.3 + 0.8 * vec2(vn(cp * 1.3 + t * 0.31), vn(cp * 1.3 + 9.0 - t * 0.27)) + vec2(t * 0.13, -t * 0.1);
+float ca = pow(1.0 - 0.55 * abs(2.0 * vn(wq) - 1.0) - 0.45 * abs(2.0 * vn(wq * 1.8 + vec2(5.2, 1.3)) - 1.0), 5.0);
+vec3 al = vec3(0.4, 0.53, 0.54) * (0.92 + 0.14 * vn(cp * 11.0) * nr);
+if (!bot) {
+  // 水线一圈马赛克
+  float a = tt.x < tt.y ? h.z : h.x;
+  vec2 c = vec2(a, h.y) / 0.05;
+  float aa = clamp(1.4 - px * 18.0, 0.0, 1.0), k = h21(floor(c));
+  if (h.y > -0.2) al = mix(vec3(0.045, 0.17, 0.24), mix(vec3(0.02, 0.09, 0.15), vec3(0.09, 0.28, 0.34), k), aa);
+}
+vec3 tr = exp(-tm * vec3(0.5, 0.085, 0.06));
+vec3 un = al * tr + vec3(0.004, 0.05, 0.065) * (1.0 - tr.x);
+float Fr = 0.02 + 0.98 * pow(1.0 - clamp(dot(-V, N), 0.0, 1.0), 5.0);
+diffuseColor.rgb = un * (0.78 + 0.75 * ca * clamp(uSunDir.y * 3.0, 0.0, 1.0)) * (1.0 - Fr);
+// 夜里：长边的池壁上三盏水下灯
+float lb = 0.0;
+for (int i = -1; i < 2; i++) { float o_ = float(i) * 0.66; vec3 l = hs.x > hs.y ? vec3(o_ * hs.x, -0.45 * vSeed, hs.y) : vec3(hs.x, -0.45 * vSeed, o_ * hs.y), d = h - l; lb += 1.0 / (0.55 + dot(d, d)) + 5.0 * exp(-dot(d, d) * 90.0); }
+glow = un * vec3(0.5, 0.95, 1.0) * uNight * (0.22 + lb * (0.65 + 0.6 * ca)) * 1.15 * (1.0 - Fr);
+if (vFlags > 0.5) { float fo = smoothstep(0.58, 0.8, vn(p * 9.0 + vec2(t * 1.7, -t * 1.3)) * 0.6 + vn(p * 21.0 - t * 2.0) * 0.5); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6), fo * 0.5); }
+rough_ = 0.04; metal_ = 0.0;
+lampK = 0.0;`, {}, { defines: { USE_ISEED: '' } });
+}
+
+// 玻璃栏板、按摩池漫出来的水帘（houses.js 合成一张网格）：斜着看映出天空，正着看几乎透明。iSeed.y = 1 是水帘
+export function railGlassMat() {
+  return patched('rail-glass', `
+vec3 V = normalize(vWP - uCam), N = normalize(vWN);
+N *= dot(V, N) > 0.0 ? -1.0 : 1.0;
+float Fr = 0.07 + 0.93 * pow(1.0 - clamp(dot(-V, N), 0.0, 1.0), 5.0), a = 0.1;
+vec3 tint = vec3(0.05, 0.085, 0.075) * uSkyH, sky = uSkyH;
+#ifdef USE_FOG
+sky = airColor(reflect(V, N));
+#endif
+if (vFlags > 0.5) {
+  float w = vn(vec2(vWP.x * 23.0 + vWP.z * 23.0, vWP.y * 2.0 + uTime * 5.0));
+  a = 0.28 + 0.45 * w * w; tint = (uSkyH * 0.45 + vec3(0.05, 0.2, 0.24) * uNight) * (0.5 + 0.6 * w); Fr *= 0.5;
+}
+diffuseColor.a = a + Fr - a * Fr;
+diffuseColor.rgb = vec3(0.0);
+glow = (tint * a * (1.0 - Fr) + sky * Fr) / diffuseColor.a;
+rough_ = 0.06; lampK = 0.0;`, { transparent: true, depthWrite: false, side: T.DoubleSide }, { defines: { USE_ISEED: '' } });
+}
+
+// 碎石的贴图（现算，四边能接上）：一颗颗石子，R 深浅，G 颜色偏冷偏暖，BA 朝向
+let gravelT = null;
+function gravelTex() {
+  if (gravelT) return gravelT;
+  const N = 512, C = 84, d = new Uint8Array(N * N * 4), cells = [];
+  let s = 77003;
+  const R = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  for (let k = 0; k < C * C; k++) { const a = R() * 3.1416, q = 0.62 + 0.38 * R(); cells.push([R(), R(), Math.cos(a), Math.sin(a), q, R(), R()]); }
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const u = (x + 0.5) * C / N, v = (y + 0.5) * C / N, iu = Math.floor(u), iv = Math.floor(v);
+    let f1 = 9, f2 = 9, b = null, bx = 0, by = 0;
+    for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) {
+      const c = cells[((iv + j + C) % C) * C + (iu + i + C) % C], dx = u - iu - i - c[0], dy = v - iv - j - c[1];
+      const e = Math.hypot(dx * c[2] + dy * c[3], (dy * c[2] - dx * c[3]) / c[4]);
+      if (e < f1) { f2 = f1; f1 = e; b = c; bx = dx; by = dy; } else if (e < f2) f2 = e;
+    }
+    const e = Math.min(1, (f2 - f1) * 3.2), i = (y * N + x) * 4;       // 离石子边缘多远
+    d[i] = 255 * (0.18 + 0.82 * e) * (0.52 + 0.48 * b[5]); d[i + 1] = 255 * b[6];
+    d[i + 2] = 128 + 150 * bx * (1.3 - e); d[i + 3] = 128 + 150 * by * (1.3 - e);
+  }
+  const t = gravelT = new T.DataTexture(d, N, N, T.RGBAFormat);
+  t.wrapS = t.wrapT = T.RepeatWrapping;
+  t.minFilter = T.LinearMipmapLinearFilter; t.magFilter = T.LinearFilter;
+  t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true;
+  return t;
+}
+// 别墅的车道、步道：一块块铺在地面上的水泥板，拉毛的细纹、水渍；iSeed：x 种子，y = 1 是碎石地
+export function padMat() {
+  return patched('hill-pad', `
 vec2 p = vWP.xz;
-float t = uTime;
-float caus = pow(abs(sin(p.x * 3.1 + sin(p.y * 2.3 + t * 1.3) * 1.5 + t) * sin(p.y * 2.7 + sin(p.x * 1.9 - t * 1.1) * 1.4 - t * 0.8)), 2.0);
-vec3 col = mix(vec3(0.01, 0.2, 0.28), vec3(0.12, 0.48, 0.55), caus * 0.5);
+float px = max(fwidth(p.x), fwidth(p.y)) + 1e-4, up = smoothstep(0.4, 0.8, normalize(vWN).y);
+vec3 col = diffuseColor.rgb;
+if (vFlags > 0.5) {
+  vec4 g = mix(texture2D(uGravel, p / 1.9), texture2D(uGravel, mat2(0.8, -0.6, 0.6, 0.8) * p / 2.35 + 0.37), smoothstep(0.4, 0.6, vn(p * 0.9)));
+  col *= (0.3 + 1.25 * g.r) * (0.84 + 0.3 * vn(p * 0.7)) * (0.93 + 0.14 * vn(p * 3.7)) * mix(vec3(0.94, 0.99, 1.05), vec3(1.08, 0.99, 0.88), g.g);
+  bumpW = vec3(g.b - 0.502, 0.0, g.a - 0.502) * 1.7;
+  rough_ = 0.94;
+} else {
+  // 细纹用 8 米一循环的坐标算：数太大哈希会乱
+  vec2 q = mod(p, 8.0);
+  float nr = clamp(1.3 - px * 45.0, 0.0, 1.0);
+  col *= (0.9 + 0.16 * vSeed) * (0.84 + 0.3 * vn(p * 0.9 + vSeed * 40.0)) * (0.93 + 0.14 * vn(q * 14.0) * nr) * (1.0 - 0.2 * smoothstep(0.55, 0.8, vn(p * 2.1 + vSeed * 9.0)));
+  bumpW = vec3(vn(q * vec2(9.0, 130.0)) - 0.5, 0.0, vn(q * vec2(9.0, 130.0) + 7.0) - 0.5) * 0.35 * nr;
+  rough_ = 0.88;
+}
+col *= mix(0.7, 1.0, up) * (1.0 - 0.36 * uWet);
 diffuseColor.rgb = col;
-rough_ = 0.03; metal_ = 0.0;
-glow = vec3(0.04, 0.3, 0.42) * uNight * (0.55 + 0.45 * caus);
-lampK = 0.0;`);
+rough_ = mix(rough_, 0.3, uWet * up * 0.8);`, { vertexColors: true }, { defines: { USE_ISEED: '' }, post: sh => {
+    sh.uniforms.uGravel = { value: gravelTex() };
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uGravel;');
+  } });
 }
 
 // 人行道：方砖缝、每块砖深浅不同；每块人行道四边一圈路缘石
@@ -454,8 +555,9 @@ function grassTex() {
   return t;
 }
 // 草坪：近处看得见草叶，远处是割草机来回走的条纹、长得好和发黄的地方。每块草坪（实例）条纹方向、长势各不相同
-export function grassMat() {
-  return patched('grass', `
+// drape：铺在山坡上的草坪（hills.js），颜色在顶点色里，种子在 iSeed 里
+export function grassMat(drape) {
+  return patched(drape ? 'grass-d' : 'grass', `
 vec3 n = normalize(vWN);
 vec2 p = vWP.xz;
 float dc = distance(vWP, uCam), sd = fract(vSeed * 17.3);
@@ -482,7 +584,7 @@ diffuseColor.rgb = col * mix(0.55, 1.0, step(0.6, n.y));
 // 逆着光看，草叶透亮
 glow += diffuseColor.rgb * vec3(1.0, 1.05, 0.5) * uSunC * pow(clamp(dot(V_, uSunDir), 0.0, 1.0), 3.0) * 0.16;
 rough_ = 0.92;
-lampK = 1.3;`, {}, { post: sh => {
+lampK = 1.3;`, drape ? { vertexColors: true } : {}, { defines: drape ? { USE_ISEED: '' } : undefined, post: sh => {
     sh.uniforms.uGrass = { value: grassTex() };
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uGrass;');
   } });
@@ -981,7 +1083,7 @@ void main(){ if (vA < 0.01) discard; gl_FragColor = vec4(uCol, uA * vA); }`,
 
 // ---------- 房屋模型（tools/blender/houses 生成，houses.js 摆放） ----------
 // 一个材质管整栋房子：每个面带材质编号（aM.x），每栋房子带自己的一套颜色（iA、iB，24 位颜色压成一个数）和伸缩量（iC.xy）。
-// aM：x 材质编号（32 以上是玻璃，减 32 是窗号），其余三个：普通面 = 环境光遮蔽、门灯亮度、空；玻璃 = 窗半宽、离窗中心的距离、离室内地面的高度（2 厘米一格）
+// aM：x 材质编号（32 以上是玻璃，减 32 是窗号），其余三个：普通面 = 环境光遮蔽、门灯亮度、空；玻璃 = 窗半宽、离窗中心的距离、离室内地面的高度（2 厘米一格，别墅 4 厘米）
 // aA：锚点（毫米），x += ax * (sx - 1)，z += az * (sz - 1)，见 kit.py 开头
 const KIT_DECL = `
 attribute vec4 aM; attribute vec2 aA;
@@ -1001,6 +1103,8 @@ const KIT_MAIN = `{
   float pk = iC.w;
   float f1 = mod(pk, 8.0), f2 = mod(floor(pk / 8.0), 8.0), fr_ = mod(floor(pk / 64.0), 8.0), fm = mod(floor(pk / 512.0), 8.0);
   float id = m;
+  // 是不是山上别墅（大玻璃的窗内坐标 4 厘米一格，灯一直亮，陶砖的编号当户外家具的布料用）
+  float vil = mod(floor(kOpt * 0.25), 2.0), gu = 0.02 + 0.02 * vil;
   vec3 b = vec3(0.5);
   if (m < 0.5) { b = up3(iA.x); id = 100.0 + f1; }
   else if (m < 1.5) { b = up3(iA.y); id = 100.0 + f2; }
@@ -1016,7 +1120,7 @@ const KIT_MAIN = `{
   else if (m < 11.5) b = vec3(0.23, 0.165, 0.115);
   else if (m < 12.5) b = vec3(0.012);
   else if (m < 13.5) b = up3(iA.w) * 0.86;
-  else if (m < 14.5) b = vec3(0.36, 0.115, 0.055);
+  else if (m < 14.5) b = vil < 0.5 ? vec3(0.36, 0.115, 0.055) : mix(vec3(0.74, 0.71, 0.65), fract(iC.z * 31.3) < 0.6 ? vec3(0.4, 0.4, 0.39) : vec3(0.52, 0.42, 0.3), step(0.62, fract(iC.z * 13.7)));
   else if (m < 16.5) b = vec3(0.008, 0.012, 0.024);
   else if (m < 17.5) b = vec3(0.45);
   else if (m < 18.5) b = vec3(0.27, 0.285, 0.3);
@@ -1029,9 +1133,11 @@ const KIT_MAIN = `{
   else if (m < 24.5) b = up3(iB.z) * 0.42 + 0.004;
   else if (m < 25.5) b = up3(iA.w) * 0.42;
   else if (m < 28.5) b = up3(iA.x);
+  else if (m < 30.5) b = up3(iB.x);          // 雪松木板
+  else if (m < 31.5) b = vec3(0.4, 0.375, 0.33);
   vBase = b;
-  vMt = vec4(m > 31.5 ? 32.0 : id, m - 32.0, iC.z, 0.0);
-  vK = m > 31.5 ? vec4(aM.y * 0.02, (aM.z - 128.0) * 0.02, aM.w * 0.02, 1.0) : vec4(aM.y, aM.z, aM.w, 255.0) / 255.0;
+  vMt = vec4(m > 31.5 ? 32.0 : id, m - 32.0, iC.z, vil);
+  vK = m > 31.5 ? vec4(aM.y * gu, (aM.z - 128.0) * gu, aM.w * gu, 1.0) : vec4(aM.y, aM.z, aM.w, 255.0) / 255.0;
 }`;
 const KIT_FRAG = `
 float mt = floor(vMt.x + 0.5), seed = vMt.z;
@@ -1069,8 +1175,10 @@ if (mt > 99.5) {
     // 抹灰墙：细颗粒、手抹的起伏
     float nr = clamp(1.35 - px * 110.0, 0.0, 1.0);
     float g1 = vn(p * 34.0), g2 = vn(p * 34.0 + 17.3), w1 = vn(p * 3.1 + 5.0), w2 = vn(p * 3.1 + 21.0);
-    bumpW = (eW * (g1 - 0.5) + sW * (g2 - 0.5)) * 0.42 * nr + (eW * (w1 - 0.5) + sW * (w2 - 0.5)) * 0.1;
-    col *= (0.88 + 0.2 * blot) * (0.96 + 0.08 * g1 * nr) * (1.0 - 0.14 * strk * smoothstep(0.35, 0.8, vn(vec2(p.x * 0.6, seed * 50.0))));
+    // 别墅的墙抹得平整得多
+    float fl = 1.0 - 0.75 * vMt.w;
+    bumpW = ((eW * (g1 - 0.5) + sW * (g2 - 0.5)) * 0.42 * nr + (eW * (w1 - 0.5) + sW * (w2 - 0.5)) * 0.1) * fl;
+    col *= (0.88 + 0.2 * blot) * (1.0 + (g1 - 0.5) * 0.08 * nr * fl) * (1.0 - 0.14 * strk * smoothstep(0.35, 0.8, vn(vec2(p.x * 0.6, seed * 50.0))));
     rough_ = 0.88;
   } else if (mt < 102.5) {
     // 木瓦墙：一排排宽窄不一的木片，下沿参差
@@ -1108,7 +1216,39 @@ if (mt > 99.5) {
     vec2 e = (f - 0.5) * vec2(2.0, 2.0);
     bumpW = (eW * sign(e.x) * smoothstep(0.9, 1.0, abs(e.x)) + sW * sign(e.y) * smoothstep(0.8, 1.0, abs(e.y))) * 0.5 * L;
     rough_ = 0.9;
-  } else if (mt > 105.5 && mt < 109.5) {
+  } else if (mt > 106.5 && mt < 107.5) {
+    // 大块外墙板：2.4 × 1.17 米一块，板缝细而深
+    vec2 c = vec2(p.x / 2.4 + 0.31, (y - 0.15) / 1.17), f = fract(c), d = min(f, 1.0 - f) * vec2(2.4, 1.17);
+    float t = h21(floor(c) + floor(seed * 50.0)), j = (1.0 - smoothstep(0.004, 0.006 + px, min(d.x, d.y))) * clamp(0.012 / px, 0.0, 1.0);
+    col *= (0.93 + 0.13 * t) * (0.95 + 0.1 * blot) * (1.0 - 0.08 * strk) * (1.0 - 0.75 * j);
+    bumpW = (eW * (t - 0.5) + sW * (fract(t * 9.0) - 0.5)) * 0.02;
+    rough_ = 0.5;
+  } else if (mt > 107.5 && mt < 108.5) {
+    // 叠石墙：每 15 厘米里两三层薄石条，长短、深浅、进出都不一样，上面一条的影子压在下面一条的上沿
+    float q = p.y / 0.15, rb = floor(q), f0 = fract(q), s1 = 0.26 + 0.16 * h21(vec2(rb, 1.0)), s2 = 0.62 + 0.14 * h21(vec2(rb, 2.0));
+    float a = f0 < s1 ? 0.0 : f0 < s2 ? 1.0 : 2.0, lo = a < 0.5 ? 0.0 : a < 1.5 ? s1 : s2, hi = a < 0.5 ? s1 : a < 1.5 ? s2 : 1.0;
+    float r = rb * 3.0 + a, vy = (f0 - lo) / (hi - lo), hh = (hi - lo) * 0.15, ws = 0.3 + 0.36 * h21(vec2(r, 5.0));
+    float u = p.x / ws + h21(vec2(r, 2.0)) * 7.0, i = floor(u), fx = fract(u), sp = 0.3 + 0.4 * h21(vec2(i, r));
+    float i2 = i * 2.0 + step(sp, fx), wx_ = fx < sp ? sp : 1.0 - sp, vx = fx < sp ? fx / sp : (fx - sp) / (1.0 - sp);
+    float t = h21(vec2(i2, r + seed * 30.0)), dp = fract(t * 7.7), L = clamp(1.4 - px * 24.0, 0.0, 1.0);
+    vec2 d = min(vec2(vx, vy), 1.0 - vec2(vx, vy)) * vec2(ws * wx_, hh);
+    float st = smoothstep(0.0, 0.004 + px, min(d.x, d.y)), gr = vn(p * vec2(30.0, 70.0)) * 0.6 + vn(p * vec2(9.0, 24.0) + t * 30.0) * 0.4;
+    vec3 sc = col * (0.62 + 0.72 * t) * mix(vec3(1.1, 1.0, 0.88), vec3(0.9, 0.97, 1.05), fract(t * 5.3)) * (0.78 + 0.44 * gr);
+    sc *= 1.0 - 0.5 * smoothstep(0.5, 1.0, vy) * (1.0 - dp);
+    col = mix(col * 0.86, mix(col * 0.2, sc, st), L);
+    bumpW = (eW * (fract(t * 11.0) - 0.5) * 0.3 + sW * ((vy - 0.5) * 0.45 + (fract(t * 17.0) - 0.5) * 0.3) + (eW * (vn(p * 23.0) - 0.5) + sW * (vn(p * 23.0 + 9.0) - 0.5)) * 0.8) * L * st;
+    rough_ = 0.9;
+  } else if (mt > 108.5 && mt < 109.5) {
+    // 清水混凝土：一条条木模板的印子、板缝挤出来的浆线、对拉螺栓孔
+    float q = y / 0.143, r = floor(q), f = fract(q), t = h21(vec2(r, 3.0 + floor(seed * 40.0))), nr = clamp(1.3 - px * 90.0, 0.0, 1.0);
+    float wg = vn(vec2(p.x * 1.6 + t * 40.0, y * 85.0)), ln_ = (1.0 - smoothstep(0.002, 0.003 + px, min(f, 1.0 - f) * 0.143)) * clamp(0.006 / px, 0.0, 1.0);
+    col *= mix(1.0, 0.9 + 0.2 * t, clamp(1.5 - px * 9.0, 0.0, 1.0)) * (0.82 + 0.3 * vn(p * vec2(0.9, 0.7) + seed * 9.0)) * (0.95 + 0.1 * vn(p * 13.0)) * (1.0 + (wg - 0.5) * 0.14 * nr) * (1.0 - 0.2 * strk);
+    vec2 hf = (fract(vec2(p.x / 1.2, y / 0.858 + 0.5)) - 0.5) * vec2(1.2, 0.858);
+    float hl = (1.0 - smoothstep(0.013 - px, 0.013 + px, length(hf))) * clamp(0.02 / px, 0.0, 1.0);
+    col *= (1.0 - 0.3 * ln_) * (1.0 - 0.7 * hl);
+    bumpW = sW * (sign(f - 0.5) * ln_ * 0.5 + (wg - 0.5) * 0.3 * nr);
+    rough_ = 0.8;
+  } else if (mt > 105.5 && mt < 106.5) {
     // 鱼鳞木瓦：下沿是圆的，一排排错开
     float q = y / 0.13, r = floor(q), f = fract(q), aa = fwidth(q) + 1e-4, L = clamp(1.6 - aa * 2.4, 0.0, 1.0);
     float u = p.x / 0.15 + 0.5 * mod(r, 2.0), fx = fract(u) - 0.5;
@@ -1172,6 +1312,12 @@ if (mt > 99.5) {
     col *= 1.0 - 0.45 * ed * L2;
     col *= 0.86 + 0.28 * vn(p * 0.7 + seed * 11.0);
     rough_ = 0.82;
+  } else if (mt > 112.5) {
+    // 平屋顶：防水层上压着碎石，有几摊积水晒干的印子
+    float g = vn(p * 38.0) * 0.6 + vn(p * 71.0 + 3.0) * 0.4, nr = clamp(1.3 - px * 24.0, 0.0, 1.0);
+    col *= mix(1.0, 0.5 + 1.0 * g, nr) * (0.8 + 0.34 * blot) * (1.0 - 0.22 * smoothstep(0.55, 0.75, vn(p * 0.45 + seed * 20.0)));
+    bumpW = (eW * (vn(p * 38.0 + 1.7) - 0.5) + sW * (vn(p * 38.0 + 9.1) - 0.5)) * 0.9 * nr;
+    rough_ = 0.95;
   } else {
     // 立边咬口的金属屋面
     float q = p.x / 0.42, f = fract(q) - 0.5, aa = fwidth(q) + 1e-4, L = clamp(1.7 - aa * 3.0, 0.0, 1.0);
@@ -1192,7 +1338,10 @@ if (mt > 99.5) {
   col *= 1.0 - 0.1 * strk;
   rough_ = mt > 3.5 ? 0.42 : 0.55;
 } else if (mt < 5.5 || mt > 13.5 && mt < 14.5) {
-  if (mt > 6.0) {      // 陶砖地
+  if (mt > 6.0 && vMt.w > 0.5) {      // 户外家具的布料、遮阳伞
+    col *= 0.94 + 0.12 * vn(p * 4.0) + 0.1 * (vn(p * 260.0) - 0.5) * clamp(1.3 - px * 400.0, 0.0, 1.0);
+    rough_ = 0.95;
+  } else if (mt > 6.0) {      // 陶砖地
     vec2 c = p / 0.3, aa = fwidth(c) + 1e-4;
     float L = clamp(1.5 - max(aa.x, aa.y) * 1.6, 0.0, 1.0), t = h21(floor(c) + seed * 7.0);
     float g = rect(fract(c), vec2(0.03), vec2(0.97), aa);
@@ -1211,7 +1360,7 @@ if (mt > 99.5) {
 } else if (mt < 9.5) { rough_ = 0.45; metal_ = 0.5; }
 else if (mt < 10.5) {  // 灯罩
   rough_ = 0.3;
-  glow = vec3(1.0, 0.62, 0.28) * (0.06 + 3.2 * uNight * step(0.22, fract(seed * 17.7)));
+  glow = mix(vec3(1.0, 0.62, 0.28), vec3(1.0, 0.72, 0.42), vMt.w) * (0.06 + 3.2 * uNight * max(vMt.w, step(0.22, fract(seed * 17.7))));
 } else if (mt < 11.5) {  // 木地板
   float q = p.x / 0.135, aa = fwidth(q) + 1e-4, L = clamp(1.6 - aa * 2.4, 0.0, 1.0);
   col *= mix(1.0, 0.82 + 0.36 * h21(vec2(floor(q), seed * 6.0)), L) * (0.9 + 0.2 * vn(vec2(p.x * 60.0, p.y * 3.0)));
@@ -1248,6 +1397,24 @@ else if (mt < 20.5) {  // 灌木、花草
   col *= mix(0.62, 1.0, smoothstep(0.0, 0.3, y + 0.12 * blot));
   bumpW = (up ? eW : sW) * (gr - 0.5) * 0.5 * nr;
   rough_ = 0.88;
+} else if (mt > 28.5 && mt < 30.5) {  // 雪松木板：29 竖拼（檐底顺着进深），30 横拼；企口缝，每块板深浅不同，接头错开
+  vec2 q = mt < 29.5 ? p : p.yx;
+  float u = q.x / 0.092, b = floor(u), f = fract(u), len = 2.4 + 1.2 * h21(vec2(b, 1.0)), k = q.y / len + h21(vec2(b, 2.0)) * 7.0;
+  float t = h21(vec2(b, floor(k) + floor(seed * 60.0))), nr = clamp(1.3 - px * 70.0, 0.0, 1.0), L = clamp(1.5 - px * 14.0, 0.0, 1.0);
+  float gr = vn(vec2(q.x * 120.0 + t * 50.0, q.y * 2.0 + t * 30.0)) * 0.55 + vn(vec2(q.x * 46.0, q.y * 0.8 + t * 17.0)) * 0.45;
+  col *= mix(1.0, 0.68 + 0.64 * t, L) * mix(1.0, 0.7 + 0.6 * gr, nr);
+  col *= mix(vec3(1.0), vec3(1.18, 0.98, 0.78), (fract(t * 7.3) - 0.35) * 0.8 * L);
+  float g = (1.0 - smoothstep(0.002, 0.003 + px, min(f, 1.0 - f) * 0.092)) * clamp(0.007 / px, 0.0, 1.0);
+  g = max(g, 0.7 * (1.0 - smoothstep(0.001, 0.0015 + px, min(fract(k), 1.0 - fract(k)) * len)) * clamp(0.003 / px, 0.0, 1.0));
+  col *= 1.0 - 0.75 * g;
+  bumpW = (mt < 29.5 ? eW : sW) * (sign(f - 0.5) * g * 0.6 + (gr - 0.5) * 0.18 * nr);
+  rough_ = 0.52;
+} else if (mt > 30.5 && mt < 31.5) {  // 大块石材地砖，0.9 米见方
+  vec2 c = p / 0.9, f = fract(c), d = min(f, 1.0 - f) * 0.9;
+  float t = h21(floor(c) + floor(seed * 30.0)), j = (1.0 - smoothstep(0.002, 0.004 + px, min(d.x, d.y))) * clamp(0.008 / px, 0.0, 1.0);
+  col *= (0.9 + 0.18 * t) * (0.84 + 0.28 * vn(p * 2.3 + t * 20.0)) * (0.92 + 0.16 * vn(p * 27.0) * clamp(1.3 - px * 30.0, 0.0, 1.0)) * (1.0 - 0.6 * j) * mix(0.8, 1.0, up_);
+  bumpW = (eW * (t - 0.5) + sW * (fract(t * 9.0) - 0.5)) * 0.025;
+  rough_ = 0.72;
 }
 
 // 淋雨：朝天的面和没有遮挡的墙颜色变深、变亮滑；廊檐底下是干的
@@ -1256,18 +1423,19 @@ col *= 1.0 - 0.38 * wet;
 rough_ = mix(rough_, mix(0.42, 0.2, up_), wet * 0.8);
 
 if (isGl) {
-  // 窗后的房间：窗帘、百叶帘；夜里一半亮灯，个别在看电视
+  // 窗后的房间：窗帘、百叶帘；夜里一半亮灯，个别在看电视。别墅的落地玻璃：只在两边拉一点窗帘，多半亮着灯
+  bool vil = vMt.w > 0.5;
   float wid = floor(vMt.y + 0.5), hw = vK.x, u = vK.y, v = vK.z;
   float wr = h21(vec2(wid * 1.37 + 0.5, seed * 91.7)), wr2 = fract(wr * 7.31), wr3 = fract(wr * 23.7);
   vec3 V = normalize(vWP - uCam);
   vec3 amb = uSkyH * (1.0 - uNight) * 1.3 + 0.01;
-  float lit = step(0.42, wr) * uNight * (0.65 + 0.5 * wr3);
+  float lit = step(vil ? 0.16 : 0.42, wr) * uNight * (0.65 + 0.5 * wr3);
   vec3 wl = mix(vec3(1.0, 0.62, 0.32), vec3(1.0, 0.8, 0.58), wr2);
   float near_ = (1.0 - smoothstep(45.0, 75.0, dcam)) * uQ;
   float wx = clamp(u / max(hw, 0.05) * 0.5 + 0.5, 0.0, 1.0);
-  float open_ = 0.5 - 0.42 * fract(wr * 11.7);
+  float open_ = vil ? 0.2 - 0.18 * fract(wr * 11.7) : 0.5 - 0.42 * fract(wr * 11.7);
   float cur = step(0.3, wr2) * step(0.5, hw) * max(step(wx, open_ * 0.75), step(1.0 - open_ * 0.75, wx));
-  float bl = (1.0 - step(0.3, wr2)) * step(2.15 - 1.5 * wr3 * wr3, v);
+  float bl = vil ? 0.0 : (1.0 - step(0.3, wr2)) * step(2.15 - 1.5 * wr3 * wr3, v);
   float fold = 0.8 + 0.2 * sin(u * 44.0) * near_;
   vec3 cc = mix(vec3(0.6, 0.56, 0.48), vec3(0.42, 0.45, 0.48), step(0.6, wr3)) * fold;
   vec3 bc = vec3(0.6, 0.58, 0.54) * (0.82 + 0.18 * step(0.4, fract(v / 0.05)) * clamp(1.5 - px * 60.0, 0.0, 1.0));
@@ -1275,19 +1443,33 @@ if (isGl) {
   vec3 cvC = mix(cc, bc, bl);
   vec3 inter = amb * 0.06 + wl * lit * 0.22;
   if (near_ > 0.001 && cover_ < 0.5) {
-    float rw = max(hw * 2.0 + 1.5, 3.4);
+    float rw = max(hw * 2.0 + 1.5, 3.4), ru = u + rw * 0.5, rs = wr, room = 18.0 + floor(wr3 * 7.99);
     roomPx = px;
-    vec3 it = interior(vec2(u + rw * 0.5, v), vec2(rw, 2.6), wr, V, eW, wn, wl, lit, amb, 18.0 + floor(wr3 * 7.99));
+    if (vil) {       // 大玻璃后面：一间宽敞的起居室，太宽就隔成两间
+      float n = max(1.0, floor(hw / 2.4 + 0.5));
+      rw = max(hw * 2.0 / n, 3.6);
+      ru = n > 1.5 ? u + hw : u + rw * 0.5;
+      float ri = floor(ru / rw);
+      ru -= ri * rw; rs = fract(wr + ri * 0.37);
+      room = rw > 4.2 && fract(rs * 5.3) < 0.6 ? 15.0 : 18.0 + mod(floor(fract(rs * 9.1) * 7.0) + 2.0, 8.0);
+    }
+    vec3 it = interior(vec2(ru, v), vec2(rw, vil ? 2.85 : 2.6), rs, V, eW, wn, wl, lit, amb, room);
     float tv = step(0.9, wr) * (0.6 + 0.4 * sin(uTime * 7.0 + wr * 40.0) * sin(uTime * 2.3 + wr * 11.0)) * uNight;
     it += tv * vec3(0.1, 0.17, 0.45) * 0.6;
     inter = mix(inter, it, near_);
   }
   float Fr = 0.05 + 0.95 * pow(1.0 - clamp(dot(-V, wn), 0.0, 1.0), 5.0);
-  glow = mix(inter, cvC * (amb * 0.3 + wl * lit * 0.62), cover_) * (1.0 - Fr) * 0.92;
+  glow = mix(inter, cvC * (amb * 0.3 + wl * lit * 0.62), cover_) * (1.0 - Fr) * (vil ? vec3(0.8, 0.86, 0.84) : vec3(0.92));
   bumpW = (eW * (wr - 0.5) + sW * (wr2 - 0.5)) * 0.035 + (eW * (vn(p * 2.4) - 0.5) + sW * (vn(p * 2.4 + 8.0) - 0.5)) * 0.018;
   lampK = 0.1;
+  if (vil && wid > 199.5) {      // 磨砂玻璃：白天奶白色，夜里被里面的灯照得一片柔光
+    float on = step(0.3, fract(seed * 7.7 + wid * 0.13)), f_ = vn(vec2(u * 1.3 + wr * 9.0, v * 0.8));
+    col = vec3(0.26, 0.3, 0.295) * (0.92 + 0.12 * f_);
+    glow = vec3(1.0, 0.78, 0.52) * on * uNight * (0.5 + 0.5 * f_) * (1.0 - 0.4 * smoothstep(0.4, 1.0, abs(u) / max(hw, 0.05))) * 0.85 + amb * 0.03;
+    rough_ = 0.38; metal_ = 0.0; bumpW = vec3(0.0); lampK = 1.0;
+  }
 } else {
-  glow += col * vec3(1.0, 0.6, 0.29) * lampB * 1.9 * uNight * step(0.22, fract(seed * 17.7));
+  glow += col * mix(vec3(1.0, 0.6, 0.29), vec3(1.0, 0.7, 0.4), vMt.w) * lampB * 1.9 * uNight * max(vMt.w, step(0.22, fract(seed * 17.7)));
   lampK = mix(0.35, 1.0, ao);
 }
 diffuseColor.rgb = col * mix(1.0, ao, 0.18);

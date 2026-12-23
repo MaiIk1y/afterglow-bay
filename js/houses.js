@@ -1,10 +1,11 @@
 // 房屋模型：解包 js/models/house-*.js，给每块地挑一栋合适的房子（宽深、朝向、颜色、左右镜像），
 // 按距离换三级细节，看不见的不画。模型由 tools/blender/houses 生成，坐标约定见那里的 kit.py。
-// 后半部分是院子：草坪分块、栅栏和绿篱、花坛灌木、信箱、垃圾桶、花盆。
+// 中间是山上别墅（地块在 hills.js 里选），后半部分是院子：草坪分块、栅栏和绿篱、花坛灌木、信箱、垃圾桶、花盆。
 import { mulberry32, clamp } from './util.js';
 import { airDensity } from './air.js';
 import { CHUNKS } from './geo.js';
-import { U, houseMat, houseDepthMat, plantMat, yardMeshMat, yardDepthMat, yardBand } from './materials.js';
+import { terrainH, naturalH } from './terrain.js';
+import { U, houseMat, houseDepthMat, plantMat, yardMeshMat, yardDepthMat, yardBand, poolMat, railGlassMat } from './materials.js';
 import bungalow from './models/house-bungalow.js';
 import spanish from './models/house-spanish.js';
 import ranch from './models/house-ranch.js';
@@ -12,6 +13,10 @@ import family from './models/house-family.js';
 import medit from './models/house-medit.js';
 import victorian from './models/house-victorian.js';
 import yard from './models/house-yard.js';
+import cantilever from './models/villa-cantilever.js';
+import pavilion from './models/villa-pavilion.js';
+import terrace from './models/villa-terrace.js';
+import pool from './models/villa-pool.js';
 const T = window.THREE;
 
 const bytes = s => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < u.length; i++) u[i] = b.charCodeAt(i); return u.buffer; };
@@ -174,7 +179,7 @@ export function kitField(scene, models, items, lodR, hi) {
 // ---------- 独栋住宅 ----------
 export const HOUSES = [bungalow, spanish, ranch, family, medit, victorian];
 const NAMES = ['bungalow', 'spanish', 'ranch', 'family', 'medit', 'victorian'];
-const FIN = { lap: 0, stucco: 1, shingle: 2, batten: 3, brick: 4, stone: 5, scale: 6 }, ROOF = { shingle: 0, tile: 1, metal: 2 };
+const FIN = { lap: 0, stucco: 1, shingle: 2, batten: 3, brick: 4, stone: 5, scale: 6, panel: 7, ledger: 8, concrete: 9 }, ROOF = { shingle: 0, tile: 1, metal: 2, flat: 3 };
 // 每种房子常见的配色：[外墙, 第二种墙面, 屋顶, 木边, 大门和窗板, 车库门, 窗框, 砖石]；fin = [外墙做法, 第二种做法, 砖石做法]
 const W0 = 0xefeae0, W1 = 0xe4ddcf, W2 = 0xf4f1ea;
 const LOOKS = {
@@ -302,6 +307,7 @@ export function planHouses(L) {
   }
   clearTrees(L);
   planYards(L);
+  if (L.hill) planVillaYards(L);
 }
 
 // 挡在小路、车道、台阶、墙边的树往旁边挪；实在没地方就缩小贴着院子边
@@ -346,6 +352,199 @@ export function buildHouses(scene, L, hi) {
   buildYards(scene, L);
 }
 
+// ---------- 山上别墅 ----------
+// 三种模型，加一套泳池；hills.js 定好地块以后调用 planVilla，在烘焙地形之前把房子、车道、泳池的位置算好
+export const VILLAS = [cantilever, pavilion, terrace];
+// 配色：[外墙, 第二种墙面, 屋顶, 檐口和压顶, 木头, 车库门 / 彩色大门, 窗框, 石墙]
+const VLOOKS = [
+  { c: [0xf1eee7, 0x4b4d50, 0x8f8b84, 0x2b2c2e, 0xa8713f, 0x3a3b3d, 0x1d1e20, 0x9a948a], fin: ['stucco', 'panel', 'ledger'] },
+  { c: [0xd8cfc0, 0x6b5a4a, 0x8a8478, 0x3a322c, 0x8f5e38, 0x4a4038, 0x2a2624, 0xb09a7c], fin: ['stucco', 'panel', 'ledger'] },
+  { c: [0x53565a, 0xe4e0d8, 0x7f7d78, 0x1f2123, 0xb98750, 0x2a2c2e, 0x141516, 0xaaa8a2], fin: ['panel', 'stucco', 'concrete'] },
+  { c: [0xe3d3b8, 0x8a4b33, 0x958c7c, 0x4a3a30, 0x9a6a42, 0x5a4636, 0x35302b, 0xc0ab8a], fin: ['stucco', 'panel', 'ledger'] },
+  { c: [0xf6f4ef, 0xcfc9bf, 0x9a968e, 0xeceae4, 0xc59a66, 0xdedad0, 0x8f9294, 0xb9b5ac], fin: ['stucco', 'panel', 'concrete'] },
+  { c: [0x8c8a78, 0x34373a, 0x807b70, 0x26282a, 0x7a5232, 0x303234, 0x1a1b1c, 0x8a8377], fin: ['stucco', 'panel', 'ledger'] },
+];
+const ACCENT = [0xc8702e, 0x2f6a70, 0xa8382a, 0xd09a2c, 0x3a5a44];
+
+// 地块的局部坐标：a 沿马路方向，b 从平台靠马路的边往里（ax 方向）
+export function villaFrame(v) {
+  const { rc, ax } = v, alongX = ax[1] !== 0;
+  const nearX = ax[0] > 0 ? rc.x0 : rc.x1, nearZ = ax[1] > 0 ? rc.z0 : rc.z1;
+  const W = (a, b) => alongX ? [v.cx + a, nearZ + ax[1] * b] : [nearX + ax[0] * b, v.cz + a];
+  const box = (a0, a1, b0, b1) => {
+    const [x0, z0] = W(a0, b0), [x1, z1] = W(a1, b1);
+    return { x0: Math.min(x0, x1), z0: Math.min(z0, z1), x1: Math.max(x0, x1), z1: Math.max(z0, z1) };
+  };
+  return { W, box, alongX, ab: (x, z) => alongX ? [x - v.cx, (z - nearZ) * ax[1]] : [z - v.cz, (x - nearX) * ax[0]] };
+}
+// 模型坐标（一个数，或带锚点的 [位置, 锚点]）→ 世界坐标
+function placer(x, z, fid, mir, sx, sz) {
+  const ry = FACE_RY[fid], c = Math.cos(ry), s = Math.sin(ry), g = mir ? -1 : 1, one = (q, k) => (typeof q === 'number' ? q * k : q[0] + q[1] * (k - 1));
+  const at = (qx, qz) => { const lx = one(qx, sx) * g, lz = one(qz, sz); return [x + lx * c + lz * s, z - lx * s + lz * c]; };
+  const rect = (x0, x1, z0, z1) => { const [ax, az] = at(x0, z0), [bx, bz] = at(x1, z1); return { x0: Math.min(ax, bx), x1: Math.max(ax, bx), z0: Math.min(az, bz), z1: Math.max(az, bz) }; };
+  return { x, z, ry, mir, sx, sz, at, rect, dir: (dx, dz) => [dx * g * c + dz * s, -dx * g * s + dz * c] };
+}
+export function planVilla(v, last) {
+  const Q = mulberry32(Math.floor(seedOf(v.cx, v.cz) * 4294967296)), F = villaFrame(v), { ax, Wd, D } = v;
+  v.k = (last + 1 + Math.floor(Q() * 2)) % 3;       // 和路上前一栋不是同一种
+  const M = v.M = VILLAS[v.k], mir = Q() < 0.5;
+  v.fid = ax[0] > 0 ? 3 : ax[0] < 0 ? 1 : ax[1] > 0 ? 0 : 2;
+  v.seed = seedOf(v.cz, v.cx);
+  const fw = clamp(Wd - 7 - 1.6 * Q(), M.w[0], M.w[1]), sx = fw / M.W, off = (Q() * 2 - 1) * Math.max(0, Wd / 2 - fw / 2 - 3.4);
+  const fb = 7 + clamp((D - 27) * 0.6, 0, 1.8), bc = fb + 5.7, [cx, cz] = F.W(off, bc);
+  const P = v.P = placer(cx, cz, v.fid, mir, sx, 1);
+  const [da, db] = F.ab(...P.at(M.drive[0], M.drive[1]));
+  v.da = da; v.gb = db;
+  v.ea = F.ab(...P.at(M.entry[0], M.entry[1]));
+  // 泳池接在后面的露台外边
+  const r0 = M.rear[0] * sx, r1 = M.rear[1] * sx, pw = clamp((r1 - r0) * (0.78 + 0.2 * Q()), pool.w[0], pool.w[1]), pd = pool.D, g = mir ? -1 : 1;
+  const lx = (r0 + r1) / 2 + (Q() - 0.5) * Math.max(0, r1 - r0 - pw), flip = Q() < 0.5;
+  const [px, pz] = P.at(lx / sx, -M.rear[2] - pd / 2);
+  v.pool = placer(px, pz, v.fid, flip, pw / pool.W, pd / pool.D);
+  v.te = bc + M.rear[2]; v.end = v.te + pd + 0.9;       // 露台外沿、整个平台的外沿
+  v.full = F.box(-Wd / 2, Wd / 2, 0, Math.max(D, v.end));
+  v.pw = [F.ab(px, pz)[0] - pw / 2, F.ab(px, pz)[0] + pw / 2];
+  v.look = VLOOKS[Math.floor(Q() * VLOOKS.length)];
+  v.solar = Q() < 0.45 ? 1 : 0;
+  v.accent = ACCENT[Math.floor(Q() * ACCENT.length)];
+}
+
+// 别墅的庭院：两侧绿篱、木围栏或石矮墙，门前的花坛、龙舌兰和观赏草，几棵树，花盆里的植物
+function planVillaYards(L) {
+  for (const v of L.hill.villas) {
+    const R = mulberry32(Math.floor(v.seed * 4294967296) ^ 555), r = (a, b) => a + (b - a) * R(), pk = a => a[Math.floor(R() * a.length)], W_ = 0xffffff;
+    const F = villaFrame(v), { M, P, pool: Pl, look } = v, y0 = v.y - 0.05, hw = v.Wd / 2, [mx, mz] = F.W(0, v.end / 2);
+    const Y = { x: mx, z: mz, r: Math.hypot(v.Wd, v.end) / 2 + 3, solid: [], plant: [] };
+    const gy = (x, z) => { const h = terrainH(x, z); return h === h ? h : y0; };
+    const col = (rc, h, y) => L.boxes.push({ ...rc, h: y + h, y0: y - 1.5 });
+    const ryA = F.alongX ? 0 : Math.PI / 2, ryB = F.alongX ? Math.PI / 2 : 0;
+    const solid = (k, x, z, ry, o = {}) => Y.solid.push({ k, x, y: y0, z, ry, r: 1.6, s: 1, A: [W_, W_, W_, W_], B: [W_, W_, W_, W_], C: [(o.sx || 1) - 1, (o.sz || 1) - 1, R(), o.fin || 0], ...o });
+    const plant = (k, x, z, s, o = {}) => Y.plant.push({ k, x, y: y0 - 0.02, z, ry: R() * 6.283, s, h: r(0.88, 1.12), sx: 1, t: W_, tone: R(), r: 1.1 * s, thin: false, ...o });
+    const PET = pk(PETAL), stone = { A: [look.c[7], W_, W_, W_], fin: FIN[look.fin[2]] }, wood = { A: [look.c[4], W_, W_, W_] };
+    // 种植槽、花坛（位置在模型里）
+    for (const [px, pz, py, k, s] of M.plant) plant(k, ...P.at(px, pz), s, { y: y0 + py, t: PET });
+    for (const [px, pz, py, k, s] of pool.plant) plant(k, ...Pl.at(px, pz), s, { y: y0 + py, t: PET });
+    const kinds = pk([['agave', 'tuft'], ['tuft', 'lav'], ['box', 'tuft'], ['agave', 'lav', 'tuft']]);
+    for (const q of M.bed || []) {
+      const b = P.rect(q[0], q[1], q[2], q[3]), n = P.dir(q[4], q[5]), side = Math.abs(n[0]) > 0.5, len = side ? b.z1 - b.z0 : b.x1 - b.x0, dep = side ? b.x1 - b.x0 : b.z1 - b.z0, cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
+      solid('bed', cx, cz, Math.atan2(n[0], n[1]), { sx: len / 1.6, sz: dep / 0.9, r: len / 2 + 0.5, A: [0x4a4c4e, W_, W_, W_], fin: FIN.stucco });
+      for (let a = -len / 2 + 0.4, i = 0; a < len / 2 - 0.2; a += r(0.55, 0.8), i++) { const o = r(-0.18, 0.18); plant(kinds[i % kinds.length], side ? cx + o : cx + a, side ? cz + a : cz + o, r(0.75, 1), { t: PET, y: y0 + 0.03 }); }
+    }
+    // 不能占的地方：硬地、房子、车道、步道
+    const hard = v.hard.concat(v.keep), free = (x, z, m) => !hard.some(q => inR(q, x, z, m));
+    // 一排：沿 b 方向（两侧）或 a 方向（门前）
+    const row = (k, a0, a1, b0, b1, o = {}) => {
+      const alongB = a0 === a1, [fw, ft, fh] = FENCE[k], len = alongB ? b1 - b0 : a1 - a0, n = Math.max(1, Math.round(len / fw)), sx = len / (n * fw), tone = R();
+      for (let i = 0; i < n; i++) {
+        const t = (i + 0.5) / n, [x, z] = F.W(a0 + (a1 - a0) * t, b0 + (b1 - b0) * t), h2 = len / n / 2, ends = [-1, 1].map(g => gy(...F.W(a0 + (a1 - a0) * t + (alongB ? 0 : g * h2), b0 + (b1 - b0) * t + (alongB ? g * h2 : 0))));
+        const y = Math.min(...ends), ry = alongB ? ryB : ryA;
+        if (k === 'hedge') plant('hedge', x, z, 1, { ry, sx: sx * 1.02, h: o.h || 1, r: 1.5, tone, y: y - 0.06 }); else solid(k, x, z, ry, { sx, ...o, y: y - 0.04 });
+        const e = alongB ? F.box(a0 - ft, a0 + ft, b0 + (b1 - b0) * i / n, b0 + (b1 - b0) * (i + 1) / n) : F.box(a0 + (a1 - a0) * i / n, a0 + (a1 - a0) * (i + 1) / n, b0 - ft, b0 + ft);
+        col(e, k === 'hedge' ? Math.max(0.74, fh * (o.h || 1)) : fh, y);
+      }
+    };
+    const kindS = R(), side = kindS < 0.6 ? ['hedge', { h: r(1.35, 1.8) }] : kindS < 0.82 ? ['board', wood] : ['stonewall', stone];
+    const rearDrop = v.drop, bEnd = rearDrop ? v.te + 1.2 : v.end - 0.3;
+    for (const g of [-1, 1]) row(side[0], g * (hw - 0.45), g * (hw - 0.45), 5.2, bEnd, side[1]);
+    if (!rearDrop) row('hedge', -hw + 0.45, hw - 0.45, v.end - 0.35, v.end - 0.35, { h: 1.7 });
+    // 门前：石矮墙或矮绿篱，车道和步道两边留口
+    const cuts = [[v.da - 3.3, v.da + 3.3], [v.ea[0] - 1.15, v.ea[0] + 1.15]].sort((p, q) => p[0] - q[0]), fk = R(), fb = 4.6;
+    let p = -hw + 0.45;
+    for (const [c0, c1] of [...cuts, [hw - 0.45, 0]]) {
+      const e = Math.min(c0, hw - 0.45);
+      if (e - p > 1.1) {
+        if (fk < 0.45) row('stonewall', p, e, fb, fb, stone); else if (fk < 0.8) row('hedge', p, e, fb, fb, { h: 0.72 });
+        // 墙后、墙前一排草和龙舌兰
+        for (let a = p + 0.5; a < e - 0.3; a += r(0.7, 1.1)) for (const b of [fb + 0.75, fb - 0.75]) {
+          const [x, z] = F.W(a + r(-0.15, 0.15), b + r(-0.15, 0.15));
+          if (R() < 0.78 && free(x, z, 0.3)) plant(pk(kinds), x, z, r(0.6, 0.95), { y: gy(x, z) - 0.02, t: PET, thin: R() < 0.4 });
+        }
+      }
+      p = Math.max(p, c1);
+    }
+    // 信箱：车道靠马路的边上
+    {
+      const g = v.ea[0] < v.da ? -1 : 1, [x, z] = F.W(v.da + g * 3.1, 0.7);
+      solid('mailbox', x, z, P.ry, { A: [0x2b2b2d, W_, W_, W_], B: [pk([0x1f2124, 0xb9bcbe, look.c[3]]), W_, 0xb02a1c, W_], y: gy(x, z) - 0.02 });
+      col({ x0: x - 0.12, x1: x + 0.12, z0: z - 0.12, z1: z + 0.12 }, 1.2, gy(x, z));
+    }
+    // 车库侧墙外两个垃圾桶
+    {
+      const s = Math.sign(v.da - F.ab(P.x, P.z)[0]) || 1, a = clamp(v.da + s * 4.6, -hw + 1.2, hw - 1.2);
+      for (let i = 0; i < 2; i++) { const [x, z] = F.W(a, v.gb + 1.6 + i * 0.7); if (!free(x, z, 0.32)) continue; solid('bin', x, z, F.alongX ? (s > 0 ? Math.PI / 2 : -Math.PI / 2) : (s > 0 ? 0 : Math.PI), { B: [0x2a2c2e, i ? 0x2b5a8c : 0x2a2c2e, W_, W_] }); col({ x0: x - 0.3, x1: x + 0.3, z0: z - 0.3, z1: z + 0.3 }, 1.02, y0); }
+    }
+    // 草地上零散的几丛
+    for (let i = Math.floor(r(5, 11)); i > 0; i--) {
+      const a = r(-hw + 1.4, hw - 1.4), b = r(5.8, v.end - 1.5), [x, z] = F.W(a, b), g = r(0.8, 1.3);
+      if (!free(x, z, 0.75)) continue;
+      const k = pk(['agave', 'tuft', 'leafy', 'box', 'bloom']);
+      plant(k, x, z, g, { t: PET, y: gy(x, z) - 0.02 });
+      for (let e = Math.floor(r(1, 4)); e > 0; e--) { const w = R() * 6.283, x2 = x + Math.cos(w) * g * 0.75, z2 = z + Math.sin(w) * g * 0.75; if (free(x2, z2, 0.3)) plant(pk(['tuft', 'lav', 'daisy']), x2, z2, r(0.5, 0.75), { t: PET, y: gy(x2, z2) - 0.02, thin: true }); }
+    }
+    // 树：门前一棵大的，两侧、后院角上几棵小的
+    const trees = [];
+    const tree = (a0, a1, b0, b1, s0, s1, m) => {
+      for (let i = 0; i < 14; i++) {
+        const [x, z] = F.W(r(a0, a1), r(b0, b1));
+        if (!free(x, z, m) || trees.some(t => Math.hypot(t.x - x, t.z - z) < 4.5)) continue;
+        const t = { x, z, y: gy(x, z) - 0.1, s: r(s0, s1), c: pk([0xffffff, 0xf2f6e4, 0xeef0dc]) };
+        trees.push(t); L.trees.push(t);
+        col({ x0: x - 0.22, x1: x + 0.22, z0: z - 0.22, z1: z + 0.22 }, 3.8, t.y);
+        break;
+      }
+    };
+    const gs = v.ea[0] < v.da ? -1 : 1;
+    tree(gs > 0 ? v.ea[0] + 2 : -hw + 2, gs > 0 ? hw - 2 : v.ea[0] - 2, 5.4, 8, 0.75, 1, 1.5);
+    for (const g of [-1, 1]) for (let i = 0; i < 2; i++) if (R() < 0.7) tree(g > 0 ? hw - 3 : -hw + 1.3, g > 0 ? hw - 1.3 : -hw + 3, 6 + i * 9, 14 + i * 8, 0.5, 0.75, 1.0);
+    L.gardens.push(Y);
+  }
+}
+
+export function buildVillas(scene, L, hi) {
+  const items = [], waters = [], G = { P: [], N: [], S: [], I: [] };
+  const quad = (a, b, c, d, seed, flag) => {
+    const o = G.P.length / 3, nx = -(b[2] - a[2]), nz = b[0] - a[0], l = Math.hypot(nx, nz) || 1;
+    for (const p of [a, b, c, d]) { G.P.push(...p); G.N.push(nx / l, 0, nz / l); G.S.push(seed, flag); }
+    G.I.push(o, o + 1, o + 2, o, o + 2, o + 3);
+  };
+  const W_ = 0xffffff;
+  for (const v of L.hill.villas) {
+    const { M, P, pool: Q, look } = v, c = look.c, y = v.y - 0.05, d = pack3(FIN[look.fin[0]], FIN[look.fin[1]], ROOF.flat, FIN[look.fin[2]] - 4) + 4096 * (4 + v.solar);
+    items.push({ v: v.k, mir: P.mir, x: P.x, y, z: P.z, ry: P.ry, r: 16.5, A: c.slice(0, 4), B: [c[4], v.k === 1 ? v.accent : c[5], c[6], c[7]], C: [P.sx - 1, P.sz - 1, v.seed, d] });
+    items.push({ v: 3, mir: Q.mir, x: Q.x, y, z: Q.z, ry: Q.ry, r: 9.5, A: c.slice(0, 4), B: [c[4], c[5], c[6], c[7]], C: [Q.sx - 1, Q.sz - 1, v.seed, d] });
+    for (const [x0, x1, z0, z1, wy, dep, spa] of pool.water) { const r = Q.rect(x0, x1, z0, z1); waters.push({ ...r, y: y + wy, dep, spa }); }
+    for (const [K, src] of [[P, M], [Q, pool]]) for (const [x0, z0, x1, z1, ya, yb, h] of src.pane || []) {
+      const a = K.at(x0, z0), b = K.at(x1, z1);
+      quad([a[0], y + ya, a[1]], [b[0], y + yb, b[1]], [b[0], y + yb + h, b[1]], [a[0], y + ya + h, a[1]], v.seed, 0);
+    }
+    for (const [x, z0, z1, y1, yb] of pool.fall) { const a = Q.at(x, z0), b = Q.at(x, z1); quad([a[0], y + yb, a[1]], [b[0], y + yb, b[1]], [b[0], y + y1, b[1]], [a[0], y + y1, a[1]], v.seed, 1); }
+  }
+  kitField(scene, [...VILLAS, pool], items, [34, 110], hi);
+  // 平台边上的玻璃栏板
+  for (const l of L.hill.rails) if (l.glass) {
+    const c = Math.cos(l.ry) * (l.len / 2 - 0.01), s = Math.sin(l.ry) * (l.len / 2 - 0.01), a = [l.x - c, l.z + s], b = [l.x + c, l.z - s];
+    quad([a[0], l.y + 0.1, a[1]], [b[0], l.y + 0.1, b[1]], [b[0], l.y + 1.03, b[1]], [a[0], l.y + 1.03, a[1]], 0.5, 0);
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(G.P, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(G.N, 3)); g.setAttribute('iSeed', new T.Float32BufferAttribute(G.S, 2)); g.setIndex(G.I);
+  const glass = new T.Mesh(g, railGlassMat());
+  glass.name = 'villa-glass'; glass.matrixAutoUpdate = false;
+  scene.add(glass);
+  // 水面：一池一个实例
+  const wg = new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), m4 = new T.Matrix4(), ws = new Float32Array(waters.length * 2);
+  wg.setAttribute('iSeed', new T.InstancedBufferAttribute(ws, 2));
+  const wm = new T.InstancedMesh(wg, poolMat(), waters.length);
+  waters.forEach((w, i) => {
+    m4.makeScale(w.x1 - w.x0, 1, w.z1 - w.z0).setPosition((w.x0 + w.x1) / 2, w.y, (w.z0 + w.z1) / 2);
+    wm.setMatrixAt(i, m4); ws[2 * i] = w.dep; ws[2 * i + 1] = w.spa;
+  });
+  wm.frustumCulled = false; wm.receiveShadow = true; wm.name = 'villa-water';
+  scene.add(wm);
+}
+// 泳池的水面（世界坐标的矩形）：人走进去要沉下去，见 world.js 的 baseAt
+export const villaWater = v => v.pool.rect(...pool.water[0].slice(0, 4));
+export const villaPoolKit = pool;
+
 // ---------- 院子：布局 ----------
 // 每块宅地按房子分成几格，一格是一家：临街那边按房型配栅栏、矮墙、铁栏杆或绿篱（在小路、车道那里断开），两家之间从房子正面往后立木板围栏，
 // 墙根是花坛，门口是花盆，路边是信箱，侧墙边是垃圾桶。栅栏和绿篱有薄薄的碰撞盒，灌木花草没有（能踩过去）。
@@ -353,7 +552,7 @@ export function buildHouses(scene, L, hi) {
 const NV = [[0, -1], [1, 0], [0, 1], [-1, 0]];      // 四边朝外的方向：−z、+x、+z、−x
 const inR = (r, x, z, m = 0) => x > r.x0 - m && x < r.x1 + m && z > r.z0 - m && z < r.z1 + m;
 // 一节长、半厚、碰撞高（矮的比看上去低一点，跳起来能翻过去；木板围栏翻不过去）
-const FENCE = { picket: [2, 0.05, 0.72], iron: [2, 0.04, 0.74], board: [2.4, 0.09, 1.66], rail: [2.6, 0.07, 0.74], lowwall: [2, 0.16, 0.74], hedge: [2, 0.26, 0.74] };
+const FENCE = { picket: [2, 0.05, 0.72], iron: [2, 0.04, 0.74], board: [2.4, 0.09, 1.66], rail: [2.6, 0.07, 0.74], lowwall: [2, 0.16, 0.74], stonewall: [2, 0.17, 0.7], hedge: [2, 0.26, 0.74] };
 const FRONT = {
   bungalow: [['picket', 0.34], ['hedge', 0.22], ['rail', 0.06]], spanish: [['lowwall', 0.42], ['hedge', 0.16], ['iron', 0.1]], ranch: [['rail', 0.42], ['hedge', 0.14]],
   family: [['picket', 0.2], ['hedge', 0.3]], medit: [['iron', 0.36], ['lowwall', 0.2], ['hedge', 0.2]], victorian: [['iron', 0.4], ['picket', 0.3], ['hedge', 0.1]],

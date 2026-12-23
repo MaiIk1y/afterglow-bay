@@ -124,10 +124,10 @@ def casing(m, F, w, h, style, wm, sill=True, side=0.095):
 
 
 # ---------- 窗扇 ----------
-def sash(m, F, a0, a1, b0, b1, c, wid, hw, grid=(1, 1), t=0.045, d=0.032, mat=SASH, lod=0):
-    """一扇窗：四边木框、玻璃、窗棂。"""
+def sash(m, F, a0, a1, b0, b1, c, wid, hw, grid=(1, 1), t=0.045, d=0.032, mat=SASH, lod=0, outer=False):
+    """一扇窗：四边木框、玻璃、窗棂。outer：外侧的边也画（旁边那扇错后一层时看得见）。"""
     ts = (t, t, t * 1.25, t) if not isinstance(t, tuple) else t
-    m.ring(F, a0, a1, b0, b1, ts, c - d, c, mat, outer=False)
+    m.ring(F, a0, a1, b0, b1, ts, c - d, c, mat, outer=outer)
     x0, x1, y0, y1 = a0 + ts[0], a1 - ts[1], b0 + ts[2], b1 - ts[3]
     g = c - d * 0.7
     pane(m, F, x0, x1, y0, y1, g, wid, hw)

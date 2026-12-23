@@ -20,6 +20,8 @@ WALL, WALL2, TRIM, ROOF, GUTT, CONC, MASON, DOOR, GARAGE, METAL, LAMP, DECK, DAR
 SLAT, GROOVE, MUNT, VENT = 22, 23, 24, 25
 # 院子里的木栅栏：木纹竖着走、横着走；PALE 是栅栏远看的样子（和背后的草地混在一起的颜色）
 WOOD, WOODH, PALE = 26, 27, 28
+# 别墅：雪松木板（顺着 v 竖拼、横拼）、大块地砖
+CEDAR, CEDARH, PAVE = 29, 30, 31
 GLASS = 32
 OPTIONAL = (SHUT, SLAT, SOLAR, ALU)      # 有的房子不装，烘焙时不能在墙上留下它们的影子
 
@@ -110,6 +112,7 @@ class Mesh:
         s.gx = lin(-W / 2, -W / 2, W / 2, W / 2)
         s.gz = lin(-D / 2, -D / 2, D / 2, D / 2)
         s.nwin = 0
+        s.gu = 0.02            # 玻璃上的窗内坐标存成一个字节，一格多少米
         s.floor = 0.0          # 当前楼层地面高度（窗后的房间从这里算起）
         s.solids, s.pads, s.lamps, s.beds = [], [], [], []
         s.info = {}
@@ -562,7 +565,7 @@ def pack(m, ao, lb):
     """压紧存放（解包在 js/houses.js 的 unpackKit）：
     p 去重后的顶点（int16 毫米），按面里第一次出现的顺序排；ax、az 锚点编号，0 = 锚点就是自己的位置，其余查 tx、tz 表；
     q 每个角一个字节：离"下一个新顶点号"多远，0 就是新顶点，255 表示另查 qe；m 材质；n 前 ns 个面的法线（八面体映射）；
-    k0 遮蔽；k1 门灯（kb 里标了的面才有）。玻璃面：k0 半宽、k1 离窗中心的距离、k2 离室内地面的高度，2 厘米一格。"""
+    k0 遮蔽；k1 门灯（kb 里标了的面才有）。玻璃面：k0 半宽、k1 离窗中心的距离、k2 离室内地面的高度，2 厘米一格（别墅 4 厘米）。"""
     P, A, Q, M, N, K = m.arrays()
     key = np.concatenate([np.round(P * 1000), np.round(A * 1000)], 1).astype(np.int64)
     uq, inv = np.unique(key, axis=0, return_inverse=True)
@@ -601,9 +604,9 @@ def pack(m, ao, lb):
     (tx, ix), (tz, iz) = anchors(uq[:, 0], uq[:, 3]), anchors(uq[:, 2], uq[:, 4])
     big = max(len(tx), len(tz)) > 254
     glass = (M >= GLASS)[:, None]
-    k0 = np.where(glass, np.clip(np.round(K[:, :, 0] / 0.02), 0, 255), np.clip(np.round(ao * 255), 0, 255)).astype(np.uint8)
-    k1 = np.where(glass, np.clip(np.round(K[:, :, 1] / 0.02 + 128), 0, 255), np.clip(np.round(lb * 255), 0, 255)).astype(np.uint8)
-    k2 = np.where(glass, np.clip(np.round(K[:, :, 2] / 0.02), 0, 255), 0).astype(np.uint8)
+    k0 = np.where(glass, np.clip(np.round(K[:, :, 0] / m.gu), 0, 255), np.clip(np.round(ao * 255), 0, 255)).astype(np.uint8)
+    k1 = np.where(glass, np.clip(np.round(K[:, :, 1] / m.gu + 128), 0, 255), np.clip(np.round(lb * 255), 0, 255)).astype(np.uint8)
+    k2 = np.where(glass, np.clip(np.round(K[:, :, 2] / m.gu), 0, 255), 0).astype(np.uint8)
     has = (k1.max(1) > 5) | glass[:, 0]
     t8 = np.uint16 if big else np.uint8
     return {

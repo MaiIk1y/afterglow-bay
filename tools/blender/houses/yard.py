@@ -169,6 +169,18 @@ def lowwall(m):
             m.prism(Frame((-W / 2, h, 0), (0, 0, -1)), [(-0.17, 0), (0.17, 0), (0.17, 0.035), (0.0, 0.1), (-0.17, 0.035)], 0, W, TILE, caps='', skip=(0,))
 
 
+def stonewall(m):
+    """现代别墅门前的矮墙：石材或混凝土墙身，顶上一块挑出一点的平压顶。"""
+    W, t, h = m.W, 0.15, 0.6
+    if m.lod == 2:
+        m.box(WORLD, -W / 2, W / 2, 0, h, -t, t, WALL, 'DURL')
+        m.quad(Frame((0, h + 0.05, 0), (1, 0, 0), (0, 0, -1)), [(-W / 2, -t - 0.02, 0), (W / 2, -t - 0.02, 0), (W / 2, t + 0.02, 0), (-W / 2, t + 0.02, 0)], CONC)
+        return
+    with m.anc(z=0):
+        m.box(WORLD, -W / 2, W / 2, 0, h, -t, t, WALL, 'DURL')
+        m.box(WORLD, -W / 2, W / 2, h, h + 0.07, -t - 0.025, t + 0.025, CONC, 'RL')
+
+
 def pier(m):
     """门柱、转角柱：砖石或抹灰柱身，水泥压顶。"""
     r, h = 0.19, 1.12
@@ -314,7 +326,7 @@ def ring(m):
 # 名字：（函数，宽，深）
 PROPS = {
     'picket': (picket, 2.0, 0.1), 'iron': (iron, 2.0, 0.1), 'board': (board, 2.4, 0.2), 'rail': (rail, 2.6, 0.15), 'post': (post, 0.1, 0.1),
-    'lowwall': (lowwall, 2.0, 0.25), 'pier': (pier, 0.4, 0.4), 'mailbox': (mailbox, 0.2, 0.5), 'bin': (bin_, 0.55, 0.7), 'pot': (pot, 0.45, 0.45),
+    'lowwall': (lowwall, 2.0, 0.25), 'stonewall': (stonewall, 2.0, 0.3), 'pier': (pier, 0.4, 0.4), 'mailbox': (mailbox, 0.2, 0.5), 'bin': (bin_, 0.55, 0.7), 'pot': (pot, 0.45, 0.45),
     'bed': (bed, 1.6, 0.9), 'ring': (ring, 1.3, 1.3),
 }
 

@@ -1,14 +1,14 @@
 // 北部山区：别墅（平台、泳池、露台、车道）、山顶天文台、电视塔、望海台、山林和石头。
 // layoutHills 只算数据（固定种子，不影响城里的随机数），最后把地形烘焙好；buildHills 建网格。
-import { bakeTerrain, terrainH, naturalH, terrainSlope, terrainGeometries } from './terrain.js';
+import { bakeTerrain, terrainH, naturalH, terrainSlope, terrainGeometries, TCELL } from './terrain.js';
 import { BOUNDS } from './const.js';
 import { CITY } from './city.js';
 import { mulberry32 } from './util.js';
 import { GeoBuilder, BOX0, inst, CHUNKS } from './geo.js';
-import { std, vcMat, pavingMat, poolMat, terrainMat, haloMat } from './materials.js';
+import { std, vcMat, pavingMat, terrainMat, haloMat, grassMat, padMat } from './materials.js';
+import { planVilla, villaFrame, villaWater, villaPoolKit } from './houses.js';
 const T = window.THREE;
 
-const WALLS = [0xefebe3, 0xefebe3, 0xe6dfd0, 0xd9d6cf, 0xd6c6a6, 0x55575b, 0xb9b2a6];
 const LEAF = [0xffffff, 0xf0f4e6, 0xe8f0dc, 0xf6f0e0];
 
 // col(x0, z0, x1, z1, top, y0)：world.js 的碰撞盒
@@ -16,7 +16,7 @@ export function layoutHills(L, net, col) {
   const R = mulberry32(51515);
   const r = (a, b) => a + R() * (b - a);
   const pk = a => a[Math.floor(R() * a.length)];
-  const H = { villas: [], pools: [], decks: [], drives: [], ramps: [], rails: [], rocks: [], benches: [], scopes: [] };
+  const H = { villas: [], pools: [], decks: [], drives: [], ramps: [], rails: [], rocks: [], benches: [], scopes: [], lawns: [], slabs: [], pads: [] };
   L.hill = H;
   const hillEdges = net.edges.filter(e => e.hill);
   const N = net.hillNodes, node = k => net.nodes[N[k]];
@@ -131,20 +131,9 @@ export function layoutHills(L, net, col) {
         }
         if (!ok) continue;
         reserve(rc);
-        plats.push({ x0: rc.x0, z0: rc.z0, x1: rc.x1, z1: rc.z1, y: P.y - 0.05, blend: 9 });
         const v = { rc, y: P.y, ax, Wd, D, cx, cz, e, u };
-        // 房子的大小、车库在哪边先定下来：车道要从路边接到车库门口，地形烘焙要把车道压出来
-        v.wa = r(15, Math.min(19, Wd - 6)); v.aoff = r(-1.5, 1.5); v.gs = R() < 0.5 ? -1 : 1;
-        v.ga = v.aoff + v.gs * (v.wa / 2 + 3.1);
-        v.garage = Math.abs(v.ga) + 3.1 < Wd / 2 - 0.8;
-        v.da = v.garage ? v.ga : v.aoff + v.gs * (v.wa / 2 - 2.6);
-        const F = frame(v);
-        let b0 = -1;
-        for (let b = 0; b > -30; b -= 0.5) {
-          const [x, z] = F.W(v.da, b), q = net.nearest(x, z, 30, { ok: g => g === e });
-          if (q && q.d < e.hw - 0.4) { b0 = b; v.ys = q.y; break; }
-        }
-        v.b0 = b0; if (v.ys === undefined) v.ys = P.y;
+        // 以前在这里定房子大小，留着这几次随机数，地块的位置才不会变
+        const wa = r(15, Math.min(19, Wd - 6)); r(-1.5, 1.5); if (wa) R();
         H.villas.push(v);
         done = true;
         break;
@@ -152,6 +141,20 @@ export function layoutHills(L, net, col) {
       u += done ? r(60, 85) : 10;
     }
   }
+
+  // ---- 每块地挑一栋别墅（houses.js），车库门、步道、露台、泳池的位置先定下来，地形按这个压平 ----
+  H.villas.forEach((v, i) => {
+    planVilla(v, i ? H.villas[i - 1].k : -1);
+    const F = villaFrame(v), f = v.full;
+    plats.push({ x0: f.x0, z0: f.z0, x1: f.x1, z1: f.z1, y: v.y - 0.05, blend: 9 });
+    reserve(f);
+    // 从 a 处往马路那边找路边：[b, 路面高]
+    v.edge = a => {
+      for (let b = 0; b > -30; b -= 0.25) { const [x, z] = F.W(a, b), q = net.nearest(x, z, 30, { ok: g => g === v.e }); if (q && q.d < v.e.hw - 0.15) return [b, q.y]; }
+      return [-1, v.y];
+    };
+    [v.b0, v.ys] = v.edge(v.da);
+  });
 
   // ---- 烘焙地形（路面、平台、别墅车道都压平） ----
   const roads = [];
@@ -167,74 +170,85 @@ export function layoutHills(L, net, col) {
     if (run.length >= 2) roads.push({ pts: run, hw: e.hw });
   }
   for (const v of H.villas) {
-    const F = frame(v), [sx, sz] = F.W(v.da, v.b0), [ex, ez] = F.W(v.da, 0.6);
-    roads.push({ pts: [[sx, v.ys, sz], [ex, v.y, ez]], hw: 2.9 });
+    const F = villaFrame(v), at = (a, b, y) => { const [x, z] = F.W(a, b); return [x, y, z]; };
+    roads.push({ pts: [at(v.da, v.b0, v.ys), at(v.da, 1.5, v.y)], hw: 2.9 });
+    // 平台要真的平：一条条平行于马路的带子，从门前一直压到泳池外边
+    for (let b = 7; ; b += 5) {
+      const e = Math.min(b, v.end + 1.3);
+      roads.push({ pts: [at(-v.Wd / 2 - 1, e, v.y), at(v.Wd / 2 + 1, e, v.y)], hw: 2.5 });
+      if (e < b) break;
+    }
   }
   bakeTerrain(roads, plats);
 
-  // ---- 别墅的房子 ----
-  // 局部坐标：a 沿马路方向，b 从路边往里（ax 方向）；fid：门朝哪面（0 = -z、1 = +x、2 = +z、3 = -x）
+  // ---- 别墅：碰撞盒、能走上去的地面、地图上的轮廓、车道、步道、草坪、玻璃栏板 ----
   for (const v of H.villas) {
-    const { rc, y, ax, Wd, D, wa, aoff } = v;
-    const { W, box, alongX } = frame(v);
-    const fid = ax[0] > 0 ? 3 : ax[0] < 0 ? 1 : ax[1] > 0 ? 0 : 2;
-    const wall = pk(WALLS), base = y + 0.1;
-    const db = r(10, 12);
-    const front = r(7.5, 9);
-    const g = box(aoff - wa / 2, aoff + wa / 2, front, front + db);
-    const add = (bx, h, b0, flags, c = wall) => {
-      L.bld.villa.push({ x: (bx.x0 + bx.x1) / 2, z: (bx.z0 + bx.z1) / 2, w: bx.x1 - bx.x0, d: bx.z1 - bx.z0, h, base: b0, c, kind: 'villa', fid: flags });
-      col(bx.x0, bx.z0, bx.x1, bx.z1, b0 + h, b0 > y + 1 ? b0 : y - 1);
+    const { W, box, alongX } = villaFrame(v), { M, P, pool: Q, seed } = v, y = v.y - 0.05, hw = v.Wd / 2;
+    v.hard = []; v.keep = [];
+    for (const [K, src] of [[P, M], [Q, villaPoolKit]]) {
+      for (const q of src.solid) {
+        const b = K.rect(q[0], q[1], q[2], q[3]), up = q[5] || 0;
+        col(b.x0, b.z0, b.x1, b.z1, y + q[4], up ? y + up : v.y - 1);
+        if (up < 1.5) v.hard.push(b);
+        if (b.x1 - b.x0 > 2 && b.z1 - b.z0 > 2 && q[4] - up > 2) L.bld.villa.push({ x: (b.x0 + b.x1) / 2, z: (b.z0 + b.z1) / 2, w: b.x1 - b.x0, d: b.z1 - b.z0, h: q[4] - up, base: y + up, kind: 'villa', fid: v.fid, kit: true });
+      }
+      for (const q of src.pad) { const b = K.rect(q[0], q[1], q[2], q[3]); H.pads.push({ ...b, y: y + q[4] }); if (q[4] < 1) v.hard.push(b); }
+    }
+    // 泳池：水面以下当作慢慢变深的池底，人能走进去
+    const w = villaWater(v);
+    H.pads.push({ ...w, y, pool: 1 });
+    H.pools.push(w);
+    H.decks.push({ ...P.rect(M.rear[0], M.rear[1], -M.rear[2], -4.6), y, kit: true });
+    // 车道：两块一排的水泥板，从路边铺到车库门口；步道：一块块石板
+    const c = [0x969189, 0x84817b, 0x9f9787][Math.floor(seed * 3)], slab = (a0, a1, b0, b1, off) => H.slabs.push({ ...box(a0, a1, b0, b1), off, c, seed: Math.abs(Math.sin(a0 * 7.1 + b0 * 13.7 + seed * 99)), skirt: 0.14 });
+    const b0 = v.b0 + 0.05, n = Math.round((v.gb - b0) / 1.9), dl = (v.gb - b0) / n;
+    for (let i = 0; i < n; i++) for (const g of [-1, 1]) slab(v.da + (g < 0 ? -2.7 : 0.05), v.da + (g < 0 ? -0.05 : 2.7), b0 + dl * i, b0 + dl * (i + 1) - 0.08, 0.055);
+    H.drives.push(Object.assign(box(v.da - 2.7, v.da + 2.7, 0, v.gb), { y: v.y }));
+    v.keep.push(box(v.da - 3, v.da + 3, -3, v.gb));
+    const [ea, eb] = v.ea, [e0] = v.edge(ea);
+    if (Math.abs(ea - v.da) > 3.8) {
+      const k = Math.round((eb - e0) / 0.98), kl = (eb - e0) / k;
+      for (let i = 0; i < k; i++) slab(ea - 0.75, ea + 0.75, e0 + kl * i + 0.1, e0 + kl * (i + 1), 0.05);
+      v.keep.push(box(ea - 0.9, ea + 0.9, -3, eb));
+    }
+    // 院子的地面：草坪，或者碎石；房子、露台、泳池底下挖空，靠马路那边顺着路边铺到头
+    const ck = Math.floor(fr1(seed * 5.3) * 3), turf = fr1(seed * 31.7) < 0.68, list = turf ? H.lawns : H.slabs;
+    const g = { off: 0.022, seed: fr1(seed * 17.3), c: turf ? [0x6a7543, 0x62713f, 0x727b47][ck] : [0x988a70, 0x8b8273, 0xa39478][ck], gravel: !turf };
+    const holes = v.hard.filter(q => q.x1 - q.x0 > 1.2 && q.z1 - q.z0 > 1.2).map(q => ({ x0: q.x0 + 0.12, x1: q.x1 - 0.12, z0: q.z0 + 0.12, z1: q.z1 - 0.12 }));
+    for (const q of cutOut(box(-hw + 0.25, hw - 0.25, 1.6, v.end - 0.15), holes)) list.push({ ...q, ...g });
+    for (let i = 0, n = Math.ceil(v.Wd / 2.2), w = (v.Wd - 0.5) / n; i < n; i++) {
+      const a0 = -hw + 0.25 + w * i, a1 = a0 + w, e0 = Math.max(-4, v.edge(a0)[0] + 0.45), e1 = Math.max(-4, v.edge(a1)[0] + 0.45);
+      if (Math.min(e0, e1) > 1.5) continue;
+      const [px, pz] = W(a0, e0), [qx, qz] = W(a1, e1), [ix, iz] = W(a0, e0 + 1), s = Math.sign((qx - px) * (iz - pz) - (qz - pz) * (ix - px)), nx = -(qz - pz) * s, nz = (qx - px) * s;
+      list.push({ ...box(a0, a1, Math.min(e0, e1), 1.6), ...g, clip: [nx, nz, nx * px + nz * pz] });
+    }
+    if (fr1(seed * 7.9) < 0.55) {
+      const [px, pz] = W(v.da, v.gb - 3.3);
+      L.parking.push({ x: px, z: pz, h: Math.atan2(-v.ax[0], -v.ax[1]) + (fr1(seed * 3.3) < 0.5 ? Math.PI : 0), y: v.y });
+    }
+    // 背面、侧面往下是坡，就在平台边上装玻璃栏板
+    const low = (a, b) => { const [x, z] = W(a, b); return naturalH(x, z) < v.y - 2; };
+    const rail = (a0, a1, r0, r1) => {
+      const len = Math.hypot(a1 - a0, r1 - r0), k = Math.max(1, Math.round(len / 1.9)), side = a0 === a1;
+      for (let i = 0; i < k; i++) { const [x, z] = W(a0 + (a1 - a0) * (i + 0.5) / k, r0 + (r1 - r0) * (i + 0.5) / k); H.rails.push({ x, z, y, ry: alongX !== side ? 0 : Math.PI / 2, len: len / k, glass: true }); }
+      const b = side ? box(a0 - 0.12, a0 + 0.12, r0, r1) : box(a0, a1, r0 - 0.12, r0 + 0.12);
+      col(b.x0, b.z0, b.x1, b.z1, y + 1.0, y - 1);
     };
-    add(g, 3.4, base, fid);
-    // 二楼：窄一点，往后挑出来
-    const wa2 = wa - r(2.5, 5), db2 = db - r(0, 2), sh = r(-2, 2), back = r(1.2, 2.6);
-    add(box(aoff + sh - wa2 / 2, aoff + sh + wa2 / 2, front + back, front + back + db2), 3.2, base + 3.4, fid, R() < 0.3 ? pk(WALLS) : wall);
-    // 车库：一侧单层
-    const { ga, da } = v;
-    if (v.garage) add(box(ga - 3.1, ga + 3.1, front, front + 7), 3.1, base, fid, wall);
-    // 车道：平台上一段平的到车库门口，平台外面一段斜坡接到路边
-    H.drives.push(Object.assign(box(da - 2.6, da + 2.6, 0, front), { y }));
-    {
-      const [sx, sz] = W(da, v.b0), [ex, ez] = W(da, 0);
-      const len = Math.hypot(ex - sx, ez - sz);
-      if (len > 0.3) H.ramps.push({ x: (sx + ex) / 2, z: (sz + ez) / 2, y: (v.ys + y) / 2, len: len + 0.4, w: 5.2, ry: Math.atan2(ax[0], ax[1]), rx: -Math.atan2(y - v.ys, len), c: 0xaaa69d });
+    v.drop = low(0, v.end + 5) || low(-hw * 0.6, v.end + 5) || low(hw * 0.6, v.end + 5);
+    if (v.drop) {
+      rail(-hw + 0.45, hw - 0.45, v.end - 0.3, v.end - 0.3);
+      for (const g of [-1, 1]) rail(g * (hw - 0.45), g * (hw - 0.45), v.te + 1.2, v.end - 0.3);
     }
-    if (R() < 0.55) {
-      const [px, pz] = W(da, 3.6);
-      L.parking.push({ x: px, z: pz, h: Math.atan2(-ax[0], -ax[1]) + (R() < 0.5 ? Math.PI : 0), y });
-    }
-    // 后院：露台和泳池
-    const rear = D - (front + db);
-    if (rear > 6.2) {
-      H.decks.push(Object.assign(box(aoff - wa / 2, aoff + wa / 2, front + db, front + db + Math.min(3.2, rear - 0.6)), { y: y + 0.06 }));
-      const pw = r(8, Math.min(12, wa - 1)), pa = aoff + r(-1, 1);
-      const pb = front + db + 3.4;
-      const pd = Math.min(4.2, rear - 4.0);
-      if (pd > 2.4) {
-        const pb0 = box(pa - pw / 2, pa + pw / 2, pb, pb + pd);
-        H.pools.push(Object.assign(pb0, { y }));
-        col(pb0.x0, pb0.z0, pb0.x1, pb0.z1, y + 0.85, y - 1);
-      }
-    }
-    // 背面往下是坡，就在平台边上装玻璃栏杆
-    const [bx, bz] = W(0, D + 3);
-    if (naturalH(bx, bz) < y - 2.5) {
-      for (let a = -Wd / 2 + 1; a < Wd / 2 - 0.5; a += 2) {
-        const [x, z] = W(a, D - 0.3);
-        H.rails.push({ x, z, y, ry: alongX ? 0 : Math.PI / 2, len: 2, glass: true });
-      }
-      const rb = box(-Wd / 2, Wd / 2, D - 0.6, D);
-      col(rb.x0, rb.z0, rb.x1, rb.z1, y + 1.1, y - 1);
-    }
-    // 门口两盏矮灯（平台边上，车道两边）
-    for (const s of [-1, 1]) { const [x, z] = W(da + s * 3.4, 0.7); H.benches.push({ x, z, y, lamp: true }); }
+    // 车道两边、步道口的矮灯
+    for (const [a, b] of [[v.da - 3.25, 2.9], [v.da + 3.25, 2.9], [ea - 1.1, eb - 1.6]]) { const [x, z] = W(a, b), h = terrainH(x, z); H.benches.push({ x, z, y: h === h ? h : v.y, lamp: true }); }
   }
 
   // ---- 山林：成片的树林和草坡；路、平台、沙滩、陡崖上不长树 ----
   const inRect = (x, z, m) => rects.some(b => x > b.x0 - m && x < b.x1 + m && z > b.z0 - m && z < b.z1 + m);
   let nT = 0;
+  // 每次试种用自己的随机数：以后改某一栋别墅，不会让整座山的树都挪位置
   for (let k = 0; k < 9000 && nT < 1500; k++) {
+    const R = mulberry32(51515 + k * 7919), r = (a, b) => a + R() * (b - a), pk = a => a[Math.floor(R() * a.length)];
     const x = r(-58, 1440), z = r(-480, -24);
     const h = terrainH(x, z);
     if (!(h > 1.0)) continue;
@@ -257,6 +271,7 @@ export function layoutHills(L, net, col) {
   }
   // ---- 石头：陡坡和崖边 ----
   for (let k = 0; k < 4000 && H.rocks.length < 260; k++) {
+    const R = mulberry32(90001 + k * 7919), r = (a, b) => a + R() * (b - a), pk = a => a[Math.floor(R() * a.length)];
     const x = r(-64, 1400), z = r(-460, -22);
     const h = terrainH(x, z);
     if (!(h > -0.5)) continue;
@@ -272,17 +287,7 @@ export function layoutHills(L, net, col) {
   return H;
 }
 
-// 别墅地块的局部坐标：a 沿马路方向，b 从平台靠马路的边往里（ax 方向）
-function frame(v) {
-  const { rc, ax } = v, alongX = ax[1] !== 0;
-  const nearX = ax[0] > 0 ? rc.x0 : rc.x1, nearZ = ax[1] > 0 ? rc.z0 : rc.z1;
-  const W = (a, b) => alongX ? [v.cx + a, nearZ + ax[1] * b] : [nearX + ax[0] * b, v.cz + a];
-  const box = (a0, a1, b0, b1) => {
-    const [x0, z0] = W(a0, b0), [x1, z1] = W(a1, b1);
-    return { x0: Math.min(x0, x1), z0: Math.min(z0, z1), x1: Math.max(x0, x1), z1: Math.max(z0, z1) };
-  };
-  return { W, box, alongX };
-}
+const fr1 = x => x - Math.floor(x);
 
 // 和地形着色器里灌木斑块差不多的一个 JS 噪声（成片的树林）
 function fbmLike(x, z) {
@@ -297,6 +302,63 @@ function fbmLike(x, z) {
 }
 
 // ---------- 网格 ----------
+// 矩形里挖掉一些矩形，剩下的拆成小矩形
+function cutOut(r, holes) {
+  let out = [r];
+  for (const h of holes) {
+    const next = [];
+    for (const q of out) {
+      const x0 = Math.max(q.x0, h.x0), x1 = Math.min(q.x1, h.x1), z0 = Math.max(q.z0, h.z0), z1 = Math.min(q.z1, h.z1);
+      if (x0 >= x1 || z0 >= z1) { next.push(q); continue; }
+      for (const p of [{ ...q, z1: z0 }, { ...q, z0: z1 }, { x0: q.x0, x1: x0, z0, z1 }, { x0: x1, x1: q.x1, z0, z1 }]) if (p.x1 - p.x0 > 0.02 && p.z1 - p.z0 > 0.02) next.push(p);
+    }
+    out = next;
+  }
+  return out;
+}
+// 贴着地形铺的东西（草坪、碎石、车道和步道的水泥板）：顺着地形网格的三角形裁开，和地面处处一样高，再抬起 off 米；skirt 是四边的厚度，clip 是再沿一条斜线裁一刀
+function drape(list) {
+  const P = [], N = [], C = [], S = [], c = new T.Color(), H = (i, j) => terrainH(i * TCELL, j * TCELL);
+  // 沿一条线裁多边形：k 是 0 / 2（x、z 轴）或 -1（斜线 v = [nx, nz, c]）
+  const cut = (pl, k, v, sg) => {
+    const out = [], f = k < 0 ? p => p[0] * v[0] + p[2] * v[1] - v[2] : p => (p[k] - v) * sg;
+    pl.forEach((p, i) => {
+      const q = pl[(i + 1) % pl.length], a = f(p), b = f(q);
+      if (a >= 0) out.push(p);
+      if (a * b < 0) { const t = a / (a - b); out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t]); }
+    });
+    return out;
+  };
+  for (const d of list) {
+    c.set(d.c).convertSRGBToLinear();
+    const put = (p, n, dy) => { P.push(p[0], p[1] + dy, p[2]); N.push(n[0], n[1], n[2]); C.push(c.r, c.g, c.b); S.push(d.seed, d.gravel ? 1 : 0); };
+    for (let i = Math.floor(d.x0 / TCELL); i * TCELL < d.x1; i++) for (let j = Math.floor(d.z0 / TCELL); j * TCELL < d.z1; j++) {
+      const x0 = i * TCELL, z0 = j * TCELL, x1 = x0 + TCELL, z1 = z0 + TCELL, a = H(i, j), b = H(i + 1, j), e = H(i + 1, j + 1), f = H(i, j + 1);
+      if (!(a + b + e + f === a + b + e + f)) continue;
+      for (const t of [[[x0, a, z0], [x1, e, z1], [x1, b, z0]], [[x0, a, z0], [x0, f, z1], [x1, e, z1]]]) {
+        let pl = cut(cut(cut(cut(t, 0, d.x0, 1), 0, d.x1, -1), 2, d.z0, 1), 2, d.z1, -1);
+        if (d.clip && pl.length > 2) pl = cut(pl, -1, d.clip, 1);
+        if (pl.length < 3) continue;
+        const [p, q, r] = t, u = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], w = [r[0] - p[0], r[1] - p[1], r[2] - p[2]], n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...n);
+        n.forEach((v, k) => { n[k] = v / l; });
+        for (let k = 1; k < pl.length - 1; k++) for (const v of [pl[0], pl[k], pl[k + 1]]) put(v, n, d.off);
+        if (d.skirt) pl.forEach((v, k) => {
+          const o = pl[(k + 1) % pl.length];
+          for (const [ax, at, m] of [[0, d.x0, [-1, 0, 0]], [0, d.x1, [1, 0, 0]], [2, d.z0, [0, 0, -1]], [2, d.z1, [0, 0, 1]]]) {
+            if (Math.abs(v[ax] - at) > 1e-6 || Math.abs(o[ax] - at) > 1e-6) continue;
+            const y0 = d.off - d.skirt;
+            put(v, m, d.off); put(v, m, y0); put(o, m, y0); put(v, m, d.off); put(o, m, y0); put(o, m, d.off);
+          }
+        });
+      }
+    }
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(N, 3));
+  g.setAttribute('color', new T.Float32BufferAttribute(C, 3)); g.setAttribute('iSeed', new T.Float32BufferAttribute(S, 2));
+  return g;
+}
+
 export function buildHills(scene, L) {
   const H = L.hill;
   // 地形
@@ -307,13 +369,16 @@ export function buildHills(scene, L) {
     scene.add(m);
     CHUNKS.push(m);
   }
-  // 车道（水泥）、露台和观景台（木板 / 石材）、泳池
-  const driveM = std(0xffffff, 0.88);
-  inst(scene, BOX0, driveM, H.ramps, (o, d) => { o.rotation.order = 'YXZ'; o.rotation.set(d.rx, d.ry, 0); o.position.set(d.x, d.y - 0.08, d.z); o.scale.set(d.w, 0.1, d.len); }, false, true);
-  inst(scene, BOX0, driveM, H.drives.map(d => ({ x: (d.x0 + d.x1) / 2, z: (d.z0 + d.z1) / 2, w: d.x1 - d.x0, d: d.z1 - d.z0, y: d.y, c: 0xaaa69d })), (o, d) => { o.position.set(d.x, d.y - 0.04, d.z); o.scale.set(d.w, 0.1, d.d); }, false, true);
-  inst(scene, BOX0, pavingMat(), H.decks.map(d => ({ x: (d.x0 + d.x1) / 2, z: (d.z0 + d.z1) / 2, w: d.x1 - d.x0, d: d.z1 - d.z0, y: d.y, c: d.wood ? 0xa8845c : 0xcdbfa6 })), (o, d) => { o.position.set(d.x, d.y - 0.3, d.z); o.scale.set(d.w, 0.36, d.d); }, false, true);
-  inst(scene, BOX0, std(0xd9d4c8, 0.7), H.pools.map(p => ({ x: (p.x0 + p.x1) / 2, z: (p.z0 + p.z1) / 2, w: p.x1 - p.x0 + 0.8, d: p.z1 - p.z0 + 0.8, y: p.y })), (o, p) => { o.position.set(p.x, p.y - 0.05, p.z); o.scale.set(p.w, 0.45, p.d); }, false, true);
-  inst(scene, BOX0, poolMat(), H.pools.map(p => ({ x: (p.x0 + p.x1) / 2, z: (p.z0 + p.z1) / 2, w: p.x1 - p.x0, d: p.z1 - p.z0, y: p.y })), (o, p) => { o.position.set(p.x, p.y + 0.3, p.z); o.scale.set(p.w, 0.11, p.d); }, false, false);
+  // 别墅院子的草坪、碎石地、车道和步道；望海台的木平台
+  for (const [list, mat] of [[H.lawns, grassMat(true)], [H.slabs, padMat()]]) {
+    if (!list.length) continue;
+    // 只高出地面几厘米，远处深度精度不够，往前偏一点点
+    Object.assign(mat, { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: list === H.lawns ? -3 : -6 });
+    const m = new T.Mesh(drape(list), mat);
+    m.receiveShadow = true; m.name = 'villa-ground';
+    scene.add(m);
+  }
+  inst(scene, BOX0, pavingMat(), H.decks.filter(d => !d.kit).map(d => ({ x: (d.x0 + d.x1) / 2, z: (d.z0 + d.z1) / 2, w: d.x1 - d.x0, d: d.z1 - d.z0, y: d.y, c: d.wood ? 0xa8845c : 0xcdbfa6 })), (o, d) => { o.position.set(d.x, d.y - 0.3, d.z); o.scale.set(d.w, 0.36, d.d); }, false, true);
   // 石头
   inst(scene, new T.DodecahedronGeometry(1, 1).scale(1, 0.62, 0.85), std(0x8b8478, 0.92), H.rocks, (o, k) => { o.position.set(k.x, k.y, k.z); o.rotation.y = k.ry; o.scale.setScalar(k.s); }, true, true);
 
@@ -324,8 +389,9 @@ export function buildHills(scene, L) {
   for (const rl of H.rails) {
     const c = Math.cos(rl.ry), s = Math.sin(rl.ry);
     if (rl.glass) {
-      S.box(rl.x, rl.y + 0.55, rl.z, rl.len, 1.0, 0.04, 0xa8c4cc, 0, rl.ry);
-      S.box(rl.x, rl.y + 1.08, rl.z, rl.len, 0.06, 0.08, 0x7c8186, 0, rl.ry);
+      // 玻璃在 houses.js 里画，这里是底槽和扶手
+      S.box(rl.x, rl.y + 0.05, rl.z, rl.len, 0.14, 0.07, 0x6e7276, 0, rl.ry);
+      S.box(rl.x, rl.y + 1.045, rl.z, rl.len, 0.035, 0.05, 0x7c8186, 0, rl.ry);
     } else if (rl.fence) {
       S.box(rl.x, rl.y + 1.1, rl.z, rl.len, 2.2, 0.05, 0x6f757a, 0, rl.ry);
       S.geo(cyl8, rl.x + c * rl.len / 2, rl.y + 1.15, rl.z - s * rl.len / 2, 0.06, 2.3, 0.06, 0x5d6266);

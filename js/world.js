@@ -8,7 +8,7 @@ import { U, buildingMat, groundMat, slabMat, grassMat, pavingMat, yardMat, vcMat
 import { buildDetails } from './details.js';
 import { buildShops, frontPt, SHOPS, WARM_SHOP } from './shops.js';
 import { buildStreet } from './street.js';
-import { planHouses, buildHouses } from './houses.js';
+import { planHouses, buildHouses, buildVillas } from './houses.js';
 import { buildFlora } from './flora.js';
 import { buildRoadMeshes } from './roadmesh.js';
 import { terrainH, onTerrain } from './terrain.js';
@@ -583,7 +583,7 @@ class Grid {
   }
   cell(x, z) { return this.m.get(this.key(Math.floor(x / this.c), Math.floor(z / this.c))); }
 }
-const grid = new Grid(32);
+const grid = new Grid(32), hillPads = new Grid(8);
 const tmpList = [];
 const HIT = { nx: 0, nz: 0, pen: 0 };
 
@@ -712,8 +712,17 @@ function baseAt(x, z, ped, y) {
   const rh = rampHeight(x, z);
   if (rh > 0) return rh;
   if (onTerrain(x, z)) {
-    const h = terrainH(x, z);
-    if (h === h) return h > 0 ? h : 0;
+    let h = terrainH(x, z);
+    if (h === h) {
+      if (h < 0) h = 0;
+      // 别墅的台阶、露台、室外楼梯；泳池里慢慢变深（只给走路的人算）
+      const a = ped && hillPads.cell(x, z);
+      if (a) for (const s of a) {
+        if (x <= s.x0 || x >= s.x1 || z <= s.z0 || z >= s.z1) continue;
+        if (s.pool) { if (y < s.y + 0.6) return s.y - Math.min(1.05, 0.85 * Math.min(x - s.x0, s.x1 - x, z - s.z0, s.z1 - z)); } else if (s.y > h && s.y < y + 0.6) h = s.y;
+      }
+      return h;
+    }
   }
   // 清水河：桥面以下（y 在桥面板底以下）、不在桥上的地方是河道的岸坡、渠底、维修坡道
   if (x > CHANNEL.x0 && x < CHANNEL.x1 && z > CHANNEL.z0 && z < CHANNEL.z1) {
@@ -818,6 +827,7 @@ export function buildWorld(scene, quality) {
   const L = layout();
   planHouses(L);          // 给每块宅地挑好房子，碰撞盒换成跟房子一样的
   for (const b of L.boxes) grid.add(b);
+  for (const s of L.hill.pads) hillPads.add(s);
   CB = L.cellBlk; OUTER = L.outer; NETR = L.net;
   if (L.places.fountain) U.uPlaza.value.set(L.places.fountain.x, L.places.fountain.z);
   const W = { L, places: L.places, blocks: L.blocks, cellBlk: L.cellBlk, net: L.net, signMats: [], parking: L.parking, anim: [] };
@@ -859,9 +869,10 @@ export function buildWorld(scene, quality) {
   const det = buildDetails(scene, L, hi);
   W.anim.push(...det.anim);
   for (const kind of ['tower', 'normal', 'rib', 'villa']) {
+    const list = L.bld[kind].filter(b => !b.kit);       // 山上的别墅另有模型，只剩天文台的展厅
     const g = BOX0.clone();
     g.setAttribute('iSeed', new T.InstancedBufferAttribute(new Float32Array(det.seeds[kind]), 2));
-    inst(scene, g, buildingMat(kind), L.bld[kind], (o, b) => { o.position.set(b.x, b.base, b.z); o.scale.set(b.w, b.h, b.d); }, true, true);
+    inst(scene, g, buildingMat(kind), list, (o, b) => { o.position.set(b.x, b.base, b.z); o.scale.set(b.w, b.h, b.d); }, true, true);
   }
   // 近处的立体店面、公寓大门
   buildShops(scene, det.fronts, det.doors, hi);
@@ -869,6 +880,7 @@ export function buildWorld(scene, quality) {
   W.street = buildStreet(scene, L, hi, b => grid.add(b));
   // 独栋住宅：Blender 脚本生成的模型
   buildHouses(scene, L, hi);
+  buildVillas(scene, L, hi);
 
   // 树：插片式树冠（阔叶树、松树、棕榈）
   buildFlora(scene, L, hi);
