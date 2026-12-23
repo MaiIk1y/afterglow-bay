@@ -67,7 +67,7 @@ function ring(list, b, y, h, t, c) {
     { x: x0 + t / 2, z: b.z, w: t, d: b.d - 2 * t, y, h, c }, { x: x1 - t / 2, z: b.z, w: t, d: b.d - 2 * t, y, h, c });
 }
 // 砖的颜色：红砖、深红、棕、米黄、灰褐
-const BRICK = [0x9a5442, 0x7e4234, 0xa8705a, 0xb8946c, 0x7a5a4a, 0xc4a684, 0x6a4438, 0x96604a, 0xa04a3a, 0x8a7462];
+const BRICK = [0x94584a, 0x7a483c, 0xa0705c, 0xb8946c, 0x7a5a4a, 0xc4a684, 0x6a4a40, 0x90644f, 0x935343, 0x8a7462];
 const shade = (hex, k) => {
   const c = new T.Color(hex);
   c.r = Math.min(1, c.r * k); c.g = Math.min(1, c.g * k); c.b = Math.min(1, c.b * k);

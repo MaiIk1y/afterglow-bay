@@ -200,7 +200,9 @@ float mortar = 1.0 - rect(fract(bc), vec2(0.022, 0.066), vec2(0.978, 0.934), baa
 float bt_ = h21(floor(bc) + floor(vSeed * 90.0));
 vec3 brickC = wallC * (0.76 + 0.46 * bt_) * mix(vec3(1.0), vec3(0.62, 0.62, 0.68), step(0.9, fract(bt_ * 9.0)));
 brickC = mix(brickC, mix(vec3(0.27, 0.26, 0.235), wallC, 0.2), mortar * 0.85);
-wcol = mix(wcol, mix(brickC, wcol * 0.97, 1.0 - blod), isBrick);
+// 远处分不清一块块砖：用砖和灰缝的平均色，和近处深浅一致
+vec3 brickF = mix(wcol * 0.96, mix(vec3(0.27, 0.26, 0.235), wallC, 0.2), 0.15);
+wcol = mix(wcol, mix(brickC, brickF, 1.0 - blod), isBrick);
 float streak = vn(vec2(along * 1.6, y * 0.11 + s1 * 40.0));
 wcol *= 1.0 - 0.2 * streak * smoothstep(0.2, 0.9, vn(vec2(along * 0.5, 3.0)));
 wcol *= 1.0 - 0.22 * smoothstep(0.35, 0.8, vn(vec2(along * 5.0, y * 0.4))) * step(abs(f.x - 0.5), hw + 0.02) * smoothstep(w0.y - 0.3, w0.y - 0.05, f.y) * step(f.y, w0.y) * upW * lod;     // 窗台下面流下来的水迹
