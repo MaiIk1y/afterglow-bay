@@ -311,7 +311,7 @@ def flight(m, x0, x1, z0, z1, y1, n, tread=PAVE, rail='F', y0=0.0):
                 m.box(WORLD, a - (0.02 if sg > 0 else 0), b + (0 if sg > 0 else 0.02), top - 0.07, top, z0 + 0.04, z1 - 0.04, tread)
         m.pad(a, b, z0, z1, top)
         if top > 0.5:
-            m.solid(a, b, z0, z1, top - 0.32, max(0.0, top - 0.55))
+            m.solid(a, b, z0, z1, top - 0.38, max(0.0, top - 0.6))      # 踏板底下：人上楼时前面第二级的盒子不能高过脚面
     F = Frame((x0, 0, z1), (1, 0, 0))
     # 钢梁：斜的长条
     for z in (z0, z1):

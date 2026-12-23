@@ -4,3 +4,4 @@
 - 网页代码（`index.html`、`js/`）是 Mac 版的基础，用浏览器跑测试没问题，但不要为浏览器或别的平台单独做适配。
 - 写实人物由 `tools/blender/` 的脚本生成，`js/people/data/` 是导出的数据，不要手改；要改模型先看 `tools/blender/people/README.md`。
 - 窗户、橱窗后面的房间是 Blender 渲染的图集 `js/models/rooms.webp`，同样是生成的；要改先看 `tools/blender/rooms/README.md`。
+- 住宅和山上别墅是 Blender 脚本建的模型，`js/models/house-*.js`、`villa-*.js` 是生成的；要改先看 `tools/blender/houses/README.md`。

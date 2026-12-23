@@ -30,22 +30,22 @@ def make(lod=0):
     wall(m, back(x1, z0), x1 - x0, YC, [gl(2.6, 2.6, 2, 1.05, 1.3, sill=True), gl(7.6, 5.6, 4, slide=(1, 2)), gl(13.2, 4.6, 4, slide=(1, 2)), gl(17.4, 2.6, 2)], WALL, None, 0)
 
     # ---- 二楼的长盒子 ----
-    ux0, ux1, uz0, uz1 = -10.6, 3.6, -5.6, 4.6
+    ux0, ux1, uz0, uz1 = -10.6, 3.6, -5.6, 3.7        # 正面和楼下齐平：室外楼梯从前面上去，头顶要空着
     walls(m, ux0, ux1, uz0, uz1, YC, YU, {
         'F': [Op(4.35, F1 + 0.62, 7.6, 1.75, glazing, n=6, sill=True), Op(12.2, F1 + 0.62, 2.9, 1.75, glazing, n=2, sill=True)],
         'R': [gl(3.0, 3.6, 3, F1, 2.45, slide=(1,)), gl(7.6, 1.6, 2, F1 + 0.8, 1.4, sill=True)],
         'L': [gl(2.4, 0.62, 1, F1 + 0.3, 2.2, sill=True), gl(7.4, 2.8, 2, F1 + 0.62, 1.75, sill=True)],
         'B': [gl(3.2, 3.6, 3, F1, 2.45, slide=(1,)), gl(7.4, 1.8, 2, F1 + 0.8, 1.4, sill=True), gl(11.2, 4.4, 4, F1, 2.45, slide=(1, 2))],
     }, WALL2, 'FRBL', None, 0.9)
-    ceiling(m, ux0, tx0, z1, uz1, YC, CEDAR, 1.0); ceiling(m, ux0, x0, uz0, z1, YC, CEDAR, 1.0); ceiling(m, x0, ux1, uz0, z0, YC, CEDAR, 1.0)
-    ceiling(m, ex, tx0, zi, z1, YC, CEDAR, 1.0); ceiling(m, tx1, ux1, z1, uz1, YC, CEDAR, 1.0)
+    ceiling(m, ux0, x0, uz0, uz1, YC, CEDAR, 1.0); ceiling(m, x0, ux1, uz0, z0, YC, CEDAR, 1.0)
+    ceiling(m, ex, tx0, zi, uz1, YC, CEDAR, 1.0)
     canopy(m, (ux0, ux1, uz0, uz1), (0.75, 0.6, 0.6, 0.6), YU, 0.3)
     # 横窗外面的遮阳框
     A = front(ux0, uz1, F1 + 0.62)
     if lod < 2:
         m.ring(A, 0.4, 8.3, -0.12, 1.87, 0.12, 0, 0.55, TRIM)
     # 左边挑空的角上一根柱子
-    for z in (3.9, -5.0):
+    for z in (3.3, -5.0):
         column(m, -10.2, z, 0, YC, 0.07)
 
     # ---- 楼梯间：竖着一条通高的磨砂玻璃 ----
@@ -55,16 +55,17 @@ def make(lod=0):
 
     # ---- 车库顶上的露台 ----
     yr = 3.36
-    slab(m, ux1, x1 + 0.12, uz0 + 1.0, zg + 0.12, yr, 0.36, PAVE, TRIM, 'UFRBL', 1.1)
-    ceiling(m, ux1, 4.6, z1, zg + 0.12, YC, CEDAR, 1.0)
+    sx1 = 4.62                        # 楼梯上到这里；它左边、清水墙前面是空的（楼梯口）
+    slab(m, ux1, sx1, uz0 + 1.0, z1 + 0.1, yr, 0.36, PAVE, TRIM, 'UFB', 1.1)
+    slab(m, sx1, x1 + 0.12, uz0 + 1.0, zg + 0.12, yr, 0.36, PAVE, TRIM, 'UFRBL', 1.1)
     m.quad(Frame((4.6, YC, zg), (1, 0, 0), (0, 0, 1)), [(0, 0, 0), (x1 + 0.12 - 4.6, 0, 0), (x1 + 0.12 - 4.6, 0.12, 0), (0, 0.12, 0)], TRIM)
     m.quad(Frame((x1, YC, z0), (1, 0, 0), (0, 0, 1)), [(0, 0, 0), (0.12, 0, 0), (0.12, zg - z0, 0), (0, zg - z0, 0)], TRIM)
-    m.pad(ux1, x1 + 0.12, uz0 + 1.0, zg + 0.12, yr)
+    m.pad(ux1, sx1, uz0 + 1.0, z1 + 0.1, yr); m.pad(sx1, x1 + 0.12, uz0 + 1.0, zg + 0.12, yr)
     r = x1 + 0.02
-    zs0, zs1 = 5.24, 6.44             # 楼梯的宽
     glass_rail(m, (4.75, zg + 0.02), (r, zg + 0.02), yr)
     glass_rail(m, (r, zg + 0.02), (r, uz0 + 1.1), yr)
     glass_rail(m, (r, uz0 + 1.1), (ux1, uz0 + 1.1), yr)
+    glass_rail(m, (ux1, z1 + 0.05), (sx1 - 0.02, z1 + 0.05), yr)
     # 凉棚：四根方钢柱、两道梁、一排木条
     px0, px1, pz0, pz1, py = 4.6, 9.8, -3.2, 1.6, 5.95
     for x in (px0, px1):
@@ -83,13 +84,12 @@ def make(lod=0):
     sofa(m, 7.6, -2.4, yr, 0.0, 2.3); sofa(m, 5.5, -1.0, yr, pi / 2, 1.6); low_table(m, 7.4, -1.0, yr, 1.2, 0.7, fire=True)
     lounger(m, 8.0, 3.2, yr, 0.2); lounger(m, 9.2, 3.2, yr, 0.1)
     planter(m, 9.9, 10.4, -4.2, 0.2, 0.55, ['tuft', 'agave', 'tuft', 'lav'], yr, METAL)
-    down(m, [(-8.2, uz1 - 0.45), (-5.9, uz1 - 0.45), (-3.35, 3.9), (-3.35, 2.9), (0.9, uz1 - 0.4)], YC)
+    down(m, [(-9.8, 2.4), (-9.8, -0.6), (-9.8, -3.6), (-3.9, 3.05), (-2.8, 3.05)], YC)
     down(m, [(-7.5, -5.1), (-3.0, -5.1), (1.4, -5.1)], YC)
 
     # ---- 上露台的室外楼梯：在清水墙前面，从左往右上 ----
     # 平台接到露台边上
     nx = 18
-    sx1 = 4.62
     sx0 = sx1 - 0.28 * (nx - 1)
     zs0, zs1 = z1 + 0.22, z1 + 1.42
     flight(m, sx0, sx1, zs0, zs1, yr, nx)
@@ -122,9 +122,9 @@ def make(lod=0):
     m.solid(x0, ex, z0, z1, YC); m.solid(ex, tx0, z0, zi, YC)
     m.solid(tx0, tx1, z0, 5.1, yt)
     m.solid(tx1, 4.6, z0, z1, YC)
-    m.solid(4.6, x1, z0, zg, YC + 0.1)
+    m.solid(4.6, x1, z0, zg, YC - 0.1)
     m.solid(ux0, ux1, uz0, uz1, YU + 0.2, YC)
-    for z in (3.9, -5.0):
+    for z in (3.3, -5.0):
         m.solid(-10.28, -10.12, z - 0.08, z + 0.08, YC)
     m.info = dict(drive=(7.6, 5.2), entry=(-3.35, 6.5), rear=(x0, 6.6, 9.0))
     return m
