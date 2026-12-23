@@ -18,6 +18,7 @@ import { Nav } from './nav.js';
 import { Player, CamRig, ejectChar } from './player.js';
 import { clamp, damp, smoothstep, d2, dist, rand, pick, fmtMoney } from './util.js';
 import { cullChunks } from './geo.js';
+import { villaFrame } from './houses.js';
 import { AIR, airDensity } from './air.js';
 
 const T = window.THREE;
@@ -530,6 +531,7 @@ function boot(hot) {
     scene.fog.far = q.fog; U.fogFar.value = q.fog;
     G.weather.setQuality(name);
     resize();
+    warmUp();
     G.persist();
   };
 
@@ -1069,6 +1071,34 @@ function boot(hot) {
     cullChunks(camera.position, scene.fog.far);
     renderer.render(scene, camera);
   };
+  // 预热：第一次画到某种材质、模型、贴图时，显卡要现编译、现上传，画面会顿一下。
+  // 所以载入时先把全部材质编译好，再用很小的画面在各个地区各画一眼（路口、海滩、住宅区、仓库、码头、三种别墅的前后）
+  const warmUp = () => {
+    const p0 = camera.position.clone(), q0 = camera.quaternion.clone(), f0 = { x: G.focus.x, z: G.focus.z };
+    applySky(); updateEnv();
+    renderer.compile(scene, camera);
+    const V = [[500, 330, 560, 330], [662, 350, 700, 330], [60, 520, 130, 560], [900, 460, 960, 500], [1000, 250, 1060, 250], [500, 900, 560, 860], [720, 460, 720, 300]].map(v => [v[0], 3, v[1], v[2], 4, v[3]]);
+    for (let k = 0; k < 3; k++) {
+      const v = W.L.hill.villas.find(o => o.k === k);
+      if (!v) continue;
+      const F = villaFrame(v), at = (a, b, c, d) => { const p = F.W(a, b), q = F.W(c, d); V.push([p[0], v.y + 4, p[1], q[0], v.y + 2, q[1]]); };
+      at(-12, v.end + 6, 0, v.end - 12); at(8, -12, 0, 8);
+    }
+    renderer.setViewport(0, 0, 64, 36);
+    for (const [x, y, z, lx, ly, lz] of V) {
+      camera.position.set(x, y, z); camera.lookAt(lx, ly, lz);
+      G.focus.x = x; G.focus.z = z; applySky();       // 阴影跟着过去，投影用的材质也一起编译
+      updateFrustum();
+      U.uCam.value.copy(camera.position);
+      cullChunks(camera.position, scene.fog.far);
+      renderer.render(scene, camera);
+    }
+    renderer.setViewport(0, 0, innerWidth, innerHeight);
+    camera.position.copy(p0); camera.quaternion.copy(q0);
+    G.focus.x = f0.x; G.focus.z = f0.z; applySky();
+  };
+  warmUp();
+  last = performance.now();
   requestAnimationFrame(frame);
   // 测试用：不画画面，直接把模拟往前推 dt 秒（自动化测试检查车流、行人用）
   G.__step = (dt, inp) => step(dt, inp ? Object.assign({}, NEUTRAL, inp) : NEUTRAL);
