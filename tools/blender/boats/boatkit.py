@@ -3,6 +3,7 @@
 坐标和游戏一致：+z 船头，+y 上，+x 左舷；y = 0 是水线，z = 0 在船中间。单位米。
 每个面有颜色和材质编号；游戏里的着色器（js/boats.js）按编号决定怎么画。
 """
+import inspect
 import json
 import math
 import struct
@@ -11,8 +12,8 @@ from contextlib import contextmanager
 import numpy as np
 
 # 材质：胶衣（亮）、哑光塑料、柚木甲板、深色玻璃、不锈钢、橡胶、灯、船壳（按高度分成防污漆、腰线、主色）、
-# 主色、副色、布（副色）、上清漆的木头、普通布料、仪表屏幕、碳纤维 / 黑亮漆
-GEL, MATT, TEAK, GLASS, CHROME, RUB, LIGHT, HULL, PA, PB, CLOTH, WOOD, FAB, SCREEN, CARB = range(15)
+# 主色、副色、布（副色）、上清漆的木头、普通布料、仪表屏幕、碳纤维 / 黑亮漆、集装箱（波纹铁皮）、池水
+GEL, MATT, TEAK, GLASS, CHROME, RUB, LIGHT, HULL, PA, PB, CLOTH, WOOD, FAB, SCREEN, CARB, CONT, WATER = range(17)
 WHITE, OFF, GREY, DARK, BLACK, TAN = 0xf4f4f0, 0xe6e4dc, 0x9aa0a4, 0x3a3e44, 0x17181a, 0xc9b088
 
 
@@ -32,7 +33,7 @@ def mix(a, b, t):
 
 class Model:
     def __init__(s, lod=0):
-        s.lod, s.parts, s.mirror, s.T, s.meta = lod, [], False, [np.eye(4)], {}
+        s.lod, s.parts, s.mirror, s.T, s.meta, s.hull = lod, [], False, [np.eye(4)], {}, None
 
     # ---- 变换、左右对称 ----
     @contextmanager
@@ -127,7 +128,7 @@ class Model:
         """甲板：每个 z 处从 xr(z) 到 xl(z)（左舷是正），高度 y(z) 或 y(x, z)。"""
         n = max(1, round((z1 - z0) / (dz if s.lod == 0 else dz * 3))); nx = nx if s.lod == 0 else max(1, nx // 3)
         f = lambda g, *a: g(*a) if callable(g) else g
-        two = callable(y) and y.__code__.co_argcount == 2; R = []
+        two = callable(y) and sum(p.default is p.empty for p in inspect.signature(y).parameters.values()) == 2; R = []
         for i in range(n + 1):
             z = z0 + (z1 - z0) * i / n; a, b = f(xr, z), f(xl, z); R.append([(q, y(q, z) if two else f(y, z), z) for q in (a + (b - a) * j / nx for j in range(nx + 1))])
         s.loft(R, c, m, sm, flip=not under)
@@ -187,7 +188,6 @@ def slab(m, H, y0, y1, c, mt=GEL, r=0.03, cam=0.0, bottom=True, top=None):
         cc, mm = top if up and top else (c, mt); L = np.array(row); g = 5 if m.lod == 0 else 2; rows = []
         for i in range(n): rows.append([(L[i, 0] * (1 - 2 * j / g), L[i, 1] + (cam * (1 - ((1 - 2 * j / g) * L[i, 0] / w) ** 2) if up else 0), L[i, 2]) for j in range(g + 1)])
         m.loft(rows, cc, mm, 30, flip=not up)
-    if cam and False: pass
 
 
 # ---------- 船壳 ----------
@@ -222,11 +222,33 @@ class Hull:
         f = mix(1.0, s.fl, ss(0.3, 0.95, t)); return P + [(cb + (b - cb) * (i / ns) ** f, ch + (sh - ch) * i / ns, z) for i in range(1, ns + 1)]
 
     def build(s, m, c=WHITE, mt=HULL, n=34, transom=True, zs=None, ns=7):
-        n = n if m.lod == 0 else 12; ns = ns if m.lod == 0 else 3
+        m.hull = s; n = n if m.lod == 0 else 12; ns = ns if m.lod == 0 else 3
         zs = zs or [s.z(1 - (1 - i / n) ** 1.25 if i else 0) for i in range(n + 1)]
         with m.sym(): m.loft([s.sect(z, 3 if m.lod == 0 else 1, ns) for z in zs], c, mt, 24)
         if transom:
             S = s.sect(zs[0], 3 if m.lod == 0 else 1, ns); m.loft([[(x * f, y, z) for x, y, z in S] for f in (1, 0, -1)], c, mt, 30, flip=False)
+
+    def hw(s, y, z, off=0.05):
+        """高度 y 处船壳里面的半宽。"""
+        P = np.array(s.sect(z)); return max(0.0, float(np.interp(y, P[:, 1], P[:, 0])) - off)
+
+    def liner(s, m, zs, top, y0, c=OFF, mt=GEL, dy=0.0, nv=4):
+        """舱里的侧壁：从 top(z)（半宽）往下贴着船壳到 y0。"""
+        zs = zs if m.lod == 0 else zs[::3] + [zs[-1]] if isinstance(zs, list) else zs[::3]; R = []
+        for j in range(nv + 1): R.append([(min(top(z), s.hw(s.sh(z) + dy + (y0 - s.sh(z) - dy) * j / nv, z)), s.sh(z) + dy + (y0 - s.sh(z) - dy) * j / nv, z) for z in zs])
+        with m.sym(): m.loft(R, c, mt, 40)
+
+    def band(s, m, z0, z1, f0, f1, c=0x0c1116, mt=GLASS, off=0.012, n=16, taper=0.0):
+        """贴在船壳外面的一条：f0、f1 是高度占舷高的比例（水线到舷边）。taper 前后收尖。"""
+        n = n if m.lod == 0 else 5; A, B = [], []
+        for i in range(n + 1):
+            t = i / n; z = z0 + (z1 - z0) * t; sh = s.sh(z); a, b = sh * f0, sh * f1; q = taper * max(0, abs(t - 0.5) * 2 - 0.7) / 0.3; mid = (a + b) / 2; a += (mid - a) * q; b += (mid - b) * q
+            A.append((s.hw(a, z, -off), a, z)); B.append((s.hw(b, z, -off), b, z))
+        with m.sym(): m.strip(A, B, c, mt, 60, flip=False)
+
+    def cap(s, m, z, y, c=WHITE, mt=GEL, n=10):
+        """船尾板上沿到鼓起来的甲板之间的缝。"""
+        b = s.b(z); X = [b * (2 * i / n - 1) for i in range(n + 1)]; m.strip([(x, y(x, z), z) for x in X], [(x, s.sh(z) - 0.02, z) for x in X], c, mt)
 
     def rub(s, m, z0, z1, c=DARK, mt=RUB, r=0.035, dy=-0.04, n=30, out=0.0):
         """舷边一圈护舷条。"""
@@ -313,6 +335,17 @@ def light(m, x, y, z, c, r=0.03): m.ball(x, y, z, r, r, r, c, LIGHT, 8, 6)
 def dome(m, x, y, z, r=0.28, h=0.24): m.lathe(x, y, z, [(r * 0.75, 0), (r, 0.03), (r, h * 0.45), (r * 0.82, h * 0.8), (r * 0.4, h * 0.98), (0.01, h)], WHITE, GEL, 20)
 
 
+def steps(m, x0, x1, z0, z1, y0, y1, n, c=0xb0946a, mt=TEAK, solid=False, body=WHITE):
+    """从 (z0, y0) 上到 (z1, y1) 的 n 级楼梯。solid：下面是实心的。"""
+    n = n if m.lod == 0 else max(2, n // 3); s = 1 if z1 > z0 else -1; d = abs(z1 - z0) / n
+    for i in range(n):
+        a, b = sorted((z0 + s * d * i, z0 + s * d * (i + 1.12))); y = y0 + (y1 - y0) * (i + 1) / (n + 1)
+        if solid: m.box(x0, x1, y0, y - 0.03, a, max(z0, z1) if s > 0 else b, body) if s > 0 else m.box(x0, x1, y0, y - 0.03, min(z0, z1), b, body)
+        m.box(x0, x1, y - 0.035, y, a, b, c, mt)
+    if not solid:
+        for x in (x0, x1): m.hexa([(x - 0.025, y0, z0), (x + 0.025, y0, z0), (x + 0.025, y0, z0 + s * 0.25), (x - 0.025, y0, z0 + s * 0.25), (x - 0.025, y1 - 0.02, z1 - s * 0.25), (x + 0.025, y1 - 0.02, z1 - s * 0.25), (x + 0.025, y1 - 0.02, z1), (x - 0.025, y1 - 0.02, z1)], body) if s > 0 else None
+
+
 # ---------- 法线、细分、遮蔽、打包 ----------
 def tess(V, F, mx):
     """四边形太大就切成小格，环境光遮蔽才有地方存。"""
@@ -361,7 +394,6 @@ def bake(m, mx=0.6, rays=36, dmax=2.4, sea=True):
         for i, f in enumerate(F):
             for v in f: key.setdefault(q[v], set()).add(i)
         cs = math.cos(math.radians(sm)); col = lin(c); un = [a / (np.linalg.norm(a) + 1e-12) for a in fn]
-        for f, t in tris(V, F) if len(F) else []: pass
         fi = {id(f): i for i, f in enumerate(F)}
         for f, t in tris(V, F):
             i = fi[id(f)]
