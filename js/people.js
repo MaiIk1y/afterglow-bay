@@ -2,9 +2,12 @@
 import { NX, NZ, colAt, rowAt } from './city.js';
 import { clamp, damp, dampAngle, rand, pick, chance, d2 } from './util.js';
 import { collideCircle, groundAt, cellBlock } from './world.js';
+import { waterAt } from './sea.js';
 import { fullLook, randomLook, copLook, PLAYER_LOOK, COP_LOOK } from './people/looks.js';
 import { People } from './people/render.js';
 
+// 浮在水里时，脚底比水面低多少（头和肩膀露在外面）
+export const FLOAT = 1.42;
 export class Char {
   constructor(look, kind = 'ped') {
     this.look = look === COP_LOOK ? copLook() : fullLook(look); this.kind = kind;
@@ -14,9 +17,9 @@ export class Char {
     this.slot = -1; this.visible = true; this.car = null; this.hp = 100; this.grounded = true;
     this.blk = null; this.corner = 0; this.dir = 1; this.tx = 0; this.tz = 0; this.cross = false;
     this.walkSpd = rand(1.1, 1.6); this.think = Math.random() * 0.3; this.stuck = 0; this.wave = 0;
-    this.fx = 0; this.fz = 0; this.seatSide = 1;
+    this.fx = 0; this.fz = 0; this.seatSide = 1; this.swim = false; this.swimPh = 0;
   }
-  place(x, z, h = 0) { this.x = x; this.z = z; this.h = h; this.y = groundAt(x, z, true); this.vx = this.vz = this.vy = 0; this.fall = 0; }
+  place(x, z, h = 0) { this.x = x; this.z = z; this.h = h; this.y = groundAt(x, z, true); this.vx = this.vz = this.vy = 0; this.fall = 0; this.swim = false; }
 }
 
 // 走路/跑步的步频：慢走每秒约 1.8 步，快跑约 3 步（相位每走一步加 π）
@@ -75,8 +78,31 @@ function nextTarget(ch, blocks) {
   ch.tx = c[0]; ch.tz = c[1];
 }
 
-const tmp = { x: 0, z: 0 };
+const tmp = { x: 0, z: 0 }, EDGE = { nx: 0, nz: 0, pen: 0 };
+// 掉进海里的人：浮着往前游；游到岸边、岸壁下面就自己爬上来
+function swimChar(ch, dx, dz, spd, dt, w) {
+  const L = Math.hypot(dx, dz) || 1, v = Math.min(spd, 2);
+  ch.swim = true; ch.fall = 0;
+  ch.vx = damp(ch.vx, (dx / L) * v, 2.5, dt); ch.vz = damp(ch.vz, (dz / L) * v, 2.5, dt);
+  ch.speed = Math.hypot(ch.vx, ch.vz);
+  if (ch.speed > 0.2) ch.h = dampAngle(ch.h, Math.atan2(ch.vx, ch.vz), 5, dt);
+  ch.swimPh += Math.PI * 2 * (0.4 + 0.3 * ch.speed) * dt;
+  const x = ch.x + ch.vx * dt, z = ch.z + ch.vz * dt;
+  tmp.x = x; tmp.z = z;
+  collideCircle(tmp, 0.35, ch.y);
+  const g = groundAt(tmp.x, tmp.z, true, w + 1.6);
+  if (g > w - 1.1) {
+    // 前面就是岸：浅水直接站起来，岸壁慢慢爬上去
+    if (g > ch.y + 0.4) { ch.y += 1.7 * dt; ch.vx *= 0.8; ch.vz *= 0.8; if (ch.y < g - 0.4) return null; }
+    ch.x = tmp.x; ch.z = tmp.z; ch.y = Math.max(ch.y, g); ch.swim = false;
+    return null;
+  }
+  ch.x = tmp.x; ch.z = tmp.z;
+  ch.y = damp(ch.y, w - FLOAT, 4, dt);
+  return null;
+}
 function moveChar(ch, dx, dz, spd, dt, turn = 10) {
+  if (ch.swim) { const w = waterAt(ch.x, ch.z); if (w > -90) return swimChar(ch, dx, dz, spd, dt, w); ch.swim = false; }
   const L = Math.hypot(dx, dz);
   const tv = L > 1e-4 ? spd : 0;
   const ux = L > 1e-4 ? dx / L : 0, uz = L > 1e-4 ? dz / L : 0;
@@ -90,7 +116,16 @@ function moveChar(ch, dx, dz, spd, dt, turn = 10) {
   ch.x = tmp.x; ch.z = tmp.z;
   const g = groundAt(ch.x, ch.z, true, ch.y);
   if (g - ch.y > 0.5) { ch.x -= ch.vx * dt; ch.z -= ch.vz * dt; }
-  else ch.y = damp(ch.y, g, 20, dt);
+  else {
+    const w = waterAt(ch.x, ch.z);
+    if (w - g > 0.75) {
+      // 前面是深水：走到水边就不往前了；已经在水里（被撞下去、从桥上掉下去）就浮起来
+      if (ch.y > w - 0.75) { ch.x -= ch.vx * dt * 1.5; ch.z -= ch.vz * dt * 1.5; ch.vx = ch.vz = 0; ch.speed = 0; EDGE.nx = -ux; EDGE.nz = -uz; EDGE.pen = 0.1; return EDGE; }
+      ch.swim = true;
+      return null;
+    }
+    ch.y = damp(ch.y, g, 20, dt);
+  }
   gaitStep(ch, dt);
   return hit;
 }
@@ -140,6 +175,7 @@ export function updatePed(ch, dt, G) {
       const p = G.playerPos;
       const dx = p.x - ch.x, dz = p.z - ch.z;
       const dd = Math.hypot(dx, dz);
+      // 你在海里：警察站在岸边等着，不下水
       moveChar(ch, dx, dz, dd < 1.1 ? 0 : 6.0, dt, 10);
       if (G.wanted < 1) { ch.kind = 'ped'; resumeWalk(ch, blocks); }
       break;
@@ -168,8 +204,14 @@ function updateDown(ch, dt, G) {
   const hit = collideCircle(tmp, 0.35, ch.y);
   if (hit) { const vn = ch.vx * hit.nx + ch.vz * hit.nz; if (vn < 0) { ch.vx -= 1.6 * vn * hit.nx; ch.vz -= 1.6 * vn * hit.nz; } }
   ch.x = tmp.x; ch.z = tmp.z;
-  const g = groundAt(ch.x, ch.z, true, ch.y);
-  if (ch.y <= g) { ch.y = g; ch.vy = 0; ch.grounded = true; ch.vx *= Math.exp(-5 * dt); ch.vz *= Math.exp(-5 * dt); }
+  const g = groundAt(ch.x, ch.z, true, ch.y), w = waterAt(ch.x, ch.z);
+  if (w - g > 0.9 && ch.y < w - 0.1) {
+    // 掉进水里：扑通一声，仰面浮着
+    if (ch.vy < -3 && G.onSplash) G.onSplash(ch.x, w, ch.z, Math.min(1.6, -ch.vy * 0.12));
+    ch.vy = damp(ch.vy, (w - 0.32 - ch.y) * 3, 6, dt) + 20 * dt;
+    ch.vx *= Math.exp(-1.6 * dt); ch.vz *= Math.exp(-1.6 * dt); ch.grounded = true;
+    if (ch.timer <= 0) { ch.swim = true; ch.y = Math.max(g, w - FLOAT); ch.vy = 0; ch.fall = 0; }
+  } else if (ch.y <= g) { ch.y = g; ch.vy = 0; ch.grounded = true; ch.vx *= Math.exp(-5 * dt); ch.vz *= Math.exp(-5 * dt); }
   else ch.grounded = false;
   ch.fall = damp(ch.fall, -Math.PI / 2, 9, dt);
   ch.speed = 0;

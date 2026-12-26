@@ -20,6 +20,9 @@ import { clamp, damp, smoothstep, d2, dist, rand, pick, fmtMoney } from './util.
 import { cullChunks } from './geo.js';
 import { villaFrame } from './houses.js';
 import { AIR, airDensity } from './air.js';
+import { SEA, offshore } from './sea.js';
+import { Wake } from './coast.js';
+import { Shark } from './shark.js';
 
 const T = window.THREE;
 const $ = id => document.getElementById(id);
@@ -182,6 +185,8 @@ function boot(hot) {
   if (touch) G.input.touchMode = true;
   G.people = new People(scene, 170);
   G.fx = new FX(scene);
+  G.wake = new Wake(scene, W.wakeM);
+  G.shark = new Shark(G);
   G.wheels = new Wheels(scene, 560);
   G.peds = new PedManager(G);
   G.traffic = new Traffic(G);
@@ -386,6 +391,15 @@ function boot(hot) {
     G.fee = Math.min(G.save.money, 200);
     endRun('wasted', '你倒下了', `醒来时已在晚霞医院 · 医药费 ${fmtMoney(G.fee)}`, '#ff6a4d');
   }
+  // 被鲨鱼吃掉（shark.js 叫）
+  G.eaten = () => {
+    if (G.state !== 'play') return;
+    G.playerHP = 0; G.hurtFlash = 1;
+    G.player.state = 'down'; G.player.timer = 9;
+    G.fee = Math.min(G.save.money, 200);
+    G.sfx.boom();
+    endRun('wasted', '被鲨鱼吃掉了', `渔民把你捞了上来，送到晚霞医院 · 医药费 ${fmtMoney(G.fee)}`, '#5fb0c9');
+  };
   function busted() {
     G.fee = Math.min(G.save.money, 100 + Math.floor(G.wanted) * 150);
     if (G.playerCar) G.playerCar.ctl.hb = true;
@@ -400,6 +414,7 @@ function boot(hot) {
     G.addMoney(-G.fee);
     G.playerHP = 100; G.hurtFlash = 0;
     G.setWanted(0); G.maxStars = 0;
+    G.shark.reset();
     for (const o of G.traffic.officers) G.peds.remove(o);
     G.traffic.officers.length = 0;
     G.time = (G.time + 3) % 24;
@@ -444,6 +459,27 @@ function boot(hot) {
         else if (pc.speed > o.speed + 4) { G.ramCool = 4; G.crime('ramcop'); }
       }
     }
+  };
+  // 落水、蹚水、下沉
+  G.onSplash = (x, y, z, k = 1, car = null) => {
+    const dc = camDist(x, z);
+    if (dc > 160) return;
+    G.fx.splash(x, y, z, k);
+    G.wake.emit(x, z, 0.7 * k, 3.4 * k, 3.4, 0.9, 1); G.wake.emit(x, z, 0.5 * k, 2.2 * k, 2.6, 0.8);
+    G.sfx.splash(Math.min(1.2, 0.45 + 0.3 * k) * Math.max(0.05, 1 - dc / 130));
+    if (car && car === G.playerCar) G.shake = Math.min(1.4, G.shake + 0.5);
+  };
+  G.onWade = (car, w) => {
+    if (camDist(car.x, car.z) > 90 || Math.random() > 0.5) return;
+    const s = Math.sin(car.h), c = Math.cos(car.h), sd = Math.random() < 0.5 ? 1 : -1, f = car.t.len * 0.32, x = car.x + s * f + c * sd * car.t.wid * 0.5, z = car.z + c * f - s * sd * car.t.wid * 0.5, v = Math.min(1.5, car.speed / 12);
+    G.fx.soft.emit(x, w + 0.05, z, c * sd * rand(1, 3) * v + car.vx * 0.3, rand(1.5, 3.4) * v, -s * sd * rand(1, 3) * v + car.vz * 0.3, rand(0.4, 0.8), 0.3, 1.1, 0.86, 0.93, 0.97, 0.55, 9, 0.5, w - 0.1);
+    if (Math.random() < 0.3) G.wake.emit(car.x - s * f, car.z - c * f, 0.8, 2.6, 2.4, 0.5);
+  };
+  G.onSink = (car, w) => {
+    if (camDist(car.x, car.z) > 90 || Math.random() > 0.25) return;
+    const x = car.x + rand(-1, 1), z = car.z + rand(-1.6, 1.6);
+    G.wake.emit(x, z, 0.3, 1.6, 1.8, 0.6);
+    G.fx.soft.emit(x, w, z, 0, rand(0.4, 1.0), 0, rand(0.3, 0.6), 0.15, 0.4, 0.9, 0.95, 0.98, 0.5, 5, 0, w - 0.1);
   };
   G.onCharHit = (ch, car, sp) => {
     if (camDist(ch.x, ch.z) < 60) G.sfx.thud();
@@ -624,7 +660,7 @@ function boot(hot) {
   let areaT = 0;
   const step = (dt, st) => {
     G.clock += dt;
-    U.uTime.value = G.clock;
+    U.uTime.value = SEA.t = G.clock;
     G.prompt = '';
     G.claimed = false;
     const play = G.state === 'play';
@@ -655,6 +691,7 @@ function boot(hot) {
     G.missions.update(dt);
     G.story.update(dt);
     G.nav.update(dt);
+    G.shark.update(dt);
     if (G.state === 'play') {
       updateWanted(dt);
       G.garage.update(dt, ctl);
@@ -696,6 +733,13 @@ function boot(hot) {
     if (saveT < 0 && saveT > -1) { saveT = -2; G.persist(); }
   };
 
+  // 海面网格跟着镜头；浪的大小跟着天气
+  const seaTo = p => {
+    SEA.cx = p.x; SEA.cz = p.z;
+    SEA.swell = W.seaU.uSwell.value = 1 + 0.9 * G.weather.rain;
+    W.seaU.uRain.value = G.weather.rain;
+    W.moveSea(p);
+  };
   const visuals = dt => {
     const cp = camera.position, far2 = (U.fogFar.value / airDensity(cp.y, 1.5) + 4) ** 2;
     let siren = false, hl = 0;
@@ -777,6 +821,8 @@ function boot(hot) {
       dt: live ? dt : 0, paused: !live, player, traffic,
       siren: G.state === 'title' ? siren * 0.3 : siren, sirenPan, sirenPitch, yelp,
       skid: Math.min(1, skid), wind, rain: G.weather.rain, wet: G.weather.wet,
+      // 海浪声：离海岸线越近越响
+      sea: clamp(1 - Math.min(Math.abs(cp.x + 66), Math.abs(cp.z - 996), Math.abs(cp.z + 915), Math.abs(cp.x - 1850)) / 130, 0, 1) || (offshore(cp.x, cp.z) > 0 ? 0.8 : 0),
     });
     // 电台只在车里放；暂停时也接着放，方便在设置里试音量
     G.radio.update(!!pc && G.state === 'play');
@@ -1052,6 +1098,7 @@ function boot(hot) {
     viewOffset(rdt);
     updateFrustum();
     U.uCam.value.copy(camera.position);
+    seaTo(camera.position);
     visuals(running ? rdt : 0);
     G.hud.update(rdt);
     audio(rdt, running || G.state === 'title');
@@ -1077,7 +1124,7 @@ function boot(hot) {
     const p0 = camera.position.clone(), q0 = camera.quaternion.clone(), f0 = { x: G.focus.x, z: G.focus.z };
     applySky(); updateEnv();
     renderer.compile(scene, camera);
-    const V = [[500, 330, 560, 330], [662, 350, 700, 330], [60, 520, 130, 560], [900, 460, 960, 500], [1000, 250, 1060, 250], [500, 900, 560, 860], [720, 460, 720, 300]].map(v => [v[0], 3, v[1], v[2], 4, v[3]]);
+    const V = [[500, 330, 560, 330], [662, 350, 700, 330], [60, 520, 130, 560], [900, 460, 960, 500], [1000, 250, 1060, 250], [500, 900, 560, 860], [720, 460, 720, 300], [-60, 250, -140, 300], [320, 990, 360, 1060]].map(v => [v[0], 3, v[1], v[2], 4, v[3]]);
     for (let k = 0; k < 3; k++) {
       const v = W.L.hill.villas.find(o => o.k === k);
       if (!v) continue;
@@ -1085,22 +1132,26 @@ function boot(hot) {
       at(-12, v.end + 6, 0, v.end - 12); at(8, -12, 0, 8);
     }
     renderer.setViewport(0, 0, 64, 36);
+    G.shark.mesh.visible = true; G.shark.mesh.position.set(-90, 1, 270);
     for (const [x, y, z, lx, ly, lz] of V) {
       camera.position.set(x, y, z); camera.lookAt(lx, ly, lz);
       G.focus.x = x; G.focus.z = z; applySky();       // 阴影跟着过去，投影用的材质也一起编译
       updateFrustum();
       U.uCam.value.copy(camera.position);
+      seaTo(camera.position);
       cullChunks(camera.position, scene.fog.far);
       renderer.render(scene, camera);
     }
     renderer.setViewport(0, 0, innerWidth, innerHeight);
     camera.position.copy(p0); camera.quaternion.copy(q0);
+    G.shark.reset();
     G.focus.x = f0.x; G.focus.z = f0.z; applySky();
   };
   warmUp();
   last = performance.now();
   requestAnimationFrame(frame);
   // 测试用：不画画面，直接把模拟往前推 dt 秒（自动化测试检查车流、行人用）
+  G.__visuals = visuals; G.__seaTo = seaTo;
   G.__step = (dt, inp) => step(dt, inp ? Object.assign({}, NEUTRAL, inp) : NEUTRAL);
   startBtn.disabled = false;
   startBtn.textContent = '进入晚霞湾';

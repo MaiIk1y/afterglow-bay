@@ -1,6 +1,7 @@
 // 载具：车型数据、写实车身模型（carmodel.js）、街机物理、车辆间碰撞
 import { carModel, makeCarMat, setCarPaint, GLASS_MAT, wheelGeos, partMat, contactShadowMat, STYLES } from './carmodel.js';
 import { collideCircle, groundAt } from './world.js';
+import { waterAt } from './sea.js';
 import { onTerrain, terrainSlope, terrainH } from './terrain.js';
 import { chanSlope } from './channel.js';
 import { clamp, damp, pick } from './util.js';
@@ -91,6 +92,7 @@ export class Car {
     this.grounded = true; this.air = 0; this.lastImpact = 0;
     this.hp = this.t.hp; this.dead = false; this.fire = 0; this.exploded = false;
     this.sleep = true; this.active = true; this.siren = false;
+    this.wet = 0; this.drowned = false;   // 掉进深水里多久了；发动机进水熄火
     this.ctl.thr = 0; this.ctl.steer = 0; this.ctl.hb = false;
     if (this.wreckGeo) { this.mat.userData.u.uWreck.value = 0; this.glass.visible = true; this.wreckGeo = false; }
     this.sync();
@@ -108,7 +110,7 @@ export class Car {
     const s = Math.sin(this.h), co = Math.cos(this.h);
     let vf = this.vx * s + this.vz * co;
     let vr = -this.vx * co + this.vz * s;
-    const thr = this.dead ? 0 : c.thr, hb = this.dead || c.hb;
+    const thr = this.dead || this.drowned ? 0 : c.thr, hb = this.dead || c.hb;
     this.steer = damp(this.steer, this.dead ? 0 : c.steer, 8, dt);
     const vf0 = vf;
     // 山坡、高架的坡道、河道的岸坡和维修坡道：重力沿坡面的分量（上坡减速、下坡加速）；路面的坡度小于滑行阻力，停在坡上不会自己溜。
@@ -169,6 +171,8 @@ export class Car {
       this.vx *= -0.3; this.vz *= -0.3;
       g = groundAt(this.x, this.z, false, this.y);
     }
+    const wl = waterAt(this.x, this.z);
+    if (wl - g > 0.12 && this.y < wl && this.wade(dt, G, wl, g)) return;
     if (this.grounded) {
       if (g >= this.y - 0.25) { this.vy = (g - this.y) / Math.max(dt, 1e-3); this.y = g; }
       else { this.grounded = false; this.air = 0; this.vy = Math.min(this.vy, 25); }
@@ -211,6 +215,28 @@ export class Car {
     }
     if (!this.driver && this.speed < 0.05 && Math.abs(this.av) < 0.02 && this.grounded) { this.vx = this.vz = 0; this.sleep = true; }
   }
+  // 下水：浅水里蹚着走，越深越慢；到了深水先漂一会儿，发动机熄火，再头朝下慢慢沉到海底。返回 true：这一帧的高度已经算好
+  wade(dt, G, wl, g) {
+    const dep = wl - this.y;
+    if (wl - g < 0.95 && !this.wet) {
+      const k = Math.exp(-clamp((dep - 0.1) / 0.7, 0, 1) * 2.2 * dt);
+      this.vx *= k; this.vz *= k;
+      if (this.speed > 3 && G && G.onWade) G.onWade(this, wl);
+      return false;
+    }
+    if (!this.wet) { if (G && G.onSplash) G.onSplash(this.x, wl, this.z, clamp(1.4 + this.speed * 0.06 - this.vy * 0.06, 1.4, 3.2), this); this.wet = 0.01; }
+    this.wet += dt;
+    if (this.wet > 0.6) this.drowned = true;
+    const sink = Math.max(0, this.wet - 2.4), ty = Math.max(g, wl - 0.8 - sink * (0.25 + sink * 0.12));
+    this.vy = damp(this.vy, clamp((ty - this.y) * 2.6, -6, 2.5), 3.5, dt);
+    this.y += this.vy * dt;
+    this.grounded = false; this.air = 0;
+    const q = Math.exp(-1.5 * dt);
+    this.vx *= q; this.vz *= q; this.av *= q;
+    if (this.y <= g + 0.02) { this.y = g; this.vy = 0; this.grounded = true; if (!this.driver && this.wet > 6) { this.vx = this.vz = 0; this.sleep = true; } }
+    if (G && G.onSink && dep < 3) G.onSink(this, wl);
+    return true;
+  }
   impact(v, G, px, pz) {
     if (v < 3.5) return;
     this.lastImpact = v;
@@ -242,7 +268,7 @@ export class Car {
         this.troll = damp(this.troll, Math.atan2(gL - gR, t.wid), 10, 1 / 60);
       } else this.troll = damp(this.troll, 0, 10, 1 / 60);
     } else {
-      this.tpitch = damp(this.tpitch, clamp(-this.vy * 0.025, -0.35, 0.35), 3, 1 / 60);
+      this.tpitch = this.wet ? damp(this.tpitch, 0.08 + clamp((this.wet - 1.5) * 0.16, 0, 0.5), 1.2, 1 / 60) : damp(this.tpitch, clamp(-this.vy * 0.025, -0.35, 0.35), 3, 1 / 60);
     }
     const rollT = clamp(-this.steer * Math.abs(this.vf) * 0.0045 + this.slip * 0.006, -0.08, 0.08);
     this.roll = damp(this.roll, rollT, 8, 1 / 60);
@@ -252,7 +278,7 @@ export class Car {
     const u = this.mat.userData.u, c = this.ctl;
     const braking = !this.dead && (c.hb || (c.thr < -0.05 && this.vf > 0.5) || (c.thr > 0.05 && this.vf < -0.5));
     u.uBrake.value = damp(u.uBrake.value, braking ? 1 : 0, 18, 1 / 60);
-    u.uLamp.value = this.dead || (!this.driver && this.kind === 'parked') ? 0 : CAR_LIGHT.night;
+    u.uLamp.value = this.dead || this.drowned || (!this.driver && this.kind === 'parked') ? 0 : CAR_LIGHT.night;
   }
 }
 

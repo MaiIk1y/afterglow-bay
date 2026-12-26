@@ -1,7 +1,7 @@
 // 导航：在道路网上找最短路线（单行路只能顺着开），给小地图和大地图画路线
-import { BOUNDS } from './const.js';
 import { NET } from './roads.js';
 import { Beam } from './missions.js';
+import { clamp } from './util.js';
 
 const dist = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
 // y：这一点的高度（在高架上还是桥下）；不知道高度的点（地图上点的导航点）先找地面上的路（不算高架和河道里的维修通道）
@@ -70,8 +70,7 @@ export class Nav {
   }
   // 在大地图上点一下：设导航点；点在已有导航点附近（tol 米内）就取消。返回 true 表示设下了新点
   setWaypoint(x, z, tol = 20) {
-    x = Math.min(BOUNDS.x1, Math.max(BOUNDS.x0, x));
-    z = Math.min(BOUNDS.z1, Math.max(BOUNDS.z0, z));
+    x = clamp(x, -400, 1890); z = clamp(z, -950, 1230);
     const w = this.waypoint;
     const on = !(w && dist(w.x, w.z, x, z) < tol);
     this.waypoint = on ? { x, z } : null;

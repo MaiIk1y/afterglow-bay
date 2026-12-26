@@ -19,6 +19,7 @@ class PSys {
     this.a0 = new Float32Array(max);
     this.grav = new Float32Array(max);
     this.drag = new Float32Array(max);
+    this.flo = new Float32Array(max);
     const g = new T.BufferGeometry();
     this.aPos = new T.BufferAttribute(this.pos, 3).setUsage(T.DynamicDrawUsage);
     this.aCol = new T.BufferAttribute(this.col, 4).setUsage(T.DynamicDrawUsage);
@@ -34,14 +35,15 @@ class PSys {
     this.points.renderOrder = additive ? 3 : 2;
     scene.add(this.points);
   }
-  emit(x, y, z, vx, vy, vz, life, s0, s1, r, g, b, a, grav = 0, drag = 0) {
+  // floor：落到这个高度就停（地面、水面）
+  emit(x, y, z, vx, vy, vz, life, s0, s1, r, g, b, a, grav = 0, drag = 0, floor = 0.05) {
     if (this.n >= this.max) return;
     const i = this.n++;
     this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z;
     this.vel[i * 3] = vx; this.vel[i * 3 + 1] = vy; this.vel[i * 3 + 2] = vz;
     this.life[i] = life; this.ml[i] = life; this.s0[i] = s0; this.s1[i] = s1;
     this.rgb[i * 3] = r; this.rgb[i * 3 + 1] = g; this.rgb[i * 3 + 2] = b; this.a0[i] = a;
-    this.grav[i] = grav; this.drag[i] = drag;
+    this.grav[i] = grav; this.drag[i] = drag; this.flo[i] = floor;
   }
   move(from, to) {
     for (let k = 0; k < 3; k++) {
@@ -50,7 +52,7 @@ class PSys {
       this.rgb[to * 3 + k] = this.rgb[from * 3 + k];
     }
     this.life[to] = this.life[from]; this.ml[to] = this.ml[from]; this.s0[to] = this.s0[from]; this.s1[to] = this.s1[from];
-    this.a0[to] = this.a0[from]; this.grav[to] = this.grav[from]; this.drag[to] = this.drag[from];
+    this.a0[to] = this.a0[from]; this.grav[to] = this.grav[from]; this.drag[to] = this.drag[from]; this.flo[to] = this.flo[from];
   }
   update(dt) {
     let i = 0;
@@ -61,7 +63,7 @@ class PSys {
       this.vel[k] *= dr; this.vel[k + 2] *= dr;
       this.vel[k + 1] = this.vel[k + 1] * dr - this.grav[i] * dt;
       this.pos[k] += this.vel[k] * dt; this.pos[k + 1] += this.vel[k + 1] * dt; this.pos[k + 2] += this.vel[k + 2] * dt;
-      if (this.pos[k + 1] < 0.05 && this.grav[i] > 0) { this.pos[k + 1] = 0.05; this.vel[k + 1] *= -0.3; this.vel[k] *= 0.6; this.vel[k + 2] *= 0.6; }
+      if (this.pos[k + 1] < this.flo[i] && this.grav[i] > 0) { this.pos[k + 1] = this.flo[i]; this.vel[k + 1] *= -0.3; this.vel[k] *= 0.6; this.vel[k + 2] *= 0.6; }
       const t = 1 - this.life[i] / this.ml[i];
       this.size[i] = this.s0[i] + (this.s1[i] - this.s0[i]) * t;
       this.col[i * 4] = this.rgb[k]; this.col[i * 4 + 1] = this.rgb[k + 1]; this.col[i * 4 + 2] = this.rgb[k + 2];
@@ -107,6 +109,15 @@ export class FX {
   }
   spray(x, y, z) {
     this.soft.emit(x + rand(-0.2, 0.2), y, z + rand(-0.2, 0.2), rand(-1.2, 1.2), rand(4, 6), rand(-1.2, 1.2), rand(0.8, 1.2), 0.35, 0.6, 0.8, 0.92, 1.0, 0.6, 9, 0.2);
+  }
+  // 落水的水花：一圈往外溅的水珠，中间一股往上冒；k 是大小
+  splash(x, y, z, k = 1) {
+    const S = this.soft, n = Math.round(10 + 16 * k), r0 = 0.35 * k;
+    for (let i = 0; i < n; i++) {
+      const a = rand(0, 6.283), v = rand(0.8, 2.6) * (0.6 + 0.5 * k);
+      S.emit(x + Math.cos(a) * r0, y, z + Math.sin(a) * r0, Math.cos(a) * v, rand(2.0, 4.6) * (0.55 + 0.45 * k), Math.sin(a) * v, rand(0.5, 1.0), 0.22 + 0.2 * k, 0.5 + 0.6 * k, 0.86, 0.93, 0.97, 0.62, 10, 0.4, y - 0.15);
+    }
+    for (let i = 0; i < 4 * k; i++) S.emit(x + rand(-r0, r0), y + 0.1, z + rand(-r0, r0), rand(-0.5, 0.5), rand(3, 5.5) * (0.5 + 0.5 * k), rand(-0.5, 0.5), rand(0.7, 1.1), 0.5 * k, 1.3 * k, 0.9, 0.95, 0.98, 0.5, 10, 0.3, y - 0.2);
   }
   // 撞断的消防栓：白花花的水柱，散开的水珠，落地溅起的水花
   jet(x, y, z, v) {

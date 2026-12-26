@@ -4,14 +4,16 @@ import { XL, ZL, NX, NZ, CITY, RIVER_I, PORT_J, CORE, DNAME, CHANNEL, hasV, hasH
 import { buildNet } from './network.js';
 import { mulberry32, clamp } from './util.js';
 import { GeoBuilder, BOX0, inst } from './geo.js';
-import { U, buildingMat, groundMat, slabMat, grassMat, pavingMat, yardMat, vcMat, haloMat, waterMat, beamMat, std, lin } from './materials.js';
+import { U, buildingMat, slabMat, grassMat, pavingMat, yardMat, vcMat, haloMat, beamMat, std, lin } from './materials.js';
 import { buildDetails } from './details.js';
 import { buildShops, frontPt, SHOPS, WARM_SHOP } from './shops.js';
 import { buildStreet } from './street.js';
 import { planHouses, buildHouses, buildVillas } from './houses.js';
 import { buildFlora } from './flora.js';
 import { buildRoadMeshes } from './roadmesh.js';
-import { terrainH, onTerrain } from './terrain.js';
+import { terrainH, onTerrain, landH } from './terrain.js';
+import { QUAY_D, QZ, QX, BEACH, beachH, seaY, overSea } from './sea.js';
+import { buildSea } from './coast.js';
 import { layoutHills, buildHills } from './hills.js';
 import { layoutFreeway, buildFreeway, deckAt, deckRay } from './freeway.js';
 import { layoutChannel, buildChannel, channelGround, chanH, BRIDGES, ACCESS, MOUTH } from './channel.js';
@@ -40,7 +42,10 @@ function cellRect(i, j) {
 }
 const BIG_PARK = { i0: 1, j0: 8, i1: 2, j1: 9 };
 export function districtAt(x, z) {
-  if (x < PIER.x1 && z > PLAT.z0 - 4 && z < PLAT.z1 + 4 && x < -60) return '晚霞栈桥';
+  if (x < PIER.x1 && x > PLAT.x0 - 4 && z > PLAT.z0 - 4 && z < PLAT.z1 + 4 && x < -60) return '晚霞栈桥';
+  if (x < CITY.seaX - 14 || z > CITY.quayZ + 14 || z < -935 || x > 1880) return '晚霞湾海域';
+  if (z < -700) return '北岸';
+  if (x > 1640) return '东岸';
   if (z > CITY.portZ - 2) return x > CITY.eastX ? '东郊荒野' : '旧港码头';
   if (x < CITY.beachX + 2) return z < CITY.northZ ? '云顶山' : '金沙海滩';
   if (z < CITY.northZ) return '云顶山';
@@ -75,7 +80,7 @@ export function layout() {
     if (solid) col(x - 0.3, z - 0.3, x + 0.3, z + 0.3, 4);
   };
   const palm = (x, z, s = 1) => {
-    L.palms.push({ x, z, s, lean: r(0.02, 0.22), a: r(0, 6.28), h: r(6, 8.5) * s });
+    L.palms.push({ x, z, s, y: beachH(x), lean: r(0.02, 0.22), a: r(0, 6.28), h: r(6, 8.5) * s });
     col(x - 0.3, z - 0.3, x + 0.3, z + 0.3, 6);
   };
   const pine = (x, z, s = 1) => L.pines.push({ x, z, s, c: pk([0xffffff, 0xeef4f0, 0xf4f6e6, 0xe4ece8]) });
@@ -452,10 +457,10 @@ export function layout() {
     const x = r(-62, xw - 8), z = r(zb0, zb1);
     if (!clearBeach(x, z)) continue;
     if (R() < 0.4) palm(x, z, r(0.8, 1.1));
-    else { L.umbrellas.push({ x, z, c: pk(PAL.umb) }); col(x - 0.2, z - 0.2, x + 0.2, z + 0.2, 2.2); }
+    else { L.umbrellas.push({ x, z, y: beachH(x), c: pk(PAL.umb) }); col(x - 0.2, z - 0.2, x + 0.2, z + 0.2, 2.2, -1.5); }
   }
   L.guards = [[-50, 250], [-50, 470], [-50, 700]];
-  for (const [x, z] of L.guards) col(x - 1.6, z - 1.6, x + 1.6, z + 1.6, 4.5);
+  for (const [x, z] of L.guards) col(x - 1.6, z - 1.6, x + 1.6, z + 1.6, 4.5, -1);
   // 灯塔：港口西头的防波堤尽头
   L.lighthouse = { x: -50, z: CITY.quayZ - 12 };
   col(L.lighthouse.x - 5, L.lighthouse.z - 5, L.lighthouse.x + 5, L.lighthouse.z + 5, 30);
@@ -469,23 +474,20 @@ export function layout() {
   L.bollards = [];
   for (let x = 20; x < CITY.eastX - 20; x += 18) L.bollards.push({ x, z: CITY.quayZ - 1.2 });
 
-  // 栈桥栏杆、平台栏杆
-  col(PIER.x0, PIER.z0 - 0.4, PIER.rampX, PIER.z0, PIER.h + 1.2);
-  col(PIER.x0, PIER.z1, PIER.rampX, PIER.z1 + 0.4, PIER.h + 1.2);
-  col(PLAT.x0 - 0.4, PLAT.z0, PLAT.x0, PLAT.z1, PIER.h + 1.2);
-  col(PLAT.x0, PLAT.z0 - 0.4, PLAT.x1, PLAT.z0, PIER.h + 1.2);
-  col(PLAT.x0, PLAT.z1, PLAT.x1, PLAT.z1 + 0.4, PIER.h + 1.2);
-  col(PLAT.x1, PLAT.z0, PLAT.x1 + 0.4, PIER.z0, PIER.h + 1.2);
-  col(PLAT.x1, PIER.z1, PLAT.x1 + 0.4, PLAT.z1, PIER.h + 1.2);
-  col(WHEEL.x - 3, WHEEL.z - 10, WHEEL.x + 3, WHEEL.z + 10, 40);
-
-  // 地图边界（隐形墙）：西边是海（栈桥那里留口），南边是码头岸线
-  const BIGW = 60;
-  col(BOUNDS.x0 - BIGW, BOUNDS.z0 - BIGW, BOUNDS.x0, PIER.z0, 200);
-  col(BOUNDS.x0 - BIGW, PIER.z1, BOUNDS.x0, BOUNDS.z1 + BIGW, 200);
-  col(BOUNDS.x1, BOUNDS.z0 - BIGW, BOUNDS.x1 + BIGW, BOUNDS.z1 + BIGW, 200);
-  col(BOUNDS.x0 - BIGW, BOUNDS.z0 - BIGW, BOUNDS.x1 + BIGW, BOUNDS.z0, 200);
-  col(BOUNDS.x0 - BIGW, BOUNDS.z1, BOUNDS.x1 + BIGW, BOUNDS.z1 + BIGW, 200);
+  // 栈桥栏杆、平台栏杆（只在桥面以上：从桥底下游过去不会被挡住）；桥桩
+  const PY = PIER.h - 0.3;
+  col(PIER.x0, PIER.z0 - 0.4, PIER.rampX, PIER.z0, PIER.h + 1.2, PY);
+  col(PIER.x0, PIER.z1, PIER.rampX, PIER.z1 + 0.4, PIER.h + 1.2, PY);
+  col(PLAT.x0 - 0.4, PLAT.z0, PLAT.x0, PLAT.z1, PIER.h + 1.2, PY);
+  col(PLAT.x0, PLAT.z0 - 0.4, PLAT.x1, PLAT.z0, PIER.h + 1.2, PY);
+  col(PLAT.x0, PLAT.z1, PLAT.x1, PLAT.z1 + 0.4, PIER.h + 1.2, PY);
+  col(PLAT.x1, PLAT.z0, PLAT.x1 + 0.4, PIER.z0, PIER.h + 1.2, PY);
+  col(PLAT.x1, PIER.z1, PLAT.x1 + 0.4, PLAT.z1, PIER.h + 1.2, PY);
+  col(WHEEL.x - 3, WHEEL.z - 10, WHEEL.x + 3, WHEEL.z + 10, 40, PY);
+  L.piles = [];
+  for (let x = PIER.x0; x < PIER.rampX; x += 8) for (const z of [PIER.z0 + 1, PIER.z1 - 1]) L.piles.push([x, z, 0.35]);
+  for (let x = PLAT.x0 + 3; x < PLAT.x1; x += 10) for (let z = PLAT.z0 + 3; z < PLAT.z1; z += 12) L.piles.push([x, z, 0.4]);
+  for (const [x, z, q] of L.piles) col(x - q, z - q, x + q, z + q, PIER.h - 0.1, -9);
 
   // ---- 东郊的树林（北边的山另外按地形种） ----
   const rampClear = (x, z) => !RAMPS.some(rp => Math.abs(x - rp.x) < 14 && z > rp.z - 8 && z < rp.z + 110);
@@ -670,7 +672,7 @@ export function rayHit(ox, oy, oz, dx, dy, dz, maxT) {
   // 高架桥的桥面板（相机在桥下时不要穿到桥面上去）
   let best = deckRay(ox, oy, oz, dx, dy, dz, maxT);
   for (const b of list) {
-    if (b.seg || b.soft || (b.x1 - b.x0 < 1.2 && b.z1 - b.z0 < 1.2) || b.h >= 199) continue;
+    if (b.seg || b.soft || (b.x1 - b.x0 < 1.2 && b.z1 - b.z0 < 1.2)) continue;
     let t0 = 0, t1 = best;
     const sl = (o, d, lo, hi) => {
       if (Math.abs(d) < 1e-9) return o >= lo && o <= hi;
@@ -705,25 +707,26 @@ export function groundAt(x, z, ped, y = 0) {
   return d > g ? d : g;
 }
 function baseAt(x, z, ped, y) {
-  if (x < PIER.x1 && x > PLAT.x0) {
+  // 栈桥：站在桥面上算桥面；在桥底下（海里）算海底。靠岸那一头桥面离沙子太近，钻不进去
+  if (x < PIER.x1 && x > PLAT.x0 && (x > -62 || y > PIER.h - 1)) {
     if (z > PIER.z0 && z < PIER.z1 && x > PIER.x0) return x > PIER.rampX ? (PIER.h * (PIER.x1 - x)) / (PIER.x1 - PIER.rampX) : PIER.h;
     if (x <= PIER.x0 + 0.01 && z > PLAT.z0 && z < PLAT.z1) return PIER.h;
   }
   const rh = rampHeight(x, z);
   if (rh > 0) return rh;
   if (onTerrain(x, z)) {
-    let h = terrainH(x, z);
-    if (h === h) {
-      if (h < 0) h = 0;
-      // 别墅的台阶、露台、室外楼梯；泳池里慢慢变深（只给走路的人算）
-      const a = ped && hillPads.cell(x, z);
-      if (a) for (const s of a) {
-        if (x <= s.x0 || x >= s.x1 || z <= s.z0 || z >= s.z1) continue;
-        if (s.pool) { if (y < s.y + 0.6) return s.y - Math.min(1.05, 0.85 * Math.min(x - s.x0, s.x1 - x, z - s.z0, s.z1 - z)); } else if (s.y > h && s.y < y + 0.6) h = s.y;
-      }
-      return h;
+    let h = landH(x, z);
+    // 别墅的台阶、露台、室外楼梯；泳池里慢慢变深（只给走路的人算）
+    const a = ped && hillPads.cell(x, z);
+    if (a) for (const s of a) {
+      if (x <= s.x0 || x >= s.x1 || z <= s.z0 || z >= s.z1) continue;
+      if (s.pool) { if (y < s.y + 0.6) return s.y - Math.min(1.05, 0.85 * Math.min(x - s.x0, s.x1 - x, z - s.z0, s.z1 - z)); } else if (s.y > h && s.y < y + 0.6) h = s.y;
     }
+    return h;
   }
+  // 沙滩往海里慢慢变深；码头岸壁外面一下子就是深水
+  if (x < BEACH.x1) { if (z < BEACH.z1 - 1) return beachH(x); if (x < QX) return QUAY_D; }
+  if (z > QZ) return QUAY_D;
   // 清水河：桥面以下（y 在桥面板底以下）、不在桥上的地方是河道的岸坡、渠底、维修坡道
   if (x > CHANNEL.x0 && x < CHANNEL.x1 && z > CHANNEL.z0 && z < CHANNEL.z1) {
     const h = channelGround(x, z, y);
@@ -834,27 +837,8 @@ export function buildWorld(scene, quality) {
   W.blockAt = (x, z) => blockAt(L.blocks, x, z);
   const hi = quality === 'high';
 
-  // 地面与海：西边和南边是海，地面平面盖住城区、沙滩、港口和东郊；北边的山和出城以东的远山是地形网格。
-  // 清水河的河道挖下去了：地面平面在那里留个洞（分成四块）
-  const gx0 = CITY.seaX - 8, gx1 = 1310, gz0 = CITY.northZ, gz1 = CITY.quayZ + 8;
-  const gmat = groundMat();
-  for (const [x0, z0, x1, z1] of [[gx0, gz0, CHANNEL.x0, gz1], [CHANNEL.x1, gz0, gx1, gz1], [CHANNEL.x0, gz0, CHANNEL.x1, CHANNEL.z0], [CHANNEL.x0, CHANNEL.z1, CHANNEL.x1, gz1]]) {
-    const ground = new T.Mesh(new T.PlaneGeometry(x1 - x0, z1 - z0), gmat);
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2);
-    ground.receiveShadow = true;
-    scene.add(ground);
-  }
-  const wm = waterMat();
-  const water = new T.Mesh(new T.PlaneGeometry(4200, 6000), wm);
-  water.rotation.x = -Math.PI / 2;
-  water.position.set(CITY.seaX - 2100, 0.03, 300);
-  scene.add(water);
-  const water2 = new T.Mesh(new T.PlaneGeometry(6000, 3000), wm);
-  water2.rotation.x = -Math.PI / 2;
-  water2.position.set(CITY.seaX + 3000, 0.03, CITY.quayZ + 1500);
-  scene.add(water2);
-  W.water = wm;
+  // 地面、沙滩、码头岸壁和海；北边、东边的山是地形网格（hills.js）
+  buildSea(scene, L, W, groundAt);
 
   // 道路：路面条带、路口铺面
   buildRoadMeshes(scene, L.net);
@@ -899,8 +883,8 @@ export function buildWorld(scene, quality) {
   lampLightMap(L.lamps, det.fronts);
 
   // 遮阳伞
-  inst(scene, new T.CylinderGeometry(0.05, 0.05, 2.4, 5).translate(0, 1.2, 0), std(0xeeeeee, 0.6), L.umbrellas.map(u => ({ x: u.x, z: u.z })), (o, u) => o.position.set(u.x, 0, u.z), false, false);
-  inst(scene, new T.ConeGeometry(1.7, 0.6, 16), std(0xffffff, 0.85), L.umbrellas, (o, u) => o.position.set(u.x, 2.35, u.z), true, false);
+  inst(scene, new T.CylinderGeometry(0.05, 0.05, 2.4, 5).translate(0, 1.2, 0), std(0xeeeeee, 0.6), L.umbrellas.map(u => ({ x: u.x, y: u.y, z: u.z })), (o, u) => o.position.set(u.x, u.y, u.z), false, false);
+  inst(scene, new T.ConeGeometry(1.7, 0.6, 16), std(0xffffff, 0.85), L.umbrellas, (o, u) => o.position.set(u.x, u.y + 2.35, u.z), true, false);
   // 池塘
   for (const p of L.ponds) {
     const m = new T.Mesh(new T.CircleGeometry(p.r, 28).rotateX(-Math.PI / 2), std(0x1f4a52, 0.05, 0.2));
@@ -927,8 +911,7 @@ export function buildWorld(scene, quality) {
     S.add(pr, new T.Matrix4(), 0x9a7656);
   }
   S.box((PLAT.x0 + PLAT.x1) / 2, PIER.h - 0.15, (PLAT.z0 + PLAT.z1) / 2, PLAT.x1 - PLAT.x0, 0.3, PLAT.z1 - PLAT.z0, 0x8f6c4e);
-  for (let x = PIER.x0; x < PIER.rampX; x += 8) for (const z of [PIER.z0 + 1, PIER.z1 - 1]) S.geo(cyl8, x, -1, z, 0.35, 4.4, 0.35, 0x5c4634);
-  for (let x = PLAT.x0 + 3; x < PLAT.x1; x += 10) for (let z = PLAT.z0 + 3; z < PLAT.z1; z += 12) S.geo(cyl8, x, -1, z, 0.4, 4.4, 0.4, 0x5c4634);
+  for (const [x, z, q] of L.piles) { S.geo(cyl8, x, -2.9, z, q, 8.0, q, 0x5c4634); S.geo(cyl8, x, -1.35, z, q + 0.03, 1.3, q + 0.03, 0x3a3a2c); }
   const rail = (x0, z0, x1, z1) => {
     const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, len = Math.hypot(x1 - x0, z1 - z0), ry = Math.atan2(x1 - x0, z1 - z0);
     S.box(cx, PIER.h + 1.0, cz, 0.12, 0.12, len, 0xf1ebe0, 0, ry);
@@ -975,12 +958,11 @@ export function buildWorld(scene, quality) {
     // 轨道
     for (const lz of [-4.5, 4.5]) S.box(xc, 0.03, CZ + lz, 30, 0.06, 0.25, 0x5a5f63);
   }
-  // 码头岸边：系缆桩、岸壁
+  // 码头岸边：系缆桩（岸壁在 coast.js）
   for (const bl of L.bollards) S.geo(cyl8, bl.x, 0.35, bl.z, 0.28, 0.7, 0.28, 0x2b2f36);
-  S.box((CITY.seaX + BOUNDS.x1) / 2, -1.2, CITY.quayZ + 0.5, BOUNDS.x1 - CITY.seaX, 2.6, 1, 0x7a7670);
   // 救生员塔
   for (const [x, z] of L.guards) {
-    for (const a of [-1, 1]) for (const b of [-1, 1]) S.box(x + a * 1.3, 1.5, z + b * 1.3, 0.2, 3, 0.2, 0xf1ebe0);
+    for (const a of [-1, 1]) for (const b of [-1, 1]) S.box(x + a * 1.3, 1.3, z + b * 1.3, 0.2, 3.4, 0.2, 0xf1ebe0);
     S.box(x, 3.3, z, 3.2, 0.25, 3.2, 0xf1ebe0);
     S.box(x, 4.3, z, 2.6, 1.8, 2.6, 0xff6a4d);
     S.box(x, 5.3, z, 3.4, 0.2, 3.4, 0xf4f1ea);

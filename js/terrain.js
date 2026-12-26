@@ -3,13 +3,14 @@
 // 再把盘山路、别墅平台、山顶广场所在的地方压平。groundAt、树、别墅、小地图都查这张网格；
 // 网格的三角形和渲染出来的地形网格一模一样，车轮不会陷进地里或飘在空中。
 // 这个文件不碰 THREE（只有建网格的函数用），也能在 Node 里跑，方便出调试图。
+import { beachH, DEEP, overSea } from './sea.js';
 
 const CELL = 5;
 export const TCELL = CELL;
-// 两块网格：北边一块（城市北沿 z = -15 以北，西边伸进海里），东边一块（出城路障以东，只是远景）
+// 两块网格：北边一块（城市北沿 z = -15 以北），东边一块（出城路障以东）；外沿都伸进海里，到边上已经在水面以下
 export const PATCHES = [
-  { x0: -240, z0: -820, nx: 392, nz: 161 },
-  { x0: 1310, z0: -15, nx: 82, nz: 205 },
+  { x0: -240, z0: -1000, nx: 434, nz: 197 },
+  { x0: 1310, z0: -15, nx: 124, nz: 213 },
 ];
 for (const P of PATCHES) {
   P.x1 = P.x0 + P.nx * CELL; P.z1 = P.z0 + P.nz * CELL;
@@ -92,9 +93,19 @@ export function naturalH(x, z) {
       + 8 * (ridged(x / 80 + 3.7, z / 80 + 1.9, 3) - 0.35) * ss(40, 160, e)) * ss(0, 70, e);
     h = Math.max(h, Math.max(0, he) * (1 - ss(925, 980, z)));
   }
-  // 西边是海：山在岸边成了陡崖，水线以下往下沉
-  h *= ss(-72, -52, x);
-  h -= 4 * ss(-66, -86, x) + 4 * ss(990, 1005, z);
+  // 岛的边：北边、东边的山到了海边落成石滩和山崖，岸线弯弯曲曲；水线以下继续往下沉
+  if (d > 700 || e > 380) {
+    const w = (fbm(x / 120 + 2.2, z / 120 + 5.5, 3) - 0.44) * 120;
+    h *= (1 - ss(800, 925, d + w)) * (1 - ss(440, 560, e + w));
+    h -= 9 * Math.max(ss(880, 975, d + w), ss(520, 605, e + w));
+  }
+  h -= 8 * ss(995, 1018, z);
+  // 西边是海：山在岸边成了陡崖；紧挨着城的那一小段接上沙滩的斜坡
+  if (x < -45) {
+    h *= ss(-72, -52, x);
+    const k = ss(0, 60, d);
+    h += beachH(x) * (1 - k) - 8 * ss(-64, -92, x) * k;
+  }
   return h;
 }
 
@@ -280,8 +291,14 @@ export function terrainSlope(x, z) {
   const k = j * W + i, h00 = h[k], h10 = h[k + 1], h01 = h[k + W], h11 = h[k + W + 1];
   return fx > fz ? [(h10 - h00) / CELL, (h11 - h10) / CELL] : [(h11 - h01) / CELL, (h01 - h00) / CELL];
 }
-// 在不在地形网格上（北边 z < -15，或者出城以东）
+// 在不在地形网格那两片（北边 z < -15，或者出城以东）
 export const onTerrain = (x, z) => z < PATCHES[0].z1 || x > PATCHES[1].x0;
+// 地面高度：岛里面不低于 0，岸边、海里是真实的海底；网格外面都是深海
+export function landH(x, z) {
+  const h = terrainH(x, z);
+  if (h !== h) return DEEP;
+  return h < 0 && !overSea(x, z) ? 0 : h;
+}
 
 // ---------- 网格 ----------
 // 每块网格按 192 米分块，返回 BufferGeometry 列表（法线按高度差算，接缝处一致）

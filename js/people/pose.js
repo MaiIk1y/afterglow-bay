@@ -139,7 +139,7 @@ function gait(v) {
 }
 
 // ---------- 每个人记住的平滑量 ----------
-const newAnim = () => ({ v: 0, wave: 0, air: 0, grab: 0, down: 0, crouch: 0, seed: Math.random(), turn: 0, h: null });
+const newAnim = () => ({ v: 0, wave: 0, air: 0, grab: 0, down: 0, crouch: 0, seed: Math.random(), turn: 0, h: null, swim: 0, prone: 0, climb: 0 });
 
 // 静止站立的几种站法：身体重心偏向哪条腿、手怎么放
 function spineTo(pitch, yaw, roll, chest) {
@@ -179,9 +179,9 @@ function solve(ch, A, t, seat) {
   for (const i of [7, 8, 11, 12, 14, 15, 18, 19]) W[i] = lw;
   const lx = J[BI.footL * 3], hx = J[BI.pelvis * 3 + 1];
   if (seat) return sit(ch, A, t, seat);
-  const v = A.v / ch.hs, k = sm(0.04, 0.75, v), kf = sm(0.02, 0.3, v), g = gait(v), run = g.run * k;   // kf：脚更早进入步态，慢走时也不打滑
+  const v = (A.v * (1 - A.swim)) / ch.hs, k = sm(0.04, 0.75, v), kf = sm(0.02, 0.3, v), g = gait(v), run = g.run * k;   // kf：脚更早进入步态，慢走时也不打滑
   const uL = fr(ch.phase / (2 * PI) - 0.25), uR = fr(uL + 0.5), a2 = 2 * PI * uL;
-  const dn = A.down, air = A.air;
+  const dn = A.down, air = A.air * (1 - A.swim), sw_ = A.swim, pr_ = A.prone, climb_ = A.climb;
   // 走路时骨盆最低点：两脚都着地那一刻，腿刚好够得着
   plant(g, 0); const y0 = F.y, z0 = F.z;
   const reach = y0 + sqrt(max(0.05, (rig.leg * 0.99) ** 2 - z0 * z0));
@@ -212,8 +212,10 @@ function solve(ch, A, t, seat) {
   spineTo(pitch * 0.6 + 0.35 * cr, pyaw, roll, chest);
   // 头：不跟着身体晃，偶尔转头看看
   const look = still * (0.28 * sm(0.55, 0.95, abs(slow)) * Math.sign(slow)) + A.turn;
-  face(BI.neck, BI.spine3, chest.p * 0.6 - 0.02, lerp(chest.y, look, 0.5), chest.r * 0.4);
-  face(BI.head, BI.neck, chest.p * 0.22 + 0.02 * slow2 * still, look, 0);
+  // 趴着游的时候抬头看前面
+  const hd = sw_ * pr_;
+  face(BI.neck, BI.spine3, lerp(chest.p * 0.6 - 0.02, -0.5, hd), lerp(chest.y, look, 0.5), chest.r * 0.4);
+  face(BI.head, BI.neck, lerp(chest.p * 0.22 + 0.02 * slow2 * still, -0.85, hd), look, 0);
 
   // ---- 腿 ----
   for (const sd of [1, -1]) {
@@ -238,6 +240,12 @@ function solve(ch, A, t, seat) {
       x = lerp(x, sd * (0.13 + 0.07 * fr(sd0 * 5)), dn); z = lerp(z, lerp(-0.02, 0.30, b * (0.4 + 0.6 * r3)), dn); y = lerp(y, lerp(0.09, 0.42, b * (0.3 + 0.7 * r3)), dn);
       p = lerp(p, b ? 0.5 : 0.35, dn); toe = lerp(toe, b ? 0.5 : 0.35, dn); yaw = lerp(yaw, sd * 0.35, dn);
     }
+    if (sw_ > 0.001) {
+      // 游泳：趴着时两条腿上下打水；停下来时两条腿轮流画圈踩水
+      const kp = ch.swimPh * 2.6 + (sd > 0 ? 0 : PI), tp = ch.swimPh * 2.4 + (sd > 0 ? 0 : PI), kick = sin(kp);
+      const x1 = lerp(sd * (0.17 + 0.06 * cos(tp)), sd * 0.075, pr_), y1 = lerp(0.27 + 0.10 * sin(tp), rig.ankle + 0.035 + 0.02 * abs(kick), pr_), z1 = lerp(0.12 + 0.13 * sin(tp + 0.9), 0.02 + 0.17 * kick, pr_), p1 = lerp(0.55, 1.15, pr_);
+      x = lerp(x, x1, sw_); y = lerp(y, y1, sw_); z = lerp(z, z1, sw_); p = lerp(p, p1, sw_); toe = lerp(toe, p1 + 0.1, sw_); yaw = lerp(yaw, sd * 0.12 * (1 - pr_), sw_);
+    }
     legTo(sd, x, y, z, p, toe, sd * (tx + lerp(0.10 * still + 0.02, 0.5, dn)), yaw + sd * 0.02);
   }
 
@@ -254,6 +262,20 @@ function solve(ch, A, t, seat) {
     const el = lerp(0.22 + 0.12 * vary, lerp(0.26 + 0.24 * fwd, 1.62 + 0.28 * fwd - 0.25 * max(0, -c), run), k);
     arm(sd, lerp(flex + 0.5 * cr, 0.35 + 0.5 * vary, dn), lerp(abd + 0.25 * cr, 1.0 + 0.5 * vary, dn), lerp(tw, -0.5, dn), lerp(el + 0.4 * cr, 0.7 + 0.7 * vary, dn), 0.12);
     if (air > 0.001) swingTo(sd, air, sd * 0.52, -0.62, sd > 0 ? -0.22 : 0.16, sd * 0.30, -0.10, 0.62);
+    if (sw_ > 0.001) {
+      if (pr_ < 0.999) {
+        // 踩水：两只手在胸前左右拨
+        const q = sin(ch.swimPh * 1.9) * 0.4;
+        swingTo(sd, sw_ * (1 - pr_ * pr_), sd * 0.72, -0.55, 0.42, sd * (0.25 + q), 0.05, 0.9);
+      }
+      if (pr_ > 0.001) {
+        // 自由泳：一只手在前面入水往后划，另一只手从水面上移回来。角度 0 是伸向头顶，往胸前转
+        const u = fr(ch.swimPh / (2 * PI) + (sd > 0 ? 0 : 0.5)), a = u < 0.6 ? PI * sm(0, 0.6, u) * 1.02 : PI * (1.02 + 0.98 * sm(0.6, 1, u)), rec = u > 0.6 ? sin(((u - 0.6) / 0.4) * PI) : 0, pull = u < 0.6 ? sin((u / 0.6) * PI) : 0;
+        const fa = a + 0.55 * pull - 1.25 * rec;
+        swingTo(sd, sw_ * pr_, sd * (0.16 + 0.42 * rec), cos(a), sin(a), sd * (0.02 + 0.25 * rec) - sd * 0.10 * pull, cos(fa), sin(fa));
+      }
+    }
+    if (climb_ > 0.001) swingTo(sd, climb_, sd * 0.2, 0.35 - 1.1 * ch.climbT, 0.75, sd * 0.05, 0.75 - 1.6 * ch.climbT, 0.35);
     if (A.grab > 0.001) swingTo(sd, A.grab, sd * 0.05, -0.18, 0.95, -sd * 0.05, 0.10, 1.0);
     if (A.wave > 0.001 && sd < 0) {
       const q = sin((ch.wave || 0) * 9) * 0.45;
@@ -379,6 +401,9 @@ export function poseChar(ch, body, data, off, t, dt) {
   A.air += ((!seated && !ch.grounded && ch.state !== 'down' ? 1 : 0) - A.air) * damp(11);
   A.grab += ((ch.state === 'chase' && ch.speed < 1 ? 1 : 0) - A.grab) * damp(9);
   A.down += ((ch.state === 'down' ? 1 : 0) - A.down) * damp(ch.state === 'down' ? 12 : 4);
+  A.swim += ((ch.swim && !seated && ch.state !== 'down' ? 1 : 0) - A.swim) * damp(7);
+  A.prone += ((ch.swim ? sm(0.5, 1.5, ch.speed) : 0) - A.prone) * damp(4);
+  A.climb += ((ch.climbT !== undefined && ch.climbT < 1 ? 1 : 0) - A.climb) * damp(12);
   A.crouch = ch.state !== 'down' && ch.fall ? Math.pow(sin(min(PI / 2, abs(ch.fall)) * 2), 0.8) || 0 : 0;
   if (seated) {
     const car = ch.car, cm = car.mesh;
@@ -404,11 +429,14 @@ export function poseChar(ch, body, data, off, t, dt) {
     }
     solve(ch, A, t, s);
   } else {
-    const c = cos(ch.h) * hs, s = sin(ch.h) * hs, f = ch.fall || 0, cf = cos(f), sf = sin(f);
+    // 游泳：身体往前趴，绕着胯转，胯刚好在水面下一点
+    const pr = A.swim * A.prone, sway = A.swim * (1 - A.prone) * 0.16;
+    const c = cos(ch.h) * hs, s = sin(ch.h) * hs, f = (ch.fall || 0) + pr * 1.36 + sway, cf = cos(f), sf = sin(f);
     // 根：Ry(朝向)·Rx(摔倒)
     m[0] = c; m[1] = s * sf; m[2] = s * cf; m[3] = ch.x;
-    m[4] = 0; m[5] = cf * hs; m[6] = -sf * hs; m[7] = ch.y + abs(sf) * 0.13;
+    m[4] = 0; m[5] = cf * hs; m[6] = -sf * hs; m[7] = ch.y + abs(sin(ch.fall || 0)) * 0.13;
     m[8] = -s; m[9] = c * sf; m[10] = c * cf; m[11] = ch.z;
+    if (pr + sway > 0.001) { const b = 0.93 * sf * A.swim; m[3] -= s * b; m[11] -= c * b; m[7] += (lerp(0.93, 1.18, pr) - 0.93 * cf) * A.swim; }
     solve(ch, A, t, null);
     feet(m);
   }

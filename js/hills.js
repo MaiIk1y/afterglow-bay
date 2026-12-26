@@ -245,45 +245,57 @@ export function layoutHills(L, net, col) {
 
   // ---- 山林：成片的树林和草坡；路、平台、沙滩、陡崖上不长树 ----
   const inRect = (x, z, m) => rects.some(b => x > b.x0 - m && x < b.x1 + m && z > b.z0 - m && z < b.z1 + m);
-  let nT = 0;
   // 每次试种用自己的随机数：以后改某一栋别墅，不会让整座山的树都挪位置
-  for (let k = 0; k < 9000 && nT < 1500; k++) {
-    const R = mulberry32(51515 + k * 7919), r = (a, b) => a + R() * (b - a), pk = a => a[Math.floor(R() * a.length)];
-    const x = r(-58, 1440), z = r(-480, -24);
-    const h = terrainH(x, z);
-    if (!(h > 1.0)) continue;
-    const sl = terrainSlope(x, z), sm = sl ? Math.hypot(sl[0], sl[1]) : 0;
-    if (sm > 0.62) continue;
-    const dense = fbmLike(x, z);
-    if (R() > (dense > 0.56 ? 1 : dense > 0.48 ? 0.3 : 0.035)) continue;
-    if (inRect(x, z, 3)) continue;
-    const q = net.nearest(x, z, 24);
-    if (q && q.d - q.e.hw < 3.5) continue;
-    const inB = z > BOUNDS.z0 + 2 && x < BOUNDS.x1 - 2;
-    if (R() < 0.25 + 0.6 * Math.min(1, Math.max(0, (h - 18) / 40))) {
-      L.pines.push({ x, y: h - 0.2, z, s: r(0.9, 1.7), c: pk(LEAF) });
-      if (inB) col(x - 0.35, z - 0.35, x + 0.35, z + 0.35, h + 4, h - 2);
-    } else {
-      L.trees.push({ x, y: h - 0.25, z, s: r(1.0, 1.7), c: pk([0xffffff, 0xeef0dc, 0xf2ead2, 0xe2ead0]) });
-      if (inB) col(x - 0.3, z - 0.3, x + 0.3, z + 0.3, h + 4, h - 2);
+  const plant = (seed, tries, max, x0, x1, z0, z1) => {
+    let nT = 0;
+    for (let k = 0; k < tries && nT < max; k++) {
+      const R = mulberry32(seed + k * 7919), r = (a, b) => a + R() * (b - a), pk = a => a[Math.floor(R() * a.length)];
+      const x = r(x0, x1), z = r(z0, z1);
+      const h = terrainH(x, z);
+      if (!(h > 1.0)) continue;
+      const sl = terrainSlope(x, z), sm = sl ? Math.hypot(sl[0], sl[1]) : 0;
+      if (sm > 0.62) continue;
+      const dense = fbmLike(x, z);
+      if (R() > (dense > 0.56 ? 1 : dense > 0.48 ? 0.3 : 0.035)) continue;
+      if (inRect(x, z, 3)) continue;
+      const q = net.nearest(x, z, 24);
+      if (q && q.d - q.e.hw < 3.5) continue;
+      if (R() < 0.25 + 0.6 * Math.min(1, Math.max(0, (h - 18) / 40))) {
+        L.pines.push({ x, y: h - 0.2, z, s: r(0.9, 1.7), c: pk(LEAF) });
+        col(x - 0.35, z - 0.35, x + 0.35, z + 0.35, h + 4, h - 2);
+      } else {
+        L.trees.push({ x, y: h - 0.25, z, s: r(1.0, 1.7), c: pk([0xffffff, 0xeef0dc, 0xf2ead2, 0xe2ead0]) });
+        col(x - 0.3, z - 0.3, x + 0.3, z + 0.3, h + 4, h - 2);
+      }
+      nT++;
     }
-    nT++;
-  }
-  // ---- 石头：陡坡和崖边 ----
-  for (let k = 0; k < 4000 && H.rocks.length < 260; k++) {
-    const R = mulberry32(90001 + k * 7919), r = (a, b) => a + R() * (b - a), pk = a => a[Math.floor(R() * a.length)];
-    const x = r(-64, 1400), z = r(-460, -22);
-    const h = terrainH(x, z);
-    if (!(h > -0.5)) continue;
-    const sl = terrainSlope(x, z), sm = sl ? Math.hypot(sl[0], sl[1]) : 0;
-    if (sm < 0.35 && R() > 0.04) continue;
-    if (inRect(x, z, 2)) continue;
-    const q = net.nearest(x, z, 20);
-    if (q && q.d - q.e.hw < 2.5) continue;
-    const s = r(0.6, sm > 0.5 ? 3.2 : 1.6);
-    H.rocks.push({ x, y: h - s * 0.3, z, s, ry: r(0, 6.28), c: pk([0xffffff, 0xe8e2d8, 0xd8d4cc]) });
-    if (s > 1.4 && z > BOUNDS.z0) col(x - s * 0.6, z - s * 0.6, x + s * 0.6, z + s * 0.6, h + s * 0.7, h - 2);
-  }
+  };
+  // ---- 石头：陡坡、崖边、海边 ----
+  const rocks = (seed, tries, max, x0, x1, z0, z1, coast = false) => {
+    for (let k = 0, n = 0; k < tries && n < max; k++) {
+      const R = mulberry32(seed + k * 7919), r = (a, b) => a + R() * (b - a), pk = a => a[Math.floor(R() * a.length)];
+      const x = r(x0, x1), z = r(z0, z1);
+      const h = terrainH(x, z);
+      if (coast ? !(h > -2.4 && h < 1.6) : !(h > -0.5)) continue;
+      const sl = terrainSlope(x, z), sm = sl ? Math.hypot(sl[0], sl[1]) : 0;
+      if (!coast && sm < 0.35 && R() > 0.04) continue;
+      if (inRect(x, z, 2)) continue;
+      const q = net.nearest(x, z, 20);
+      if (q && q.d - q.e.hw < 2.5) continue;
+      const s = r(0.6, coast ? 2.8 : sm > 0.5 ? 3.2 : 1.6);
+      H.rocks.push({ x, y: h - s * 0.3, z, s, ry: r(0, 6.28), c: pk([0xffffff, 0xe8e2d8, 0xd8d4cc]) });
+      if (s > 1.4) col(x - s * 0.6, z - s * 0.6, x + s * 0.6, z + s * 0.6, h + s * 0.7, h - 2);
+      n++;
+    }
+  };
+  plant(51515, 9000, 1500, -58, 1440, -480, -24);
+  rocks(90001, 4000, 260, -64, 1400, -460, -22);
+  // 北岸、东岸（以前隐形墙外面的那一大片）
+  plant(7151, 5200, 620, -50, 1860, -880, -480);
+  plant(8263, 3600, 420, 1440, 1850, -480, 985);
+  rocks(6007, 2600, 110, -50, 1860, -880, -460);
+  rocks(6011, 9000, 120, -60, 1880, -965, -840, true);
+  rocks(6013, 9000, 90, 1690, 1880, -840, 1000, true);
   return H;
 }
 

@@ -3,6 +3,7 @@
 // 着色器里的颜色常量直接按线性写（大约是 sRGB 数值的 2.2 次方）。
 import { CITY, CHANNEL } from './city.js';
 import { AIR, AIR_DIST, AIR_COLOR } from './air.js';
+import { SEA_GLSL, SEA_Y } from './sea.js';
 import { BUILDING, INTERIOR } from './facade.js';
 const T = window.THREE;
 
@@ -139,7 +140,7 @@ normal = normalize(normal + (viewMatrix * vec4(bumpW, 0.0)).xyz);`)
 totalEmissiveRadiance += glow;`);
 }
 
-function patched(key, frag, params = {}, opt = {}) {
+export function patched(key, frag, params = {}, opt = {}) {
   const m = new T.MeshStandardMaterial(Object.assign({ color: 0xffffff, roughness: 0.85, metalness: 0 }, params));
   if (opt.defines) m.defines = Object.assign({}, m.defines, opt.defines);
   m.onBeforeCompile = sh => {
@@ -257,8 +258,8 @@ vec3 rock = vec3(0.16, 0.15, 0.135) * (0.7 + 0.5 * vn(p * 0.8 + hgt * 0.3)) * (0
 rock = mix(rock, vec3(0.2, 0.17, 0.13), smoothstep(0.4, 0.8, vn(vec2(p.x - p.y, hgt * 2.0) * 0.3)) * 0.5);
 float rk = smoothstep(0.26, 0.45, slope + (vn(p * 0.15) - 0.5) * 0.2);
 vec3 col = mix(grass, rock, rk);
-float sand = (1.0 - smoothstep(1.0, 3.2, hgt + rk * 3.0)) * (1.0 - smoothstep(-20.0, 20.0, p.x));
-float wetS = 1.0 - smoothstep(0.0, 0.6, hgt);
+float sand = (1.0 - smoothstep(1.0, 3.2, hgt + rk * 3.0)) * max(1.0 - smoothstep(-20.0, 20.0, p.x), max(smoothstep(-800.0, -860.0, p.y), max(smoothstep(1700.0, 1760.0, p.x), smoothstep(985.0, 996.0, p.y))));
+float wetS = 1.0 - smoothstep(-1.1, -0.45, hgt);
 vec3 sandC = mix(vec3(0.68, 0.56, 0.36), vec3(0.36, 0.3, 0.2), wetS) * (0.93 + 0.07 * vn(p * 5.0) + 0.05 * vn(p * 0.3));
 col = mix(col, sandC, sand);
 col *= 1.0 - uWet * 0.3;
@@ -998,26 +999,62 @@ void main(){
 }
 
 // 海面：几层波浪合成法线，菲涅尔反射天色，阳光闪烁，岸边泛白；同样走色调映射
-export function waterMat() {
-  return new T.ShaderMaterial({
-    uniforms: {
+// 水面。sea = null：清水河渠底那一道浅水；sea = { …uniforms }：海（coast.js 建网格）：镜头周围的网格随浪起伏，
+// 岸边水浅能看见沙子，水边、岸壁有泡沫，浪大的时候浪尖发白；鲨鱼在水下是一道黑影
+export function waterMat(sea = null) {
+  const m = new T.ShaderMaterial({
+    uniforms: Object.assign({
       uTime: U.uTime, uNight: U.uNight,
       uSky: { value: new T.Color() }, uTop: { value: new T.Color() }, uSun: { value: new T.Vector3(0, 1, 0) }, uSunCol: { value: new T.Color() },
       uAir: { value: AIR }, fogNear: U.fogNear, fogFar: U.fogFar,
-    },
+    }, sea || {}),
+    defines: sea ? { SEA: '' } : {},
+    transparent: !!sea,
     vertexShader: `varying vec3 vW; varying float vD;
-void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vec4 mv = viewMatrix * w; vD = -mv.z; gl_Position = projectionMatrix * mv; }`,
+#ifdef SEA
+uniform float uTime, uSwell; uniform vec3 uCam;
+${SEA_GLSL}
+#endif
+void main(){ vec4 w = modelMatrix * vec4(position, 1.0);
+#ifdef SEA
+  w.y = ${SEA_Y.toFixed(2)} + seaTide(uTime);
+  float a_ = seaFade(w.xz, uCam.xz);
+  if (a_ > 0.0) w.y += seaWave(w.xz, uTime).x * seaAmp(w.xz, uSwell) * a_;
+#endif
+  vW = w.xyz; vec4 mv = viewMatrix * w; vD = -mv.z; gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `
 uniform float uTime, uNight, fogNear, fogFar; uniform vec3 uSky, uTop, uSun, uSunCol;${AIR_DIST}${AIR_COLOR}
 varying vec3 vW; varying float vD;
+#ifdef SEA
+uniform float uSwell, uRain; uniform vec3 uCam; uniform sampler2D uDepth; uniform vec4 uDepthBox, uShark, uShark2;
+${HASH}${SEA_GLSL}
+// 水底下的鲨鱼：一道前宽后窄、尾巴摆来摆去的影子
+float sharkShade(vec2 p, vec4 s, float t){
+  if (s.w <= 0.0) return 0.0;
+  vec2 d = p - s.xy; float c = cos(s.z), n = sin(s.z), u = d.x * n + d.y * c, v = d.x * c - d.y * n;
+  v -= 0.28 * smoothstep(1.0, -2.6, u) * sin(u * 1.4 + t * 6.0);
+  float w = 0.55 * sqrt(max(0.0, 1.0 - pow(u / 2.7, 2.0))) * smoothstep(-2.9, 0.4, u);
+  w = max(w, (0.95 - abs(u - 0.55) * 1.3) * step(abs(u - 0.55), 0.7));
+  w = max(w, 0.62 * smoothstep(0.42, 0.0, abs(u + 2.55)));
+  return s.w * (1.0 - smoothstep(w * 0.7, w + 0.32, abs(v)));
+}
+#endif
 void main(){
   vec2 p = vW.xz; float t = uTime;
+#ifdef SEA
+  float chan = 0.0;
+  // 海面网格是一整块，盖住了全岛：岛中间的在地面以下，本来就看不见；只有河道（渠底比海面低）要让开
+  if (p.x > ${(CHANNEL.x0 - 4).toFixed(1)} && p.x < ${(CHANNEL.x1 + 4).toFixed(1)} && p.y > ${(CHANNEL.z0 - 10).toFixed(1)} && p.y < ${(CHANNEL.z1 + 10).toFixed(1)}) discard;
+#else
   // 清水河渠底那一道水：浅、带点泥色、往南流
-  float chan = step(${(CHANNEL.x0 - 2).toFixed(1)}, p.x) * step(p.x, ${(CHANNEL.x1 + 2).toFixed(1)}) * step(${(CHANNEL.z0 - 5).toFixed(1)}, p.y) * step(p.y, ${(CHANNEL.z1 + 5).toFixed(1)});
-  p.y -= mod(t * 1.4, 4000.0) * chan;
+  float chan = 1.0;
+  p.y -= mod(t * 1.4, 4000.0);
+#endif
   vec2 g = vec2(0.0);
+#ifndef SEA
   g += vec2(0.8, 0.3) * cos(dot(p, vec2(0.11, 0.04)) + t * 1.3);
   g += vec2(-0.3, 0.9) * cos(dot(p, vec2(-0.05, 0.13)) + t * 1.7);
+#endif
   g += vec2(0.5, -0.6) * cos(dot(p, vec2(0.23, 0.19)) + t * 2.3) * 0.5;
   g += vec2(0.2, 0.7) * cos(dot(p, vec2(0.41, -0.33)) + t * 3.1) * 0.3;
   g += vec2(-0.6, 0.2) * cos(dot(p, vec2(0.83, 0.61)) + t * 4.3) * 0.18;
@@ -1027,28 +1064,109 @@ void main(){
   g += chan * vec2(-0.5, 0.8) * cos(dot(p, vec2(-2.2, 3.4)) + t * 8.1) * 0.35;
   g += chan * vec2(0.6, -0.3) * cos(dot(p, vec2(5.3, -4.1)) + t * 11.0) * 0.25;
   float fd = smoothstep(60.0, 400.0, vD);
-  vec3 n = normalize(vec3(g.x * mix(0.08, 0.03, fd) * (1.0 + chan * 0.5), 1.0, g.y * mix(0.08, 0.03, fd) * (1.0 + chan * 0.5)));
+#ifdef SEA
+  // 近处加一层细碎的风纹，远处看不清就淡掉
+  float nr = 1.0 - smoothstep(18.0, 70.0, vD);
+  if (nr > 0.0) {
+    vec2 q1 = p * 1.15 + vec2(t * 0.55, t * 0.32), q2 = p * 2.7 + vec2(-t * 0.7, t * 0.62);
+    g += (vec2(vn(q1), vn(q1 + 17.3)) - 0.5) * 1.15 * nr + (vec2(vn(q2 + 5.1), vn(q2 + 31.7)) - 0.5) * 0.9 * nr;
+  }
+  float amp = seaAmp(p, uSwell);
+  vec3 wv = seaWave(p, t) * amp;
+  vec3 n = normalize(vec3(-wv.y * (1.0 - 0.6 * fd) - g.x * mix(0.09, 0.03, fd) * (0.55 + 0.45 * amp), 1.0, -wv.z * (1.0 - 0.6 * fd) - g.y * mix(0.09, 0.03, fd) * (0.55 + 0.45 * amp)));
+#else
+  vec3 n = normalize(vec3(g.x * mix(0.08, 0.03, fd) * 1.5, 1.0, g.y * mix(0.08, 0.03, fd) * 1.5));
+#endif
   vec3 v = normalize(cameraPosition - vW);
   float fr = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
   vec3 r = reflect(-v, n);
   vec3 sky = mix(uSky, uTop, pow(clamp(r.y, 0.0, 1.0), 0.5));
   vec3 deep = mix(vec3(0.004, 0.035, 0.05), vec3(0.0015, 0.003, 0.008), uNight);
   vec3 shallow = vec3(0.02, 0.17, 0.17) * (1.0 - uNight * 0.85);
-  float beach = 1.0 - smoothstep(${(CITY.portZ - 10).toFixed(1)}, ${(CITY.portZ + 10).toFixed(1)}, p.y);
-  float west = smoothstep(-100.0, -66.0, p.x) * (1.0 - step(-65.0, p.x));
-  vec3 body = mix(deep, shallow, west * (0.25 + 0.35 * beach) + smoothstep(${(CITY.quayZ + 30).toFixed(1)}, ${CITY.quayZ.toFixed(1)}, p.y) * step(-65.0, p.x) * 0.2);
+#ifdef SEA
+  vec2 duv = (p - uDepthBox.xy) / uDepthBox.zw;
+  float dm = duv.x > 0.0 && duv.y > 0.0 && duv.x < 1.0 && duv.y < 1.0 ? texture2D(uDepth, duv).r * 10.0 : 10.0;     // 水深（米）
+  vec3 body = mix(deep, shallow, 0.62 * exp(-dm * 0.42) + 0.10 * clamp(wv.x * 1.6, 0.0, 1.0));
+  body = mix(body, body * 0.22, 0.85 * max(sharkShade(p, uShark, t), sharkShade(p, uShark2, t + 2.0)));
+  float ce = 0.0;
+#else
+  vec3 body = deep;
   float ce = smoothstep(1.5, 2.3, abs(vW.x - ${CHANNEL.cx.toFixed(1)}));
-  vec3 murk = mix(vec3(0.07, 0.082, 0.045), vec3(0.1, 0.1, 0.07), ce) * (1.0 - uNight * 0.88);
-  body = mix(body, murk, chan);
+  body = mix(vec3(0.07, 0.082, 0.045), vec3(0.1, 0.1, 0.07), ce) * (1.0 - uNight * 0.88);
+#endif
   vec3 col = mix(body, sky, fr * (1.0 - chan * ce * 0.5));
   vec3 h = normalize(uSun + v);
   float sp = pow(max(dot(n, h), 0.0), 300.0);
   col += uSunCol * sp * 6.0 * step(0.0, uSun.y);
   col += vec3(0.6, 0.65, 0.8) * pow(max(dot(n, normalize(-uSun + v)), 0.0), 300.0) * uNight * 1.5;
-  float foam = smoothstep(-70.5, -67.5, p.x) * (1.0 - step(-65.0, p.x)) * beach * (0.6 + 0.4 * sin(t * 1.5 + p.y * 0.25));
-  col = mix(col, vec3(0.8, 0.83, 0.83) * (1.0 - uNight * 0.85), foam * 0.6);
+  float alpha = 1.0;
+#ifdef SEA
+  // 泡沫：水边一圈、沙滩外一道道推过来的碎浪、浪大时的白头
+  float far = 1.0 - smoothstep(120.0, 420.0, vD), fn = 0.55 * vn(p * 1.3 + vec2(t * 0.23, -t * 0.17)) + 0.45 * vn(p * 4.1 + vec2(-t * 0.35, t * 0.28));
+  // 泡沫都是带窟窿的网状：th 越高窟窿越多
+  float lace = 0.62 * fn + 0.38 * (1.0 - abs(2.0 * vn(p * 2.3 + vec2(-t * 0.12, t * 0.15)) - 1.0));
+  // 近看还有更细的泡
+  if (nr > 0.0) lace += nr * (0.34 * (0.5 - abs(vn(p * 7.0 + vec2(t * 0.3, 0.0)) - 0.5)) + 0.22 * vn(p * 17.0) - 0.26);
+  float edge = 0.34 + 0.16 * sin(t * 0.8 + vn(p * 0.05) * 9.0), th = mix(0.42, 0.86, clamp(dm / edge, 0.0, 1.0)), foam = smoothstep(th, th + 0.1, lace) * (1.0 - smoothstep(edge * 0.8, edge * 1.3, dm)) * 0.9;
+  float o = ${CITY.seaX.toFixed(1)} - p.x;
+  if (o > -4.0 && o < 46.0 && p.y > -40.0 && p.y < 846.0) {
+    float brk = 0.0;
+    for (int i = 0; i < 2; i++) {
+      float ph = t * 0.055 + float(i) * 0.5, k = fract(ph), id = floor(ph) * 7.3 + float(i) * 3.1;
+      float c = mix(36.0, -1.5, pow(k, 0.85)) + 5.0 * (vn(vec2(p.y * 0.022, id)) - 0.5) + 1.6 * (vn(vec2(p.y * 0.11, id + 4.0)) - 0.5), q = o - c;
+      float w = 1.4 + 6.5 * k, on = smoothstep(-0.6, 0.0, q) * (1.0 - smoothstep(w * 0.6, w, q)) * smoothstep(0.1, 0.4, k) * (1.0 - smoothstep(0.92, 1.0, k)) * smoothstep(0.42 - 0.3 * k, 0.62 - 0.2 * k, vn(vec2(p.y * 0.05, id + 9.0)) * 0.75 + vn(vec2(p.y * 0.3, id)) * 0.25);
+      float h1 = mix(0.36, 0.84, clamp(q / w, 0.0, 1.0));
+      brk = max(brk, on * smoothstep(h1, h1 + 0.12, lace));
+    }
+    foam = max(foam, brk);
+  }
+  foam = max(foam, smoothstep(0.30, 0.52, wv.x + (fn - 0.5) * 0.5) * smoothstep(0.75, 1.7, amp) * smoothstep(0.42, 0.72, fn) * 0.85);
+  // 雨点打在海面上的小圈
+  if (uRain > 0.01 && vD < 45.0) { vec2 rc = floor(p * 2.2), rf = fract(p * 2.2) - 0.5; float rt = fract(t * 1.7 + h21(rc)), rr = length(rf - (vec2(h21(rc + 3.3), h21(rc + 8.1)) - 0.5) * 0.5); col += (1.0 - smoothstep(0.0, 0.05, abs(rr - rt * 0.4))) * (1.0 - rt) * uRain * 0.10 * (1.0 - vD / 45.0) * uSky; }
+  foam *= mix(0.55, 1.0, far);
+  col = mix(col, (uSky * 0.55 + vec3(0.30) * (1.0 - uNight) + uSunCol * 0.22 * (1.0 - uNight)) , clamp(foam, 0.0, 1.0) * 0.86);
+  alpha = clamp(max(1.0 - exp(-max(dm, 0.0) * 1.15), max(fr * smoothstep(0.0, 0.25, dm), foam * 0.9)), 0.0, 1.0);
+#endif
   col = mix(col, airColor(-v), smoothstep(fogNear, fogFar, airDist(vW - cameraPosition, cameraPosition.y)));
-  gl_FragColor = vec4(col, 1.0);
+  gl_FragColor = vec4(col, alpha);
+  #include <tonemapping_fragment>
+  #include <encodings_fragment>
+}`,
+  });
+  return m;
+}
+
+// 水面上的泡沫（船尾的航迹、划水的圈、落水的一大圈）：一片片贴着起伏的水面，慢慢散开、碎掉、变淡
+export function wakeMat(water, sea) {
+  return new T.ShaderMaterial({
+    uniforms: { uTime: U.uTime, uNight: U.uNight, uSky: water.uSky, uSunCol: water.uSunCol, uSwell: sea.uSwell, uCam: U.uCam, uAir: { value: AIR }, fogNear: U.fogNear, fogFar: U.fogFar },
+    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6,
+    vertexShader: `attribute vec4 aA, aB; attribute float aR; uniform float uTime, uSwell; uniform vec3 uCam; varying vec3 vW; varying vec2 vQ; varying vec3 vT; varying float vD;
+${SEA_GLSL}
+void main(){
+  float t = (uTime - aA.w) / aB.z;
+  if (t < 0.0 || t >= 1.0) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
+  float s = mix(aB.x, aB.y, sqrt(t)), c = cos(aA.z), n = sin(aA.z);
+  vec2 q = position.xz * 2.0; vQ = q; vT = vec3(t, aB.w, aR);
+  vec3 w = vec3(aA.x, 0.0, aA.y) + vec3(q.x * c + q.y * n, 0.0, q.y * c - q.x * n) * s;
+  w.y = ${SEA_Y.toFixed(2)} + seaTide(uTime) + 0.015 + seaWave(w.xz, uTime).x * seaAmp(w.xz, uSwell) * seaFade(w.xz, uCam.xz);
+  vW = w; vec4 mv = viewMatrix * vec4(w, 1.0); vD = -mv.z; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform float uTime, uNight, fogNear, fogFar; uniform vec3 uSky, uSunCol;${AIR_DIST}${AIR_COLOR}
+varying vec3 vW; varying vec2 vQ; varying vec3 vT; varying float vD;
+${HASH}
+void main(){
+  float r = length(vQ), t = vT.x;
+  if (r > 1.0) discard;
+  vec2 p = vW.xz;
+  float nr = 1.0 - smoothstep(12.0, 60.0, vD), lace = 0.42 * vn(p * 1.9) + 0.3 * vn(p * 5.3 + 3.7) + 0.28 * (1.0 - abs(2.0 * vn(p * 3.1 + 9.1) - 1.0)) + nr * (0.32 * (0.5 - abs(vn(p * 9.0) - 0.5)) + 0.24 * vn(p * 21.0) - 0.26);
+  float ring = smoothstep(0.55, 0.8, r) * (1.0 - smoothstep(0.86, 1.0, r)), blob = 1.0 - smoothstep(0.25, 1.0, r);
+  float d = mix(blob, max(ring, blob * 0.45 * (1.0 - t)), vT.z), th = mix(0.22, 0.66, t) + 0.35 * (1.0 - d);
+  float a = 0.8 * vT.y * smoothstep(th, th + 0.22, lace) * d * pow(1.0 - t, 0.8);
+  if (a < 0.004) discard;
+  vec3 col = uSky * 0.6 + vec3(0.34) * (1.0 - uNight) + uSunCol * 0.24 * (1.0 - uNight);
+  vec3 v = normalize(cameraPosition - vW);
+  col = mix(col, airColor(-v), smoothstep(fogNear, fogFar, airDist(vW - cameraPosition, cameraPosition.y)));
+  gl_FragColor = vec4(col, a);
   #include <tonemapping_fragment>
   #include <encodings_fragment>
 }`,

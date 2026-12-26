@@ -1,13 +1,14 @@
 // 玩家：步行、跳跃、上下车与抢车、驾驶输入；第三人称相机
-import { Char, PLAYER_LOOK, knockDown, flee, updatePed, gaitStep } from './people.js';
+import { Char, FLOAT, PLAYER_LOOK, knockDown, flee, updatePed, gaitStep } from './people.js';
 import { collideCircle, groundAt, rayHit } from './world.js';
 import { onTerrain, terrainSlope, terrainH } from './terrain.js';
 import { inChannel } from './channel.js';
+import { waterAt } from './sea.js';
 import { clamp, damp, dampAngle, lerp, d2, rand } from './util.js';
 import { ZL } from './city.js';
 const T = window.THREE;
 
-const WALK = 3.9, RUN = 7.4, JUMP = 6.2, GRAV = 20;
+const WALK = 3.9, RUN = 7.4, JUMP = 6.2, GRAV = 20, SWIM = 2.3, SPRINT_SWIM = 3.9;
 const tmp = { x: 0, z: 0 };
 
 // 把车里的人弄出来（被抢车、车着火）
@@ -15,7 +16,9 @@ export function ejectChar(ch, car, knock) {
   const s = Math.sin(car.h), c = Math.cos(car.h), side = ch.seatSide || 1, off = car.t.wid / 2 + 0.55;
   ch.car = null;
   ch.place(car.x + c * off * side, car.z - s * off * side, car.h + side * Math.PI / 2);
+  if (ch.y < car.y) ch.y = car.y;
   ch.visible = true;
+  if (waterAt(ch.x, ch.z) - groundAt(ch.x, ch.z, true, ch.y) > 0.9) { ch.swim = true; knock = false; }
   if (ch.kind === 'driver' || ch.kind === 'passenger') ch.kind = 'ped';
   if (knock) knockDown(ch, c * side * 2.6, -s * side * 2.6, 2.4, 1.7);
   else { ch.state = 'flee'; ch.timer = rand(4, 7); ch.fx = car.x; ch.fz = car.z; }
@@ -41,12 +44,13 @@ export class Player {
     G.chars.push(ch);
     this.entering = null;
     this.stepPh = 0;
+    this.climb = null;       // 正在往上爬：从水里上岸、上船
   }
   spawn(x, z, h = 0) {
     const ch = this.ch;
     ch.place(x, z, h);
     ch.state = 'player'; ch.car = null; ch.visible = true; ch.fall = 0; ch.grounded = true; ch.speed = 0;
-    this.entering = null;
+    this.entering = null; this.climb = null;
   }
   update(dt, st) {
     const G = this.G, ch = this.ch;
@@ -62,7 +66,77 @@ export class Player {
       if (ch.timer <= 0) { ch.fall = 0; ch.state = 'player'; }
       return;
     }
-    this.foot(dt, st);
+    if (this.climb) this.climbStep(dt);
+    else if (ch.swim) this.swim(dt, st);
+    else this.foot(dt, st);
+  }
+
+  // ---------- 游泳 ----------
+  // 浮在水面上，跟着海浪起伏；按住 Shift 游得快。游到岸壁、码头、船边，继续往前就爬上去
+  swim(dt, st) {
+    const G = this.G, ch = this.ch, w = waterAt(ch.x, ch.z);
+    if (w < -90) { ch.swim = false; return; }
+    this.entering = null;
+    const yaw = G.cam.yaw, fx = Math.sin(yaw), fz = Math.cos(yaw);
+    let dx = fx * st.my - fz * st.mx, dz = fz * st.my + fx * st.mx, L = Math.hypot(dx, dz);
+    if (L > 1) { dx /= L; dz /= L; L = 1; }
+    const spd = st.sprint ? SPRINT_SWIM : SWIM;
+    ch.vx = damp(ch.vx, dx * spd, 2.4, dt); ch.vz = damp(ch.vz, dz * spd, 2.4, dt);
+    ch.speed = Math.hypot(ch.vx, ch.vz);
+    if (ch.speed > 0.25) ch.h = dampAngle(ch.h, Math.atan2(ch.vx, ch.vz), 4.5, dt);
+    const ph0 = ch.swimPh;
+    ch.swimPh += Math.PI * 2 * (0.38 + 0.27 * ch.speed) * dt;
+    // 上下：浮力
+    ch.vy += ((w - FLOAT - ch.y) * 26 - ch.vy * 6) * dt;
+    ch.y += ch.vy * dt;
+    const ox = ch.x, oz = ch.z;
+    ch.x += ch.vx * dt; ch.z += ch.vz * dt;
+    tmp.x = ch.x; tmp.z = ch.z;
+    collideCircle(tmp, 0.36, ch.y);
+    ch.x = tmp.x; ch.z = tmp.z;
+    const g = groundAt(ch.x, ch.z, true, ch.y);
+    if (g > ch.y + 0.5) { ch.x = ox; ch.z = oz; ch.vx *= 0.4; ch.vz *= 0.4; }
+    else if (w - g < 1.2) {
+      // 水浅了：站起来走
+      ch.swim = false; ch.grounded = true; ch.vy = 0; ch.y = Math.max(ch.y, g);
+      return;
+    }
+    // 划水的声音和水花
+    if (ch.speed > 0.8 && Math.floor(ph0 / Math.PI) !== Math.floor(ch.swimPh / Math.PI)) {
+      const sd = Math.floor(ch.swimPh / Math.PI) & 1 ? 1 : -1, c = Math.cos(ch.h), s = Math.sin(ch.h);
+      if (G.sfx.stroke) G.sfx.stroke(0.4 + 0.15 * ch.speed);
+      if (G.wake) { G.wake.emit(ch.x + c * 0.45 * sd + s * 0.6, ch.z - s * 0.45 * sd + c * 0.6, 0.35, 1.1, 1.6, 0.5); G.wake.emit(ch.x - s * 0.9, ch.z - c * 0.9, 0.5, 1.7, 2.4, 0.4); }
+    }
+    // 往前够得着能站的地方：爬上去
+    if (L > 0.3) {
+      const e = this.ledge(dx / L, dz / L, w);
+      if (e) { this.climb = { t: 0, x0: ch.x, y0: ch.y, z0: ch.z, ...e }; ch.h = Math.atan2(dx, dz); G.sfx.stroke && G.sfx.stroke(1); }
+    }
+  }
+  // 前面有没有够得着、站得下的岸边（比水面高不到 1.9 米）
+  ledge(ux, uz, w) {
+    const ch = this.ch;
+    for (const d of [0.75, 1.15, 1.6]) {
+      const x = ch.x + ux * d, z = ch.z + uz * d, g = groundAt(x, z, true, w + 1.4);
+      if (g < w - 0.9 || g > w + 1.9 || g - ch.y < 0.55) continue;
+      const x1 = x + ux * 0.35, z1 = z + uz * 0.35, g1 = groundAt(x1, z1, true, w + 1.4);
+      if (Math.abs(g1 - g) > 0.6) continue;
+      tmp.x = x1; tmp.z = z1;
+      collideCircle(tmp, 0.3, g1 + 0.1);
+      if (Math.hypot(tmp.x - x1, tmp.z - z1) > 0.3) continue;
+      return { x1: tmp.x, y1: g1, z1: tmp.z };
+    }
+    return null;
+  }
+  climbStep(dt) {
+    const ch = this.ch, c = this.climb;
+    c.t = ch.climbT = Math.min(1, c.t + dt / 0.95);
+    const up = clamp(c.t / 0.62, 0, 1), fw = clamp((c.t - 0.45) / 0.55, 0, 1), e = fw * fw * (3 - 2 * fw);
+    ch.y = lerp(c.y0, c.y1, 1 - (1 - up) * (1 - up));
+    ch.x = lerp(c.x0, c.x1, e); ch.z = lerp(c.z0, c.z1, e);
+    ch.speed = 0; ch.vx = ch.vz = ch.vy = 0; ch.grounded = true;
+    if (c.t > 0.3) ch.swim = false;
+    if (c.t >= 1) { this.climb = null; ch.y = Math.max(ch.y, groundAt(ch.x, ch.z, true, ch.y)); }
   }
 
   // ---------- 步行 ----------
@@ -87,6 +161,9 @@ export class Player {
       else { dx = ex / ed; dz = ez / ed; L = 1; spd = RUN; }
     }
 
+    // 蹚水：水越深走得越慢
+    const wl = waterAt(ch.x, ch.z), wade = clamp((wl - ch.y - 0.25) / 1.1, 0, 1);
+    spd *= 1 - 0.58 * wade;
     const k = ch.grounded ? 11 : 2.2;
     ch.vx = damp(ch.vx, dx * spd * L, k, dt);
     ch.vz = damp(ch.vz, dz * spd * L, k, dt);
@@ -107,6 +184,13 @@ export class Player {
     }
 
     const g2 = groundAt(ch.x, ch.z, true, ch.y);
+    // 水没过胸口、或者从高处掉进深水里：开始游
+    if (wl - g2 > 1.3 && ch.y < wl - (ch.grounded ? 1.25 : 0.7)) {
+      ch.swim = true; ch.grounded = true;
+      if (ch.vy < -2.5 && G.onSplash) G.onSplash(ch.x, wl, ch.z, Math.min(1.5, -ch.vy * 0.11));
+      ch.vy *= 0.45;
+      return;
+    }
     if (ch.grounded) {
       if (st.jumpEdge) { ch.vy = JUMP; ch.grounded = false; G.sfx.step(); }
       else if (g2 < ch.y - 0.35) { ch.grounded = false; ch.vy = 0; }
@@ -120,7 +204,10 @@ export class Player {
     gaitStep(ch, dt);
     if (ch.grounded && ch.speed > 1) {
       const n = Math.floor(ch.phase / Math.PI);
-      if (n !== this.stepPh) { this.stepPh = n; G.sfx.step(); }
+      if (n !== this.stepPh) {
+        this.stepPh = n;
+        if (wl > ch.y + 0.06) { if (G.sfx.stroke) G.sfx.stroke(0.25); if (G.wake) G.wake.emit(ch.x, ch.z, 0.3, 1.2, 1.4, 0.45); } else G.sfx.step();
+      }
     }
 
     // 附近的车：提示 / 上车
@@ -140,7 +227,7 @@ export class Player {
     const ch = this.ch;
     let best = null, bd = 5.2 * 5.2;
     for (const c of this.G.cars) {
-      if (!c.active || c.dead || Math.abs(c.y - ch.y) > 2.2) continue;
+      if (!c.active || c.dead || c.drowned || Math.abs(c.y - ch.y) > 2.2) continue;
       const d = d2(c.x, c.z, ch.x, ch.z);
       if (d < bd) { bd = d; best = c; }
     }
@@ -195,6 +282,9 @@ export class Player {
     ch.y = Math.max(ch.y, car.y);
     ch.grounded = ch.y <= groundAt(ch.x, ch.z, true, ch.y) + 0.05;
     ch.state = 'player';
+    // 车掉进海里：人从车里浮上来
+    const w = waterAt(ch.x, ch.z);
+    if (w - groundAt(ch.x, ch.z, true, ch.y) > 1.3) { ch.swim = true; ch.grounded = true; ch.y = Math.min(w - 1.2, Math.max(ch.y, w - 2.6)); car.ctl.thr = 0; car.ctl.hb = false; return; }
     if (sp > 7 && !force) {
       // 跳车：车继续往前滑，人摔在地上滚
       car.ctl.thr = 0; car.ctl.hb = false;
@@ -216,6 +306,10 @@ export class Player {
     car.wake();
     ch.x = car.x; ch.y = car.y; ch.z = car.z; ch.h = car.h;
     if (car.dead && !car.exploded) G.prompt = `车着火了！${G.touchHint('F')}下车`;
+    if (car.wet > 0.3) {
+      G.prompt = `车在往下沉！${G.touchHint('F')}游出来`;
+      if (car.wet > 4.2) { this.exit(true); return; }
+    }
     if (st.horn) {
       G.sfx.horn(1, 0, car.t.style === 'van' || car.t.style === 'pickup' ? 'truck' : car.t.sporty ? 'sport' : 'car');
       for (const p of G.chars) if (p.kind === 'ped' && d2(p.x, p.z, car.x, car.z) < 144) flee(p, car.x, car.z, 3);
@@ -275,7 +369,8 @@ export class CamRig {
       fov = 62 + clamp((Math.abs(car.vf) - 12) * 0.36, 0, 17);
     } else {
       const p = G.player;
-      tx = p.x; ty = p.y + 1.5; tz = p.z;
+      this.sw = damp(this.sw || 0, p.swim ? 1 : 0, 4, dt);
+      tx = p.x; ty = p.y + 1.5 + 0.25 * this.sw; tz = p.z;
       want = 4.4 * this.zoom;
     }
     const pk = this.port();
@@ -288,7 +383,7 @@ export class CamRig {
     const d = hit < want + 0.35 ? Math.max(0.9, hit - 0.35) : want;
     this.cur = d < this.cur ? d : damp(this.cur, d, 3.5, dt);
     let cx = tx + dx * this.cur, cy = ty + dy * this.cur, cz = tz + dz * this.cur;
-    const g = groundAt(cx, cz, false, cy) + 0.4;
+    const g = Math.max(groundAt(cx, cz, false, cy) + 0.4, waterAt(cx, cz) + 0.5);
     if (cy < g) cy = g;
     // 山里、河道里：人和相机之间隔着山包、岸坡，就把相机抬高到能看见人为止（沿视线取几个点看地面高度）
     if (onTerrain(tx, tz) || onTerrain(cx, cz) || inChannel(tx, tz) || inChannel(cx, cz)) {

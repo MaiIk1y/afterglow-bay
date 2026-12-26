@@ -84,6 +84,10 @@ export class Sfx {
       rs.connect(rf); rf.connect(this.rGain);
       rs.connect(rl); rl.connect(rlg); rlg.connect(this.rGain);
       this.rGain.connect(this.ambBus);
+      // 环境：海浪声（一阵一阵的"哗——"）
+      this.wvG = gain(0);
+      loop().connect(bq('lowpass', 850)).connect(bq('highpass', 90)).connect(this.wvG);
+      this.wvG.connect(this.ambBus);
       this.ready = true;
     } catch (e) { this.ctx = null; }
   }
@@ -154,6 +158,8 @@ export class Sfx {
     this.roadG.gain.setTargetAtTime(live && pl && pl.grounded ? spd * 0.11 : 0, t, 0.15);
     this.sprayG.gain.setTargetAtTime(live && pl && pl.grounded ? spd * (st.wet || 0) * 0.05 : 0, t, 0.2);
     this.aGain.gain.setTargetAtTime(0.015 + st.wind * 0.06, t, 0.3);
+    const wv = 0.5 + 0.5 * Math.sin(t * 0.62) * Math.sin(t * 0.23 + 1.3);
+    this.wvG.gain.setTargetAtTime(live ? (st.sea || 0) * (0.05 + 0.13 * wv * wv) : 0, t, 0.5);
     // 车里听到的雨声闷一些
     this.rGain.gain.setTargetAtTime((st.rain || 0) * (st.inCar ? 0.07 : 0.11), t, 0.4);
   }
@@ -240,6 +246,12 @@ export class Sfx {
   }
   thud() { this.burst(300, 0.18, 0.35); }
   step() { this.burst(900, 0.05, 0.04, 'highpass'); }
+  // 划水、蹚水；落水的"扑通"
+  stroke(k = 1) { this.burst(620, 0.3, 0.07 * k, 'bandpass'); this.burst(1900, 0.16, 0.028 * k, 'highpass', this.sfxBus, 0.03); }
+  splash(k = 1) {
+    this.burst(190, 0.35, 0.5 * k); this.burst(800, 0.75, 0.3 * k, 'bandpass', this.sfxBus, 0.02);
+    this.burst(2400, 0.6, 0.12 * k, 'highpass', this.sfxBus, 0.05); this.burst(1200, 1.1, 0.07 * k, 'bandpass', this.sfxBus, 0.3);
+  }
   cash() { [880, 1175, 1568].forEach((f, i) => this.tone(f, 0.18, 0.12, 'triangle', i * 0.07)); }
   win() { [523, 659, 784, 1047].forEach((f, i) => this.tone(f, 0.3, 0.14, 'triangle', i * 0.11)); }
   fail() { [392, 311, 233].forEach((f, i) => this.tone(f, 0.35, 0.12, 'sawtooth', i * 0.16)); }

@@ -12,19 +12,18 @@ const MAPC = {
 };
 
 function buildMap(W) {
-  const S = 0.75, X0 = -215, Z0 = -400, X1 = 1320, Z1 = 1010;
+  const S = 0.75, X0 = -430, Z0 = -970, X1 = 1910, Z1 = 1250;
   const cv = document.createElement('canvas');
   cv.width = Math.round((X1 - X0) * S); cv.height = Math.round((Z1 - Z0) * S);
   const g = cv.getContext('2d');
   const R = (x0, z0, x1, z1, c) => { g.fillStyle = c; g.fillRect((x0 - X0) * S, (z0 - Z0) * S, (x1 - x0) * S, (z1 - z0) * S); };
   const L = W.L, net = W.net;
-  R(X0, Z0, X1, Z1, MAPC.field);
-  R(CITY.seaX, Z0, CITY.beachX, CITY.portZ - 5, MAPC.sand);
+  R(X0, Z0, X1, Z1, MAPC.water);
+  R(CITY.seaX, CITY.northZ - 2, 1313, CITY.quayZ, MAPC.field);
+  R(CITY.seaX, CITY.northZ - 2, CITY.beachX, CITY.portZ - 5, MAPC.sand);
   R(CITY.seaX, CITY.portZ - 5, CITY.beachX, CITY.quayZ, MAPC.quay);
   R(CITY.beachX, CITY.portZ, CITY.eastX + 4, CITY.quayZ, MAPC.quay);
-  R(X0, Z0, CITY.seaX, Z1, MAPC.water);
-  R(CITY.seaX, CITY.quayZ, X1, Z1, MAPC.water);
-  shadeHills(g, cv.width, Math.min(cv.height, Math.ceil((CITY.northZ - Z0) * S) + 1), S, X0, Z0);
+  shadeHills(g, cv.width, cv.height, S, X0, Z0);
   // 道路：每段路按它的宽度画一条粗线（方头，路口处正好补满），断头路尽头画个圆
   g.lineCap = 'square'; g.lineJoin = 'round'; g.strokeStyle = MAPC.road;
   for (const e of net.edges) {
@@ -89,13 +88,13 @@ function buildMap(W) {
   return { cv, S, X0, Z0 };
 }
 
-// 北边的山：按海拔上色（低处深绿，越高越偏枯黄，陡坡发灰），西北来的光打出山体明暗，每 10 米一条淡淡的等高线
+// 北边、东边的山：按海拔上色（低处深绿，越高越偏枯黄，陡坡发灰），西北来的光打出山体明暗，每 10 米一条淡淡的等高线
 function shadeHills(g, W, Hp, S, X0, Z0) {
   if (Hp <= 0) return;
   const hs = new Float32Array(W * Hp);
   for (let py = 0; py < Hp; py++) for (let px = 0; px < W; px++) {
     const h = terrainH(X0 + (px + 0.5) / S, Z0 + (py + 0.5) / S);
-    hs[py * W + px] = h === h ? h : -1;
+    hs[py * W + px] = h === h ? h : -99;
   }
   const img = g.getImageData(0, 0, W, Hp), d = img.data;
   const stops = [[0, 45, 64, 51], [24, 58, 80, 54], [50, 84, 92, 62], [90, 112, 108, 82], [160, 128, 122, 100]];
@@ -103,8 +102,9 @@ function shadeHills(g, W, Hp, S, X0, Z0) {
   const at = (px, py) => hs[Math.min(Hp - 1, Math.max(0, py)) * W + Math.min(W - 1, Math.max(0, px))];
   for (let py = 0; py < Hp; py++) for (let px = 0; px < W; px++) {
     const h = hs[py * W + px];
-    if (!(h > 0.05)) continue;
-    const x = X0 + (px + 0.5) / S;
+    if (!(h > -1.2)) continue;
+    const x = X0 + (px + 0.5) / S, z = Z0 + (py + 0.5) / S, i0 = (py * W + px) * 4;
+    d[i0] = 45; d[i0 + 1] = 64; d[i0 + 2] = 51;
     const gx = (at(px + 2, py) - at(px - 2, py)) * S / 4, gz = (at(px, py + 2) - at(px, py - 2)) * S / 4;
     let k = 0;
     while (k < stops.length - 2 && h > stops[k + 1][0]) k++;
@@ -113,7 +113,7 @@ function shadeHills(g, W, Hp, S, X0, Z0) {
     const sl = Math.hypot(gx, gz), rk = Math.min(1, Math.max(0, (sl - 0.35) / 0.3));
     r += (104 - r) * rk; gg += (102 - gg) * rk; bb += (96 - bb) * rk;
     // 海边低处是沙滩
-    if (x < 10 && h < 2.5) { const sd = 1 - h / 2.5; r += (201 - r) * sd; gg += (180 - gg) * sd; bb += (138 - bb) * sd; }
+    if (h < 2.5 && (x < 10 || x > 1700 || z < -800 || z > 985)) { const sd = clamp(1.15 - h / 2.5, 0, 1); r += (201 - r) * sd; gg += (180 - gg) * sd; bb += (138 - bb) * sd; }
     // 山体明暗：平地正好是原色
     const nl = Math.hypot(gx, 1, gz), dot = (-gx * lx + ly - gz * lz) / (nl * Math.hypot(lx, ly, lz));
     let sh = Math.min(1.35, Math.max(0.5, dot / flat));
@@ -121,7 +121,7 @@ function shadeHills(g, W, Hp, S, X0, Z0) {
     const c0 = Math.floor(h / 10);
     if (Math.floor(at(px + 1, py) / 10) !== c0 || Math.floor(at(px, py + 1) / 10) !== c0) sh *= 0.86;
     // 和城市的草地衔接：很低的地方慢慢过渡回原来的底色
-    const f = Math.min(1, h / 1.5), i = (py * W + px) * 4;
+    const f = x < 10 || x > 1700 || z < -800 || z > 985 ? 1 : Math.min(1, Math.max(0, h) / 1.5), i = i0;
     d[i] = d[i] + (Math.min(255, r * sh) - d[i]) * f;
     d[i + 1] = d[i + 1] + (Math.min(255, gg * sh) - d[i + 1]) * f;
     d[i + 2] = d[i + 2] + (Math.min(255, bb * sh) - d[i + 2]) * f;
@@ -150,7 +150,7 @@ function strokeRoute(g, path, to, w0, w1, col) {
 const LABELS = [
   ['天际中心', 397, 262], ['晚霞广场', 363, 500], ['老城街区', 470, 712], ['海风公园', 135, 582], ['金沙海滩', -42, 200],
   ['晚霞栈桥', -98, 518], ['旧港码头', 600, 905], ['清水河', 710, 440], ['东港工业区', 953, 160], ['棕榈住宅区', 953, 600],
-  ['东郊荒野', 1238, 720], ['云顶山', 580, -200],
+  ['东郊荒野', 1238, 720], ['云顶山', 580, -200], ['北岸', 620, -860], ['东岸', 1740, 420], ['晚霞湾', -250, 330],
 ];
 
 export class HUD {
