@@ -1,9 +1,7 @@
 // 买东西：走到店员面前按 E，左边是价目单，右边看得见店员；试衣服、理发时看得见自己。世界照常走，警察来了、挨打了会打断。
 // 还管几件和东西有关的小事：吃喝的效果倒计时、送花、修车工具包、旅行社的专车。
-import { stockOf, priceOf, okLook, BUFF_END } from './goods.js';
-import { toLocal, roomRay, FLOOR } from './indoor.js';
-import { resumeWalk } from './people.js';
-import { SHOPS } from './shops.js';
+import { stockOf, priceOf, ask, BUFF_END } from './goods.js';
+import { toLocal, roomRay } from './indoor.js';
 import { clamp, d2, dampAngle, pick, rand, chance } from './util.js';
 
 const $ = id => document.getElementById(id), { sin, cos, atan2, hypot, PI, max, min } = Math;
@@ -146,7 +144,7 @@ export class Shop {
     if (!ctl.action) return;
     if (o.robT > G.clock) { G.hud.sub('你还敢来？！走，走！', '店员'); G.sfx.talk(); c.fear = 3; return; }
     const [title, sub] = o.s.n.split('  ');
-    this.show({ title, sub, bg: o.s.panel, fg: o.s.text, items: () => stockOf(G, o), hi: G.save.bag.sk.deal ? '老主顾了，给你便宜一成。' : o.hi2 || '看看要点什么？', room: o, clerk: c });
+    this.show({ title, sub, bg: o.s.panel, fg: o.s.text, items: () => stockOf(G, o), hi: ask(o) + (G.save.bag.sk.deal ? '老主顾便宜一成。' : ''), room: o, clerk: c });
   }
   run(dt, st) {
     const G = this.G, s = this.src;
@@ -175,11 +173,11 @@ export class Shop {
         let best = -1; const back = ch.h;
         for (let k = 0; k < 16; k++) { const a = (k / 16) * 2 * PI, q = min(up(a), 3.2) + 0.7 * min(dist(a), 2.6) - 0.15 * Math.abs(Math.atan2(sin(a - back), cos(a - back))); if (q > best) { best = q; this.yaw0 = a; } }
       }
-      const a = this.yaw0, k = it && it.tab === '鞋' ? 2 : it && (it.tab === '帽子' || /发/.test(it.n)) ? 1 : 0;
-      const [cy, want, half, eye] = [[0.93, 3.0, 1.06, 1.25], [1.60, 1.35, 0.36, 1.66], [0.20, 1.55, 0.46, 0.85]][k], hs = ch.hs || 1;
+      const a = this.yaw0, k = it && it.tab === '鞋' ? 2 : it && (it.tab === '帽子' || /[发染]/.test(it.n)) ? 1 : 0;
+      const [cy, want, half, eye] = [[0.93, 3.0, 1.06, 1.25], [1.62, 1.35, 0.36, 1.74], [0.20, 1.55, 0.46, 0.85]][k], hs = ch.hs || 1;
       const d = clamp(min(up(a) - 0.3, want), 0.9, want);
       V.x = ch.x + sin(a) * d; V.y = ch.y + eye * hs; V.z = ch.z + cos(a) * d; V.lx = ch.x; V.ly = ch.y + cy * hs; V.lz = ch.z; V.fov = clamp(2 * Math.atan(half / d) * 180 / PI, 22, 78);
-      ch.h = dampAngle(ch.h, a + 0.3 + this.turn, 9, dt);
+      ch.h = dampAngle(ch.h, a + [0.3, 0.62, 0.5][k] + this.turn, 9, dt);
     } else if (s.clerk) {
       const c = s.clerk, dx = c.x - ch.x, dz = c.z - ch.z, L = hypot(dx, dz) || 1, ux = dx / L, uz = dz / L;
       V.x = ch.x - ux * 0.30 - uz * 0.46; V.z = ch.z - uz * 0.30 + ux * 0.46; V.y = ch.y + 1.66; V.lx = c.x; V.lz = c.z; V.ly = c.y + 1.28; V.fov = 50;

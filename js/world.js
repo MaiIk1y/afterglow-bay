@@ -524,6 +524,8 @@ export function layout() {
     L.signs.push({ text: '道路封闭', sub: 'ROAD CLOSED', x: bx + 0.35, y: 1.75, z: bb.z, w: 4, h: 1.2, ry: -Math.PI / 2, bg: '#f4f1ea', fg: '#c8321f' });
   }
   L.places.hardware = sidewalkPoint(blkAt(8, 12), 3, 0.36);
+  // 旅行社专车的下客点：市中心最高那几栋楼脚下、东边的住宅区
+  L.places.downtown = sidewalkPoint(blkAt(5, 4), 2, 0.5); L.places.suburb = sidewalkPoint(blkAt(12, 9), 0, 0.5);
 
   // 以下都在随机数用完之后才加，不会改变城市其余部分的布局
   // 车库：快喷车行隔壁，卷帘门朝东开向马路

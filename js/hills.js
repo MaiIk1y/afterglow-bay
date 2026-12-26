@@ -96,6 +96,7 @@ export function layoutHills(L, net, col) {
     H.benches.push({ x: dk.x0 + 6, z: cz, y: dk.y, ry: Math.PI / 2 });
     L.signs.push({ text: '望海台', sub: 'SEA VIEW POINT', x: dk.x1 - 0.5, y: dk.y + 2.2, z: dk.z0 - 0.9, w: 3.2, h: 1.1, ry: 0, bg: '#3a2a1c', fg: '#f4e9d0' });
     L.places.viewpoint = { x: H.view.x, z: cz, y };
+    L.places.lookout = { x: dk.x0 + 9, z: cz + 2, y: dk.y + 0.05, h: -Math.PI / 2 };      // 专车下客：站在平台上，面朝大海
     L.lamps.push({ x: dk.x1 + 1, z: dk.z0 - 1, y, dx: 0, dz: 1 }, { x: dk.x1 + 1, z: dk.z1 + 1, y, dx: 0, dz: -1 });
   }
 

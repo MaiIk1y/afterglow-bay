@@ -220,10 +220,10 @@ const guns = (G, ids, vests) => [...ids.map(gun), ...(ids.some(id => WEAPONS[id]
 // ---------- 旅行社：坐车去别处 ----------
 export const TRIPS = [
   { n: '落日码头', p: 25, d: '摩天轮和海滩', x: -38, z: 520, h: -Math.PI / 2 },
-  { n: '市中心', p: 25, d: '高楼最多的地方', x: 640, z: 330 },
-  { n: '北山观景台', p: 60, d: '看得见整个海湾', at: 'viewpoint' },
+  { n: '市中心', p: 25, d: '高楼最多的地方', at: 'downtown' },
+  { n: '北山观景台', p: 60, d: '看得见整个海湾', at: 'lookout' },
   { n: '货运码头', p: 35, d: '集装箱和大吊车', x: 420, z: 860 },
-  { n: '东边住宅区', p: 30, d: '安静，树很多', x: 1010, z: 250 },
+  { n: '东边住宅区', p: 30, d: '安静，树很多', at: 'suburb' },
 ];
 const trip = t => ({ n: `去${t.n}`, p: t.p, d: t.d, fx: '专车送到门口', no: G => (G.wanted >= 1 ? '被通缉的客人，司机不接' : ''), verb: () => '买票出发', buy: G => { G.shop.travel(t); return ''; } });
 
@@ -280,3 +280,5 @@ const HI = {
   florist: ['欢迎，送人还是自己养？', '小心别碰倒花桶。'], agency: ['请坐，想看点什么？', '您好，欢迎咨询。'],
 };
 export const hello = o => pick(HI[o.key] || HI.store);
+const ASK = { gunshop: '看上哪把了？', cafe: '喝点什么？', noodle: '吃点什么？', store: '要点什么？', boutique: '想试哪件？试穿不要钱。', books: '找哪一本？', salon: '今天想怎么弄？', laundry: '洗哪一种？', pharmacy: '要什么药？', gadgets: '想看看哪个？', bakery: '要哪个？都是今天做的。', florist: '想要什么花？', agency: '想去哪儿？' };
+export const ask = o => (/房产/.test(o.name) ? '想买什么样的房子？' : /鞋/.test(o.name) ? '你穿多大的？' : ASK[o.key] || ASK.store);
