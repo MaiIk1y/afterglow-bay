@@ -6,7 +6,7 @@ const KEYMAP = {
   sprint: ['ShiftLeft', 'ShiftRight'], jump: ['Space'], enter: ['KeyF', 'Enter'], action: ['KeyE'],
   horn: ['KeyH'], map: ['KeyM'], pause: ['Escape', 'KeyP'], cam: ['KeyC'], time: ['KeyT'], radio: ['KeyR'], reload: ['KeyR'],
   wheel: ['KeyQ'], aimt: ['KeyV'], phone: ['Tab'],
-  s1: ['Digit1'], s2: ['Digit2'], s3: ['Digit3'], s4: ['Digit4'], s5: ['Digit5'], s6: ['Digit6'], s7: ['Digit7'], s8: ['Digit8'],
+  ok: ['Enter'], s1: ['Digit1'], s2: ['Digit2'], s3: ['Digit3'], s4: ['Digit4'], s5: ['Digit5'], s6: ['Digit6'], s7: ['Digit7'], s8: ['Digit8'],
 };
 // 滑块、输入框自己处理按键（方向键调音量），游戏不抢
 const isForm = el => !!el && (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA');
@@ -25,7 +25,7 @@ export class Input {
     this.lookId = null; this.lx = 0; this.ly = 0;
     this.drag = false;
     this.wheel = 0;
-    this.gpPrev = [];
+    this.gpPrev = []; this.gpNav = []; this.panel = false;
     this.fire = false; this.aim = false; this.noLock = false;
     this.onUnlock = null;
     this.enabled = false;
@@ -35,7 +35,7 @@ export class Input {
       const acts = CODE2ACT[e.code];
       if (!acts) return;
       if (isForm(e.target) && e.code !== 'Escape') return;
-      if (this.enabled && !this.menu && (e.code.startsWith('Arrow') || e.code === 'Space' || e.code === 'Tab')) e.preventDefault();
+      if (this.enabled && !this.menu && (e.code.startsWith('Arrow') || e.code === 'Space' || e.code === 'Tab' || (this.panel && e.code === 'Enter'))) e.preventDefault();
       for (const a of acts) { if (!this.held.has(a)) this.edges.add(a); this.held.add(a); }
     });
     window.addEventListener('keyup', e => { const acts = CODE2ACT[e.code]; if (acts) for (const a of acts) this.held.delete(a); });
@@ -43,6 +43,7 @@ export class Input {
 
     canvas.addEventListener('mousedown', e => {
       if (!this.enabled) return;
+      if (this.panel) { this.drag = e.button === 0; return; }      // 商店面板开着：拖动画面是转一转自己
       // 第一下点击只是锁定鼠标；锁定以后，左键开枪、出拳，右键瞄准
       if (!this.locked && !this.noLock) {
         if (e.button === 0) { this.drag = true; this.tryLock(); }
@@ -168,6 +169,7 @@ export class Input {
         if (bv(6) > 0.35) aim = true;
         if (bv(7) > 0.35) { fire = true; if (!this.gpFire) this.edges.add('fire'); this.gpFire = true; } else this.gpFire = false;
         if (bv(4) > 0.5) wheel = true;
+        if (this.panel) for (const [i, a] of [[12, 'up'], [13, 'down'], [14, 'left'], [15, 'right'], [0, 'ok']]) { const on = bv(i) > 0.5; if (on && !this.gpNav[i]) this.edges.add(a); this.gpNav[i] = on; }
         const map = { 3: 'enter', 2: 'action', 4: 'horn', 8: 'map', 9: 'pause', 5: 'cam', 1: 'radio', 12: 'phone', 11: 'reload' };
         for (const [i, a] of Object.entries(map)) {
           const on = bv(+i) > 0.5;
@@ -185,6 +187,7 @@ export class Input {
       horn: this.edges.has('horn'), map: this.edges.has('map'), pause: this.edges.has('pause'),
       cam: this.edges.has('cam'), zoom, time: h.has('time'), radio: this.edges.has('radio'),
       fire, fireEdge: this.edges.has('fire'), aim, aimEdge: this.edges.has('aimt'), reload: this.edges.has('reload'), wheel, slot: 0, phone: this.edges.has('phone'),
+      nu: this.edges.has('up'), nd: this.edges.has('down'), nl: this.edges.has('left'), nr: this.edges.has('right'), ok: this.edges.has('ok'),
     };
     for (let i = 1; i <= 8; i++) if (this.edges.has('s' + i)) st.slot = i;
     this.edges.clear();

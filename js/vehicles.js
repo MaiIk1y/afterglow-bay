@@ -126,7 +126,7 @@ export class Car {
     if (this.grounded) {
       if (thr > 0.01) {
         if (vf < -0.5) vf += BRAKE * thr * dt;
-        else { const sr = vf / t.max; vf += t.acc * thr * Math.max(0, 1 - sr * sr) * dt; }
+        else { const sr = vf / t.max; vf += t.acc * (G && this === G.playerCar ? G.accK : 1) * thr * Math.max(0, 1 - sr * sr) * dt; }
       } else if (thr < -0.01) {
         if (vf > 0.5) vf -= BRAKE * -thr * dt;
         else vf -= t.acc * 0.7 * -thr * Math.max(0, 1 + vf / REV_MAX) * dt;
@@ -137,7 +137,7 @@ export class Car {
       if (hb) { const d = (this.dead ? 6 : 10) * dt; vf = Math.abs(vf) < d ? 0 : vf - Math.sign(vf) * d; }
       vf -= vf * Math.abs(vf) * DRAG * dt;
       // 雨天路滑：抓地力按路面湿度打折（G.wetGrip）
-      const grip = (hb ? t.grip * 0.16 : t.grip * (Math.abs(vr) > 5 ? 0.55 : 1)) * ((G && G.wetGrip) || 1);
+      const grip = (hb ? t.grip * 0.16 : t.grip * (Math.abs(vr) > 5 ? 0.55 : 1)) * ((G && G.wetGrip) || 1) * (G && this === G.playerCar ? G.gripK : 1);
       if (cs) { const gr = -cs[0] * co + cs[1] * s; vr -= (9.8 * gr) / Math.sqrt(1 + cs[0] * cs[0] + cs[1] * cs[1]) * dt; }
       vr *= Math.exp(-grip * dt);
       const yaw = this.steer * t.turn * Math.tanh(vf / 5) / (1 + Math.abs(vf) / 38) * (hb ? 1.5 : 1);

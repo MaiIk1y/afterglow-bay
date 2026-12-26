@@ -185,6 +185,8 @@ export class HUD {
     setTimeout(() => el.classList.add('out'), 2600);
     setTimeout(() => el.remove(), 3200);
   }
+  // 旁边的人随口说的话：一行小字幕，不打断操作
+  sub(text, who = '') { $('subW').textContent = who; $('subT').textContent = text; $('sub').classList.add('show'); this.subT = 1.6 + text.length * 0.1; }
   banner(title, sub = '', color = '', dur = 3) {
     $('bTitle').textContent = title;
     $('bSub').textContent = sub;
@@ -293,6 +295,7 @@ export class HUD {
       this.set('carName', 'cn', car.t.cn, (e, v) => (e.textContent = v));
       this.set('carHp', 'chp', Math.round((car.hp / car.t.hp) * 100), (e, v) => { e.firstElementChild.style.width = v + '%'; e.classList.toggle('low', v < 35); });
     }
+    if (this.subT > 0 && (this.subT -= dt) <= 0) $('sub').classList.remove('show');
     if (this.bannerT > 0) { this.bannerT -= dt; if (this.bannerT <= 0) $('banner').classList.remove('show'); }
     if (this.areaT > 0) { this.areaT -= dt; if (this.areaT <= 0) $('area').classList.remove('show'); }
     if (this.radioT > 0) {
@@ -349,8 +352,14 @@ export class HUD {
     if (lk) dot(lk.x, lk.z, 3.6 * s, G.save.garage && G.save.garage.owned ? LOCKUP : 'rgba(143,179,201,0.5)', false, '#10202b');
     if (!M.active) for (const gv of M.givers) if (!mk || mk.giver !== gv.id) dot(gv.x, gv.z, 5 * s, hex(gv.color), true, '#10202b');
     if (mk) dot(mk.x, mk.z, 5.5 * s, GOLD, true, '#10202b');
+    // 枪店：深色小方块里一个准星
+    for (const o of G.rooms.marks) {
+      const [sx, sy] = to(o.x, o.z); if (Math.hypot(sx - c, sy - c) > c - 7 * s) continue;
+      const r = 5 * s; g.fillStyle = '#10202b'; g.fillRect(sx - r, sy - r, r * 2, r * 2); g.strokeStyle = '#f0c050'; g.lineWidth = 1.3 * s;
+      g.beginPath(); g.arc(sx, sy, r * 0.5, 0, Math.PI * 2); g.moveTo(sx - r * 0.85, sy); g.lineTo(sx - r * 0.2, sy); g.moveTo(sx + r * 0.2, sy); g.lineTo(sx + r * 0.85, sy); g.moveTo(sx, sy - r * 0.85); g.lineTo(sx, sy - r * 0.2); g.moveTo(sx, sy + r * 0.2); g.lineTo(sx, sy + r * 0.85); g.stroke();
+    }
     const blink = Math.floor(G.clock * 4) % 2;
-    for (const car of G.cars) if (car.kind === 'police' && car.active && !car.dead && car.ai) dot(car.x, car.z, 3.6 * s, G.wanted >= 1 ? (blink ? '#ff3b3b' : '#3b6bff') : '#7fa0ff', false, '#10202b');
+    for (const car of G.cars) if (car.kind === 'police' && car.active && !car.dead && car.ai) dot(car.x, car.z, 3.6 * s, G.wanted >= 1 ? (blink ? '#ff3b3b' : '#3b6bff') : '#7fa0ff', !!G.save.bag.gear.scan, '#10202b');
     for (const o of G.traffic.officers) dot(o.x, o.z, 2.6 * s, '#3b6bff');
     for (const t of M.targets()) dot(t.x, t.z, (t.small ? 4 : 6) * s, t.small ? rgba(t.color || 0xffcf4a, 0.55) : hex(t.color || 0xffcf4a), !t.small, '#10202b');
     if (nav && nav.waypoint) dot(nav.waypoint.x, nav.waypoint.z, 5.5 * s, WPC, true, '#10202b');
@@ -408,6 +417,7 @@ export class HUD {
     pin(P.police.x, P.police.z, '#3b6bff', '警察局');
     pin(P.hospital.x, P.hospital.z, '#ff5a52', '晚霞医院');
     pin(P.garage.x, P.garage.z, '#ffcf4a', '快喷车行（换色甩通缉）', 'l');
+    G.rooms.marks.forEach(o => pin(o.x, o.z, '#8a7a4a', o.named ? o.name : '', 'r', 0.34));
     if (P.lockup) pin(P.lockup.x, P.lockup.z, own ? LOCKUP : 'rgba(143,179,201,0.6)', own ? '车库' : '车库（$3,000）', 't', 0.38);
     for (const r of RAMPS) pin(r.x, r.z + r.len / 2, '#f2b632', '特技跳台');
     pin(WHEEL.x, WHEEL.z, '#ff6a4d', '摩天轮');

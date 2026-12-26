@@ -202,7 +202,8 @@ export class Arsenal {
       if (this.menT > 0.55) { const d = c.driver; this.menT = 0; c.ai = null; c.ctl.thr = 0; c.ctl.hb = true; c.kind = 'traffic'; ejectChar(d, c, false); flee(d, me.x, me.z, rand(8, 13)); if (!G.peds.peds.includes(d)) G.peds.add(d); G.sfx.door && G.sfx.door(); this.crime('assault'); }
     } else {
       this.menT = Math.max(0, (this.menT || 0) - dt);
-      const ch = p.ch; if (near && ch && ch.kind === 'ped' && ch.state !== 'flee' && ch.state !== 'fight' && ch.state !== 'down' && ch.state !== 'seated') { flee(ch, me.x, me.z, rand(6, 11)); this.scare(ch.x, ch.z, 9, 0.6); }
+      const ch = p.ch; if (near && ch && ch.kind === 'clerk') G.rooms.staff.threat(ch, dt);
+      if (near && ch && ch.kind === 'ped' && ch.state !== 'flee' && ch.state !== 'fight' && ch.state !== 'down' && ch.state !== 'seated') { flee(ch, me.x, me.z, rand(6, 11)); this.scare(ch.x, ch.z, 9, 0.6); }
     }
   }
   // 从镜头正中间看出去，指着的地方；人和镜头之间的东西不算
@@ -307,7 +308,8 @@ export class Arsenal {
   // 现在的散布（度）
   spread() {
     const G = this.G, ch = G.player, w = this.w, k = this.aimKey ? 1 : 0, v = Math.min(1, ch.speed / 4);
-    return (w.spA || 0) * k + (w.spH || 0) * (1 - k) + this.bloom * (k ? 0.55 : 1) + v * (k ? 0.5 : 1.0) * (w.scope && k ? 0.3 : 1) + (ch.grounded ? 0 : 2);
+    const b = G.save.bag, sk = (b.sk.aim ? 0.82 : 1) * (b.gear.lens ? 0.88 : 1) * (G.buff.steady > 0 ? 0.7 : 1);      // 书、镜片、眼药水
+    return ((w.spA || 0) * k + (w.spH || 0) * (1 - k) + this.bloom * (k ? 0.55 : 1) + v * (k ? 0.5 : 1.0) * (w.scope && k ? 0.3 : 1) + (ch.grounded ? 0 : 2)) * sk;
   }
   // 子弹落点：弹孔、碎屑、伤害。返回 1 打中人、2 爆头、3 打死
   impact(h, dx, dy, dz, w, by, dmg = w.dmg) {
@@ -361,6 +363,7 @@ export class Arsenal {
     if (ch.hp <= 0) { this.kill(ch, o); return 3; }
     if (mine && ch.kind !== 'thug') this.crime(cop ? 'shootcop' : o.kind === 'melee' ? 'assault' : 'shootped');
     if (ch.state === 'seated') { if (ch.car && ch.car.ai && !ch.car.ai.police) this.scareCar(ch.car, 12); return o.head ? 2 : 1; }
+    if (ch.kind === 'clerk') { G.rooms.staff.hurt(ch); return o.head ? 2 : 1; }
     if (ch.state === 'down') return 1;
     if (o.down || (o.kind === 'shot' && chance(cop ? 0.10 : 0.3))) knockDown(ch, dx * 2.4, dz * 2.4, o.down ? 2 : 1.2, rand(1.6, 2.6));
     else if (!cop && ch.state !== 'fight' && (ch.kind === 'thug' || (o.kind === 'melee' && chance(0.4) && this.w.kind === 'melee'))) { ch.state = 'fight'; ch.timer = rand(10, 18); ch.cd = rand(0.2, 0.7); ch.vx = dx * 1.5; ch.vz = dz * 1.5; }
@@ -372,6 +375,7 @@ export class Arsenal {
   kill(ch, o = {}) {
     const G = this.G, mine = o.by === 'player', cop = ch.kind === 'cop', car = ch.state === 'seated' ? ch.car : null;
     ch.slain = true; ch.hp = 0; ch.aiming = false; ch.atk = 0; ch.fightT = 0;
+    if (ch.kind === 'clerk') G.rooms.staff.killed(ch);
     if (car) {
       // 死在驾驶座上：人趴在方向盘上，车慢慢滑停
       if (car.driver === ch && car !== G.playerCar) { car.ai = null; car.siren = false; car.ctl.thr = 0; car.ctl.steer = rand(-0.3, 0.3); car.ctl.hb = false; if (car.kind === 'police') car.kind = 'traffic'; }
@@ -396,6 +400,7 @@ export class Arsenal {
     this.crime('gunfire');
   }
   scare(x, z, R, k) {
+    if (this.G.rooms.staff) this.G.rooms.staff.panic(x, z, Math.min(R, 22));
     for (const o of this.G.chars) if (o.kind === 'ped' && o.state !== 'fight' && d2(o.x, o.z, x, z) < R * R && chance(k)) flee(o, x + rand(-3, 3), z + rand(-3, 3), rand(6, 12));
   }
   scareCar(c, t) { const ai = c.ai; if (!ai || ai.police || ai.mode) return; if (!(ai.scared > 0)) { ai.offT = 0; ai.fast = rand(15, 21); } ai.scared = Math.max(ai.scared || 0, t); }

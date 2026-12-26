@@ -5,6 +5,7 @@ import { onTerrain, terrainSlope, terrainH } from './terrain.js';
 import { inChannel } from './channel.js';
 import { waterAt } from './sea.js';
 import { clamp, damp, dampAngle, lerp, d2, rand } from './util.js';
+import { runnerOn } from './goods.js';
 import { ZL } from './city.js';
 const T = window.THREE;
 
@@ -82,7 +83,7 @@ export class Player {
     const yaw = G.cam.yaw, fx = Math.sin(yaw), fz = Math.cos(yaw);
     let dx = fx * st.my - fz * st.mx, dz = fz * st.my + fx * st.mx, L = Math.hypot(dx, dz);
     if (L > 1) { dx /= L; dz /= L; L = 1; }
-    const spd = st.sprint ? SPRINT_SWIM : SWIM;
+    const spd = (st.sprint ? SPRINT_SWIM : SWIM) * (G.save.bag.sk.swim ? 1.3 : 1);
     ch.vx = damp(ch.vx, dx * spd, 2.4, dt); ch.vz = damp(ch.vz, dz * spd, 2.4, dt);
     ch.speed = Math.hypot(ch.vx, ch.vz);
     if (ch.speed > 0.25) ch.h = dampAngle(ch.h, Math.atan2(ch.vx, ch.vz), 4.5, dt);
@@ -150,7 +151,7 @@ export class Player {
     if (L > 1) { dx /= L; dz /= L; L = 1; }
     // 举着枪、挥着棍子的时候：走得慢，身子朝着目标，脚可以横着、倒着走
     const A = G.arms, armed = ch.aiming || ch.atk > 0;
-    let spd = armed ? (A.cam.scope ? 1.5 : ch.atk > 0 && !ch.aiming ? 1.7 : 2.6) : st.sprint ? RUN : WALK;
+    let spd = armed ? (A.cam.scope ? 1.5 : ch.atk > 0 && !ch.aiming ? 1.7 : 2.6) : st.sprint ? RUN * (G.buff.fast > 0 ? 1.16 : 1) * (runnerOn(G) ? 1.07 : 1) : WALK;
     if (st.sprint && !armed) ch.fightT = 0;
 
     // 正在走向车门
@@ -367,6 +368,20 @@ export class CamRig {
     if (Math.abs(this.cam.fov - this.fov) > 0.01) { this.cam.fov = this.fov; this.cam.updateProjectionMatrix(); }
   }
   update(dt, st, dead) {
+    this.follow(dt, st, dead);
+    // 买东西、看车时自己摆的镜头：平滑地过去，关上再平滑地回来
+    const V = this.view || this.vw, k = (this.vk = damp(this.vk || 0, this.view ? 1 : 0, this.view ? 7 : 9, dt)), cam = this.cam;
+    if (this.view) this.vw = this.view;
+    if (V && k > 0.003) {
+      const e = k * k * (3 - 2 * k), p = cam.position, d = cam.getWorldDirection(this.look), L = Math.max(1, Math.hypot(V.lx - p.x, V.ly - p.y, V.lz - p.z)), tx = p.x + d.x * L, ty = p.y + d.y * L, tz = p.z + d.z * L;
+      p.set(lerp(p.x, V.x, e), lerp(p.y, V.y, e), lerp(p.z, V.z, e)); cam.lookAt(lerp(tx, V.lx, e), lerp(ty, V.ly, e), lerp(tz, V.lz, e));
+      const f = lerp(this.fov, V.fov, e); if (Math.abs(cam.fov - f) > 0.01) { cam.fov = f; cam.updateProjectionMatrix(); }
+    }
+    // 喝多了：画面晃
+    const dr = Math.min(1, this.G.buff.drunk / 12);
+    if (dr > 0.01) { const t = this.G.clock; this.yaw += Math.sin(t * 0.83) * 0.16 * dr * dt; cam.rotateZ(Math.sin(t * 0.71) * 0.055 * dr); cam.rotateX(Math.sin(t * 1.13) * 0.018 * dr); }
+  }
+  follow(dt, st, dead) {
     const G = this.G, cam = this.cam, ac = G.arms && !G.playerCar ? G.arms.cam : null;
     // 瞄准：镜头滑到右肩后面、拉近；开镜时直接用眼睛看
     const ak = (this.ak = damp(this.ak || 0, ac ? ac.aim : 0, ac && ac.aim > (this.ak || 0) ? 12 : 7, dt)), slow = ak > 0.02 || (ac && ac.scope) ? Math.min(1, cam.fov / 62) : 1;

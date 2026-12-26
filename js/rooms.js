@@ -199,6 +199,7 @@ export class Rooms {
       o.x = ox + o.ax * c; o.z = oz + o.az * c; o.cx = ox + o.ax * f.sw / 2; o.cz = oz + o.az * f.sw / 2;      // 门口；店面中点
       return o;
     });
+    this.marks = this.shops.filter(o => o.key === 'gunshop'); this.marks.forEach((o, i) => { o.named = !this.marks.some((q, k) => k < i && q.named && d2(q.x, q.z, o.x, o.z) < 130 * 130); });      // 地图上标出来的：枪店
     const rm = new T.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, side: T.BackSide, uniforms: { uS: { value: 1 }, uLm: { value: null }, uLmS: { value: new T.Vector2(1, 1) }, uRooms: U.uRooms, uCell: { value: new T.Vector2() }, uSz: { value: new T.Vector3(6.6, 3.4, 5.5) }, uAx: { value: new T.Vector4(1, 0, 0, 1) }, uLit: { value: 1 }, uNight: U.uNight, uSkyH: U.uSkyH, uCam: U.uCam, uCut: { value: new T.Vector4() }, uWin: { value: new T.Vector4() }, uSunL: { value: new T.Vector3(0, 1, 0) }, uSunC: U.uSunC, uAwn: { value: 0 } } });
     const blank = new T.BufferGeometry();
     for (const [n, c, A] of [['position', 3, Int16Array], ['aAnc', 1, Int16Array], ['aCol', 4, Uint8Array], ['aLit', 4, Uint8Array], ['aLm', 2, Uint16Array]]) blank.setAttribute(n, new T.BufferAttribute(new A(c * 3), c, c === 4));
@@ -289,7 +290,7 @@ export class Rooms {
     o.clerk = [X(sp[0][0], a), sp[0][1], sp[0][2], sp[0][3]]; o.serve = [X(sp[1][0], a), sp[1][1]]; o.stand = sp[2].map(q => [X(q[0], null), q[1], q[2], q[3]]);
     // 照在人身上的光
     let av = 0; m.probe.forEach((v, i) => { if (i % 6 < 4) av += (v[0] + v[1] + v[2]) / 3 / 36; });
-    const pk = clamp(0.95 / av, 0.2, 1.35);
+    const pk = clamp(0.74 / av, 0.16, 1.15);
     m.probe.forEach((v, i) => { const p = Math.floor(i / 6), d = i % 6, x = d * 3 + p % 3, y = S.i * 3 + Math.floor(p / 3), k = (y * 18 + x) * 4; for (let c = 0; c < 3; c++) this.pd[k + c] = Math.round(Math.cbrt(Math.min(1, v[c] * pk / LMAX)) * 255); this.pd[k + 3] = 255; });
     this.pt.needsUpdate = true;
     const R = U.uRoom.value, q = S.i * 12; R[q] = o.ox; R[q + 1] = o.oz; R[q + 2] = 1 / o.sw; R[q + 3] = 1 / o.D; R[q + 4] = o.ax; R[q + 5] = o.az; R[q + 6] = o.nx; R[q + 7] = o.nz; R[q + 8] = o.base; R[q + 9] = 1; R[q + 10] = 0; R[q + 11] = 1;
@@ -342,7 +343,7 @@ export class Rooms {
     for (const S of this.slots) {
       const o = S.shop; if (!o) continue;
       let near = 9;
-      for (const ch of G.chars) { if (!ch.visible || ch.state === 'seated' || Math.abs(ch.x - o.x) > 3 || Math.abs(ch.z - o.z) > 3 || (ch.kind === 'ped' && ch.state === 'walk')) continue; near = Math.min(near, Math.hypot(ch.x - o.x, ch.z - o.z)); }
+      for (const ch of G.chars) { if (!ch.visible || ch.state === 'seated' || Math.abs(ch.x - o.x) > 3 || Math.abs(ch.z - o.z) > 3 || (ch.kind === 'ped' && ch.state === 'walk' && !ch.out)) continue; const d = Math.hypot(ch.x - o.x, ch.z - o.z); if (ch.out && d > 2.4 && !roomOf(ch.x, ch.z)) ch.out = false; near = Math.min(near, d); }
       const to = near < 1.9 ? 1 : 0, was = o.open;
       o.open = clamp(o.open + (to > o.open ? dt / 0.42 : -dt / 0.8), 0, 1);
       if (was === 0 && o.open > 0) this.chime(o);

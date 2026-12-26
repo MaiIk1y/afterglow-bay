@@ -136,6 +136,7 @@ function moveChar(ch, dx, dz, spd, dt, turn = 10) {
 // 行人 AI
 export function updatePed(ch, dt, G) {
   const blocks = G.W.blocks;
+  if (ch.kind === 'clerk' && ch.state !== 'down' && ch.state !== 'getup') { G.rooms.staff.tick(ch, dt); return; }
   switch (ch.state) {
     case 'fight': G.arms.brawl(ch, dt); break;
     case 'walk': {
@@ -198,7 +199,9 @@ export function updatePed(ch, dt, G) {
     }
     case 'wave':
       ch.wave += dt; ch.speed = 0;
+      if (ch.thank > 0 && (ch.thank -= dt) <= 0) resumeWalk(ch, blocks);      // 收了花：谢完接着走
       break;
+    case 'browse': G.rooms.staff.browse(ch, dt); break;
     case 'idle':
       ch.speed = damp(ch.speed, 0, 8, dt);
       break;
@@ -238,7 +241,7 @@ export function knockDown(ch, vx, vz, up, time = 2.6) {
   ch.atk = 0; ch.aiming = false;
 }
 export function flee(ch, fx, fz, time = 5) {
-  if (ch.slain || ch.state === 'down' || ch.state === 'getup' || ch.state === 'seated' || ch.kind === 'player' || ch.kind === 'giver' || ch.kind === 'cop' || ch.state === 'goto') return;
+  if (ch.slain || ch.state === 'down' || ch.state === 'getup' || ch.state === 'seated' || ch.kind === 'player' || ch.kind === 'giver' || ch.kind === 'clerk' || ch.kind === 'cop' || ch.state === 'goto') return;
   ch.state = 'flee'; ch.timer = time; ch.fx = fx; ch.fz = fz;
 }
 
@@ -316,7 +319,7 @@ export class PedManager {
       }
     }
     let n = 0;
-    while (this.peds.filter(p => p.state !== 'seated').length < target && n++ < 4) this.spawn();
+    while (this.peds.filter(p => p.state !== 'seated' && p.state !== 'browse').length < target && n++ < 4) this.spawn();
   }
   remove(p) {
     const G = this.G;

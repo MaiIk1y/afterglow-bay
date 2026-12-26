@@ -7,6 +7,8 @@ export const STATIONS = [
   { name: '海风电台', tag: 'Lo-Fi 慢摇', style: 'lofi', bpm: [72, 82] },
   { name: '涡轮 104', tag: '电子舞曲', style: 'house', bpm: [120, 126] },
   { name: '像素频道', tag: '8 位芯片乐', style: 'chip', bpm: [136, 150] },
+  { name: '沙滩椅 FM', tag: '木吉他 Bossa', style: 'bossa', bpm: [116, 128], lock: 'bossa' },
+  { name: '夜班放克', tag: '放克', style: 'funk', bpm: [100, 110], lock: 'funk' },
 ];
 const W1 = ['霓虹', '夕阳', '海风', '午夜', '旧港', '雨夜', '天际', '潮汐', '灯塔', '街角', '流星', '晚霞', '沙滩', '月台', '汽水', '星光', '白浪', '远方'];
 const W2 = ['公路', '慢车', '来信', '漫步', '巡游', '心跳', '追逐', '之夏', '回声', '航线', '信号', '派对', '狂奔', '余温', '日记', '飞驰', '暗号', '列车'];
@@ -100,8 +102,12 @@ export class Radio {
     }
     this.on = false;
   }
+  // 买了唱片才有的台
+  unlock(rec) { this.rec = rec || {}; if (this.station >= 0 && !this.has(this.station)) this.set(0); }
+  has(i) { const k = STATIONS[i].lock; return !k || !!(this.rec && this.rec[k]); }
   next() {
-    this.set(this.station + 1 >= STATIONS.length ? -1 : this.station + 1);
+    let i = this.station + 1; while (i < STATIONS.length && !this.has(i)) i++;
+    this.set(i >= STATIONS.length ? -1 : i);
     return this.station;
   }
   // 每帧调用；active：玩家在车里
@@ -128,7 +134,7 @@ export class Radio {
     const st = STATIONS[this.station], style = st.style;
     const mode = style === 'chip' ? pick(['major', 'major', 'minor', 'dorian'])
       : style === 'lofi' ? pick(['major', 'dorian', 'minor'])
-      : style === 'house' ? pick(['minor', 'dorian', 'minor']) : pick(['minor', 'minor', 'dorian', 'major']);
+      : style === 'bossa' ? pick(['major', 'major', 'dorian']) : style === 'funk' ? pick(['dorian', 'dorian', 'minor']) : style === 'house' ? pick(['minor', 'dorian', 'minor']) : pick(['minor', 'minor', 'dorian', 'major']);
     const progs = mode === 'major' ? PROGS.major : PROGS.minor;
     const bpm = rand(st.bpm[0], st.bpm[1]);
     const S = (this.song = {
@@ -230,7 +236,38 @@ export class Radio {
     this.voice(type, mtof(this.degNote(deg, 1)), t, S.sd * m.len * (o.decay ? 1.4 : 0.92), vol, o);
   }
 
-  // ---------- 四种曲风 ----------
+  // ---------- 曲风 ----------
+  // 木吉他：拨弦，很快就弱下去
+  pluck(t, f, dur, vol) { this.voice('triangle', f, t, dur, vol, { decay: true, a: 0.003, cut: 3200, cutEnd: 700, send: 0.25 }); this.voice('sawtooth', f, t, dur * 0.35, vol * 0.18, { decay: true, a: 0.002, cut: 2600, cutEnd: 600 }); }
+  bossa(t, s, bar, part, cd, sib) {
+    const S = this.song, sd = S.sd, u = (bar % 2) * 16 + s, intro = part === 'I';
+    // 沙锤一直沙沙响；边击打两小节一轮的节奏
+    this.hit(t, 0.035, (s % 4 === 0 ? 0.05 : s % 2 === 0 ? 0.035 : 0.022), 'highpass', 6200);
+    if (!(intro && sib < 2)) {
+      if ([0, 6, 12, 20, 26].includes(u)) { this.hit(t, 0.03, 0.22, 'bandpass', 1700, 3); this.voice('triangle', 820, t, 0.03, 0.06, { decay: true }); }
+      if (s === 0 || s === 6 || s === 8 || s === 14) this.kick(t, s % 8 === 0 ? 0.42 : 0.24);
+      if (s === 0 || s === 6) this.voice('sine', mtof(this.degNote(cd, -2)), t, sd * (s ? 2 : 5), 0.28, { a: 0.012, r: 0.07 });
+      if (s === 8 || s === 14) this.voice('sine', mtof(this.degNote(cd + 4, -2)), t, sd * (s === 8 ? 5 : 2), 0.24, { a: 0.012, r: 0.07 });
+    }
+    if ([0, 3, 6, 10, 13, 18, 22, 26, 29].includes(u)) this.chord(cd, 4).forEach((m, i) => this.pluck(t + i * 0.007, mtof(m + 12 * (i === 0 ? 0 : 0)), sd * 3.2, 0.05));
+    if (part === 'A' || part === 'B') this.melody(t, s, bar, part, cd, 'triangle', part === 'B' ? 0.10 : 0.075, { decay: true, a: 0.015, send: 0.5 });
+  }
+  funk(t, s, bar, part, cd, sib, slen) {
+    const S = this.song, sd = S.sd, sw = s % 2 ? sd * 0.12 : 0, intro = part === 'I';
+    if (!(intro && sib < 1)) {
+      if (s === 0 || s === 3 || s === 10 || (S.kick2 && s === 7)) this.kick(t + sw, s === 0 ? 0.9 : 0.6);
+      if (s === 4 || s === 12) { this.snare(t, 0.7); this.clap(t, 0.25); }
+      if (s === 9 || s === 15) this.snare(t + sw, 0.12);
+      this.hat(t + sw, s % 4 === 2 ? 0.8 : s % 2 ? 0.25 : 0.45, s === 14 && bar % 2 === 1);
+    }
+    // 贝斯：主音打底，八度跳上去，切分收尾
+    const L = [0, -9, -9, 0, -9, -9, 7, -9, -9, 4, 0, -9, 7, -9, 6, -9][s];
+    if (!intro && L > -9) this.voice('sawtooth', mtof(this.degNote(cd + L, -2)), t + sw, sd * (s === 0 ? 2.2 : 1.1), 0.26, { decay: true, cut: s === 0 ? 1100 : 800, cutEnd: 160, q: 6 });
+    // 闷音扫弦
+    if ((part === 'A' || part === 'B') && [2, 5, 6, 9, 13, 14].includes(s)) for (const m of this.chord(cd, 3)) this.voice('square', mtof(m + 12), t + sw, sd * 0.5, 0.022, { decay: true, a: 0.002, cut: 3400, cutEnd: 1200 });
+    if (part === 'B' && s === 0) for (const m of this.chord(cd, 4)) this.ep(t, mtof(m), sd * 9, 0.05);
+    if (part === 'B' || (part === 'A' && bar >= 20)) this.melody(t + sw, s, bar, part, cd, 'sawtooth', 0.05, { cut: 1900, cutEnd: 900, send: 0.3, a: 0.008, r: 0.05 });
+  }
   synth(t, s, bar, part, cd, sib, slen) {
     const S = this.song, sd = S.sd, intro = part === 'I', B = part === 'B';
     if (!intro || sib >= 2) {

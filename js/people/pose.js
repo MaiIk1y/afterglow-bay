@@ -139,7 +139,7 @@ function gait(v) {
 }
 
 // ---------- 每个人记住的平滑量 ----------
-const newAnim = () => ({ gl: 0, gr: 0, fold: 0, hold: 0, aimk: 0, fight: 0, relw: 0, v: 0, wave: 0, air: 0, grab: 0, down: 0, crouch: 0, seed: Math.random(), turn: 0, h: null, swim: 0, prone: 0, climb: 0 });
+const newAnim = () => ({ gl: 0, gr: 0, fold: 0, hold: 0, aimk: 0, fight: 0, relw: 0, v: 0, wave: 0, hands: 0, air: 0, grab: 0, down: 0, crouch: 0, seed: Math.random(), turn: 0, h: null, swim: 0, prone: 0, climb: 0 });
 
 // 静止站立的几种站法：身体重心偏向哪条腿、手怎么放
 function spineTo(pitch, yaw, roll, chest) {
@@ -282,6 +282,8 @@ function solve(ch, A, t, seat) {
     }
     if (climb_ > 0.001) swingTo(sd, climb_, sd * 0.2, 0.35 - 1.1 * ch.climbT, 0.75, sd * 0.05, 0.75 - 1.6 * ch.climbT, 0.35);
     if (A.grab > 0.001) swingTo(sd, A.grab, sd * 0.05, -0.18, 0.95, -sd * 0.05, 0.10, 1.0);
+    // 举手：手过头顶，一直在抖
+    if (A.hands > 0.001) { const q = 0.03 * sin(t * 23 + sd); swingTo(sd, A.hands, sd * 0.80, 0.30, 0.34, sd * (0.02 + q), 1.0, 0.10 - q); }
     if (A.wave > 0.001 && sd < 0) {
       const q = sin((ch.wave || 0) * 9) * 0.45;
       swingTo(sd, A.wave, -0.62, 0.62, 0.28, -0.10 + q, 1.0, 0.18);
@@ -582,6 +584,7 @@ export function poseChar(ch, body, data, off, t, dt) {
   // 平滑：速度、招手、腾空、伸手抓人
   A.v += ((seated ? 0 : ch.speed) - A.v) * damp(12);
   A.wave += ((ch.state === 'wave' ? 1 : 0) - A.wave) * damp(9);
+  A.hands += ((ch.state === 'handsup' ? 1 : 0) - A.hands) * damp(11);
   A.air += ((!seated && !ch.grounded && ch.state !== 'down' ? 1 : 0) - A.air) * damp(11);
   A.grab += ((ch.state === 'chase' && ch.speed < 1 ? 1 : 0) - A.grab) * damp(9);
   A.down += ((ch.state === 'down' ? 1 : 0) - A.down) * damp(ch.state === 'down' ? 12 : 4);

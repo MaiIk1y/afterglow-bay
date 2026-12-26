@@ -246,6 +246,62 @@ input[type=range]:focus-visible{outline:3px solid var(--sun);outline-offset:2px;
 .slot button:disabled{opacity:.45;cursor:default}
 #gMsg{font-size:14px;font-weight:700;min-height:1.4em}
 
+/* 商店的价目单 */
+#shop{position:fixed;left:var(--sl);top:50%;transform:translateY(-50%);z-index:24;width:min(410px,46vw);max-height:calc(100vh - 28px);display:none;flex-direction:column;background:var(--paper);color:var(--ink);border-radius:18px;overflow:hidden;box-shadow:0 24px 70px rgba(0,0,0,.5)}
+#shop.show{display:flex;animation:shin .22s}
+@keyframes shin{from{opacity:0;transform:translate(-24px,-50%)}}
+#shop header{background:var(--sb);color:var(--sf);padding:17px 20px 14px;display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+#shName{font:400 34px/1 var(--disp);letter-spacing:.04em}
+#shSub{font:700 13px/1 var(--num);letter-spacing:.2em;opacity:.85;white-space:nowrap}
+#shMsg{padding:10px 20px 0;font-size:14px;min-height:32px;color:#3c5560}
+#shMsg:not(:empty)::before{content:"“"}
+#shMsg:not(:empty)::after{content:"”"}
+#shMsg.bad{color:#b23a1e;font-weight:700}
+#shMsg.bad::before,#shMsg.bad::after{content:none!important}
+#shTabs{display:flex;gap:4px;padding:8px 16px 0}
+#shTabs[hidden]{display:none}
+#shTabs button{flex:1;min-height:36px;border:0;border-radius:9px;background:rgba(20,35,43,.07);color:inherit;font-weight:700;font-size:14px}
+#shTabs button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+#shList{overflow-y:auto;padding:8px 10px;display:flex;flex-direction:column;gap:1px;flex:1 1 auto;min-height:110px;touch-action:pan-y;scrollbar-width:thin}
+.it{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;border:0;background:none;color:inherit;text-align:left;padding:9px 12px;border-radius:10px;font-size:16px;line-height:1.3;font-weight:700;flex:none}
+.it.ic{grid-template-columns:76px minmax(0,1fr) auto;padding-block:4px}
+.it.dt{grid-template-columns:14px minmax(0,1fr) auto}
+.it img{width:76px;height:38px;object-fit:contain}
+.it i{width:14px;height:14px;border-radius:50%}
+.it small{display:block;font-weight:400;font-size:12px;opacity:.72}
+.it b{font:600 18px/1 var(--num)}
+.it b.no{color:#b23a1e}
+.it:hover{background:rgba(20,35,43,.07)}
+.it.on{background:var(--ink);color:var(--paper)}
+.it.on b.no{color:#ff9d84}
+#shInfo{border-top:1.5px solid rgba(20,35,43,.14);margin:0 20px;padding:11px 0 2px;font-size:14px;min-height:70px;flex:none}
+#shInfo[hidden]{display:none}
+#shF{font-weight:700;color:#0d6656}
+#shBars{display:grid;grid-template-columns:1fr 1fr;gap:5px 18px;margin-top:7px}
+#shBars:empty{display:none}
+.br{display:grid;grid-template-columns:2.4em 1fr;gap:8px;align-items:center;font-size:12px}
+.br i{height:6px;border-radius:3px;background:rgba(20,35,43,.14);overflow:hidden}
+.br b{display:block;height:100%;background:var(--ink)}
+#shVars{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:9px;font-size:13px}
+#shVars[hidden]{display:none}
+#shVars button{width:28px;height:28px;border-radius:50%;border:2px solid var(--paper);box-shadow:0 0 0 1.5px rgba(20,35,43,.28);padding:0}
+#shVars button[aria-pressed=true]{box-shadow:0 0 0 2.5px var(--ink)}
+#shFoot{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:12px 20px 8px;font-size:13px;flex:none}
+#shFoot b{display:block;font:600 20px/1.1 var(--num)}
+#shFoot button{min-height:46px;border:0;border-radius:11px;font-weight:700;font-size:16px;padding:0 16px;background:rgba(20,35,43,.1);color:inherit;white-space:nowrap}
+#shFoot #shBuy{background:var(--coral);color:var(--ink);min-width:128px}
+#shFoot #shBuy:disabled{background:rgba(20,35,43,.08);color:rgba(20,35,43,.55);cursor:default}
+#shKeys{padding:0 20px 13px;font-size:12px;opacity:.6;flex:none}
+body.shopping #tl{left:calc(var(--sl) + min(410px,46vw) + 16px);width:min(320px,34vw)}
+body.shopping #bl,body.shopping #prompt,body.shopping #gun{opacity:0!important}
+/* 旁人随口说的话、吃喝的效果 */
+#sub{position:absolute;left:50%;bottom:calc(24% + 54px);transform:translateX(-50%);max-width:min(80vw,600px);padding:7px 16px 8px;border-radius:12px;background:rgba(6,26,32,.82);font-size:16px;opacity:0;transition:opacity .25s;white-space:nowrap}
+#sub.show{opacity:1}
+#sub b{color:var(--sun);margin-right:.7em;font-size:14px}
+body.shopping #sub{opacity:0}
+#buffs{font-size:12px;font-weight:700;color:var(--sun);text-shadow:0 1px 3px rgba(0,0,0,.8)}
+#buffs[hidden]{display:none}
+
 @keyframes blink{50%{opacity:.35}}
 @keyframes pop{from{transform:translateX(-50%) scale(.9)}to{transform:translateX(-50%) scale(1)}}
 @keyframes slide{from{opacity:0;transform:translateX(-14px)}}
@@ -299,6 +355,7 @@ input[type=range]:focus-visible{outline:3px solid var(--sun);outline-offset:2px;
   </div>
   <div id="bl">
     <div id="miniw"><canvas id="mini"></canvas><b id="navd" hidden></b></div>
+    <div id="buffs" hidden></div>
     <div id="arbar" class="bar" hidden><i></i></div>
     <div id="hpbar" class="bar"><i></i></div>
   </div>
@@ -324,6 +381,7 @@ input[type=range]:focus-visible{outline:3px solid var(--sun);outline-offset:2px;
   <canvas id="wheel"></canvas>
   <div id="banner"><div id="bTitle"></div><div id="bSub"></div></div>
   <div id="prompt"></div>
+  <div id="sub"><b id="subW"></b><span id="subT"></span></div>
   <div id="say"><b id="sayWho"></b><span id="sayText"></span><small id="sayHint"></small></div>
 </div>
 <div id="hurt"></div>
@@ -411,6 +469,15 @@ input[type=range]:focus-visible{outline:3px solid var(--sun);outline-offset:2px;
     <div id="gMsg"></div>
     <button id="gClose" class="main">关闭</button>
   </div>
+</section>
+<section id="shop" aria-label="商店">
+  <header><b id="shName"></b><span id="shSub"></span></header>
+  <div id="shMsg" aria-live="polite"></div>
+  <div id="shTabs" hidden></div>
+  <div id="shList"></div>
+  <div id="shInfo"><div id="shD"></div><div id="shF"></div><div id="shBars"></div><div id="shVars" hidden></div></div>
+  <div id="shFoot"><span>钱包<b id="shCash"></b></span><button id="shBye">离开</button><button id="shBuy">买下</button></div>
+  <div id="shKeys">↑ ↓ 挑　← → 换颜色、换页　E 买　F 离开</div>
 </section>
 <div id="fade"></div>
 
