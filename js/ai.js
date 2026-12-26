@@ -2,7 +2,9 @@
 import { CITY } from './city.js';
 import { NET } from './roads.js';
 import { clamp, damp, rand, pick, chance, wrapAngle, d2 } from './util.js';
-import { losBlocked, pointBlocked, wallBetween } from './world.js';
+import { losBlocked, pointBlocked, wallBetween, groundAt } from './world.js';
+import { waterAt } from './sea.js';
+import { ejectChar } from './player.js';
 import { Car, TRAFFIC_MIX } from './vehicles.js';
 import { Char, randomLook, COP_LOOK } from './people.js';
 
@@ -315,6 +317,15 @@ function driveTraffic(car, dt, G) {
   } else ai.stuck = Math.max(0, ai.stuck - dt);
 }
 
+// 前面多远就是深水（沿着车头方向探；没有水返回很大的数）。只有离开马路去追人的车才会开到水边
+function waterAhead(car) {
+  const s = Math.sin(car.h), c = Math.cos(car.h), v = Math.max(0, car.vf), far = 9 + (v * v) / 11;
+  for (let d = 2.5; d <= far; d += 2.5) {
+    const x = car.x + s * d, z = car.z + c * d, w = waterAt(x, z);
+    if (w > -90 && w - groundAt(x, z, false, car.y) > 0.45) return d;
+  }
+  return 1e4;
+}
 // 追车：看得见目标就直接冲过去（带提前量），看不见就沿路网往目标方向开
 // hot：开得更猛；ram：目标停下时也不减速（撞上去）
 function pursuitDrive(car, dt, G, tgt, seen, hot, ram) {
@@ -345,6 +356,12 @@ function pursuitDrive(car, dt, G, tgt, seen, hot, ram) {
       if (ai.push > 0.6) { ai.push = 0; ai.stuck = 0; ai.rev = rand(1.1, 1.6); ai.revSteer = rand(-0.4, 0.4); return; }
     } else if (dist < 9 && psp < 2.5) ts = Math.max(0, (dist - 5.5) * 1.5);
     if (ang > 1.6 && dist < 25) ts = Math.min(ts, 8);
+    // 前面是海：刹在水边等着；人要是在别的方向，倒一把掉头再追
+    const w = waterAhead(car);
+    if (w < 1e3) {
+      ts = Math.min(ts, Math.sqrt(11 * Math.max(0, w - 5)));
+      if (w < 7.5 && car.speed < 1 && ang > 0.6) { ai.rev = 1.3; ai.revSteer = car.ctl.steer || 1; return; }
+    }
     applySpeed(car, ts, dt);
   } else {
     if (ai.direct) { ai.direct = false; resetRoute(car); }
@@ -426,6 +443,7 @@ export class Traffic {
     for (const car of G.cars) {
       if (!car.ai || !car.active || car === G.playerCar) continue;
       if (car.dead) { car.ctl.thr = 0; car.ctl.hb = true; continue; }
+      if (car.drowned) { this.sinking(car); continue; }
       const m = car.ai.mode;
       if (car.ai.police) drivePolice(car, dt, G);
       else if (m === 'hunt') driveHunter(car, dt, G);
@@ -433,6 +451,14 @@ export class Traffic {
       else driveTraffic(car, dt, G);
       car.wake();
     }
+  }
+  // 车掉进海里了：熄火，过一会儿车里的人都游出来，车不再归 AI 管
+  sinking(car) {
+    car.ctl.thr = 0; car.ctl.hb = true; car.siren = false;
+    if (car.wet < 2) return;
+    for (const ch of this.G.chars.slice()) if (ch.car === car && ch !== this.G.player) ejectChar(ch, car, false);
+    car.driver = null;
+    if (!car.mission) car.ai = null;
   }
   update(dt, target) {
     const G = this.G;
@@ -446,6 +472,7 @@ export class Traffic {
       const c = G.cars[i];
       if (c === G.playerCar || c.mission) continue;
       const far = d2(c.x, c.z, f.x, f.z);
+      if (c.drowned && c.kind !== 'owned') { if (c.wet > 5.9 && far > 40 * 40 && !G.inView(c.x, c.z, 6)) G.removeCar(c); continue; }
       if (c.kind === 'traffic' || c.kind === 'police') {
         const lim = c.kind === 'police' && G.wanted >= 1 ? 300 : 230;
         if (far > lim * lim && !G.inView(c.x, c.z, 6)) { G.removeCar(c); continue; }

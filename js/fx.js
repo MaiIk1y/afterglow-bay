@@ -112,12 +112,12 @@ export class FX {
   }
   // 落水的水花：一圈往外溅的水珠，中间一股往上冒；k 是大小
   splash(x, y, z, k = 1) {
-    const S = this.soft, n = Math.round(10 + 16 * k), r0 = 0.35 * k;
+    const S = this.soft, n = Math.round(14 + 24 * k), r0 = 0.35 * k;
     for (let i = 0; i < n; i++) {
       const a = rand(0, 6.283), v = rand(0.8, 2.6) * (0.6 + 0.5 * k);
-      S.emit(x + Math.cos(a) * r0, y, z + Math.sin(a) * r0, Math.cos(a) * v, rand(2.0, 4.6) * (0.55 + 0.45 * k), Math.sin(a) * v, rand(0.5, 1.0), 0.22 + 0.2 * k, 0.5 + 0.6 * k, 0.86, 0.93, 0.97, 0.62, 10, 0.4, y - 0.15);
+      S.emit(x + Math.cos(a) * r0, y, z + Math.sin(a) * r0, Math.cos(a) * v, rand(2.0, 4.6) * (0.55 + 0.45 * k), Math.sin(a) * v, rand(0.5, 1.0), 0.12 + 0.1 * k, 0.32 + 0.34 * k, 0.86, 0.93, 0.97, 0.62, 10, 0.4, y - 0.15);
     }
-    for (let i = 0; i < 4 * k; i++) S.emit(x + rand(-r0, r0), y + 0.1, z + rand(-r0, r0), rand(-0.5, 0.5), rand(3, 5.5) * (0.5 + 0.5 * k), rand(-0.5, 0.5), rand(0.7, 1.1), 0.5 * k, 1.3 * k, 0.9, 0.95, 0.98, 0.5, 10, 0.3, y - 0.2);
+    for (let i = 0; i < 4 * k; i++) S.emit(x + rand(-r0, r0), y + 0.1, z + rand(-r0, r0), rand(-0.5, 0.5), rand(3, 5.5) * (0.5 + 0.5 * k), rand(-0.5, 0.5), rand(0.7, 1.1), 0.3 * k, 0.75 * k, 0.9, 0.95, 0.98, 0.42, 10, 0.3, y - 0.2);
   }
   // 撞断的消防栓：白花花的水柱，散开的水珠，落地溅起的水花
   jet(x, y, z, v) {

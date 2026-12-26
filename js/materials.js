@@ -39,9 +39,14 @@ export const U = {
 };
 
 const HASH = `
+const mat2 ROT1 = mat2(0.80, -0.60, 0.60, 0.80), ROT2 = mat2(0.36, 0.93, -0.93, 0.36);   // 细的那几层噪声转个角度，免得叠出横平竖直的格子
 float h21(vec2 p){ p = fract(p * vec2(234.34, 435.345)); p += dot(p, p + 34.23); return fract(p.x * p.y); }
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y); }
+// 坐标很大（离原点一千多米）、花纹又很细的时候用这一套：h21 在单精度下会退化成条纹和网点，海面的泡沫就是这样
+float hb(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float vb(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hb(i), hb(i + vec2(1.0, 0.0)), f.x), mix(hb(i + vec2(0.0, 1.0)), hb(i + vec2(1.0, 1.0)), f.x), f.y); }
 float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++){ s += a * vn(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; } return s; }
 // 每一层转个角度的 fbm：大块的斑块不会顺着网格方向长成方块
 float fbmR(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++){ s += a * vn(p); p = mat2(1.6, -1.2, 1.2, 1.6) * p + vec2(1.7, 9.2); a *= 0.5; } return s; }
@@ -1102,19 +1107,19 @@ void main(){
   float alpha = 1.0;
 #ifdef SEA
   // 泡沫：水边一圈、沙滩外一道道推过来的碎浪、浪大时的白头
-  float far = 1.0 - smoothstep(120.0, 420.0, vD), fn = 0.55 * vn(p * 1.3 + vec2(t * 0.23, -t * 0.17)) + 0.45 * vn(p * 4.1 + vec2(-t * 0.35, t * 0.28));
+  float far = 1.0 - smoothstep(120.0, 420.0, vD), fn = 0.55 * vb(p * 1.3 + vec2(t * 0.23, -t * 0.17)) + 0.45 * vb(p * 4.1 + vec2(-t * 0.35, t * 0.28));
   // 泡沫都是带窟窿的网状：th 越高窟窿越多
-  float lace = 0.62 * fn + 0.38 * (1.0 - abs(2.0 * vn(p * 2.3 + vec2(-t * 0.12, t * 0.15)) - 1.0));
+  float lace = 0.62 * fn + 0.38 * (1.0 - abs(2.0 * vb(p * 2.3 + vec2(-t * 0.12, t * 0.15)) - 1.0));
   // 近看还有更细的泡
-  if (nr > 0.0) lace += nr * (0.34 * (0.5 - abs(vn(p * 7.0 + vec2(t * 0.3, 0.0)) - 0.5)) + 0.22 * vn(p * 17.0) - 0.26);
-  float edge = 0.34 + 0.16 * sin(t * 0.8 + vn(p * 0.05) * 9.0), th = mix(0.42, 0.86, clamp(dm / edge, 0.0, 1.0)), foam = smoothstep(th, th + 0.1, lace) * (1.0 - smoothstep(edge * 0.8, edge * 1.3, dm)) * 0.9;
+  if (nr > 0.0) lace += nr * (0.34 * (0.5 - abs(vb(ROT1 * p * 6.1 + vec2(t * 0.3, 0.0)) - 0.5)) + 0.22 * vb(ROT2 * p * 13.0) - 0.26);
+  float edge = 0.34 + 0.16 * sin(t * 0.8 + vb(p * 0.05) * 9.0), th = mix(0.42, 0.86, clamp(dm / edge, 0.0, 1.0)), foam = smoothstep(th, th + 0.1, lace) * (1.0 - smoothstep(edge * 0.8, edge * 1.3, dm)) * 0.9;
   float o = ${CITY.seaX.toFixed(1)} - p.x;
   if (o > -4.0 && o < 46.0 && p.y > -40.0 && p.y < 846.0) {
     float brk = 0.0;
     for (int i = 0; i < 2; i++) {
       float ph = t * 0.055 + float(i) * 0.5, k = fract(ph), id = floor(ph) * 7.3 + float(i) * 3.1;
-      float c = mix(36.0, -1.5, pow(k, 0.85)) + 5.0 * (vn(vec2(p.y * 0.022, id)) - 0.5) + 1.6 * (vn(vec2(p.y * 0.11, id + 4.0)) - 0.5), q = o - c;
-      float w = 1.4 + 6.5 * k, on = smoothstep(-0.6, 0.0, q) * (1.0 - smoothstep(w * 0.6, w, q)) * smoothstep(0.1, 0.4, k) * (1.0 - smoothstep(0.92, 1.0, k)) * smoothstep(0.42 - 0.3 * k, 0.62 - 0.2 * k, vn(vec2(p.y * 0.05, id + 9.0)) * 0.75 + vn(vec2(p.y * 0.3, id)) * 0.25);
+      float c = mix(36.0, -1.5, pow(k, 0.85)) + 5.0 * (vb(vec2(p.y * 0.022, id)) - 0.5) + 1.6 * (vb(vec2(p.y * 0.11, id + 4.0)) - 0.5), q = o - c;
+      float w = 1.4 + 6.5 * k, on = smoothstep(-0.6, 0.0, q) * (1.0 - smoothstep(w * 0.6, w, q)) * smoothstep(0.1, 0.4, k) * (1.0 - smoothstep(0.92, 1.0, k)) * smoothstep(0.42 - 0.3 * k, 0.62 - 0.2 * k, vb(vec2(p.y * 0.05, id + 9.0)) * 0.75 + vb(vec2(p.y * 0.3, id)) * 0.25);
       float h1 = mix(0.36, 0.84, clamp(q / w, 0.0, 1.0));
       brk = max(brk, on * smoothstep(h1, h1 + 0.12, lace));
     }
@@ -1158,7 +1163,7 @@ void main(){
   float r = length(vQ), t = vT.x;
   if (r > 1.0) discard;
   vec2 p = vW.xz;
-  float nr = 1.0 - smoothstep(12.0, 60.0, vD), lace = 0.42 * vn(p * 1.9) + 0.3 * vn(p * 5.3 + 3.7) + 0.28 * (1.0 - abs(2.0 * vn(p * 3.1 + 9.1) - 1.0)) + nr * (0.32 * (0.5 - abs(vn(p * 9.0) - 0.5)) + 0.24 * vn(p * 21.0) - 0.26);
+  float nr = 1.0 - smoothstep(12.0, 60.0, vD), lace = 0.42 * vb(p * 1.9) + 0.3 * vb(ROT2 * p * 4.7 + 3.7) + 0.28 * (1.0 - abs(2.0 * vb(ROT1 * p * 3.1 + 9.1) - 1.0)) + nr * (0.32 * (0.5 - abs(vb(ROT1 * p * 7.3) - 0.5)) + 0.24 * vb(ROT2 * p * 16.0) - 0.26);
   float ring = smoothstep(0.55, 0.8, r) * (1.0 - smoothstep(0.86, 1.0, r)), blob = 1.0 - smoothstep(0.25, 1.0, r);
   float d = mix(blob, max(ring, blob * 0.45 * (1.0 - t)), vT.z), th = mix(0.22, 0.66, t) + 0.35 * (1.0 - d);
   float a = 0.8 * vT.y * smoothstep(th, th + 0.22, lace) * d * pow(1.0 - t, 0.8);

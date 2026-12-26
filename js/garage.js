@@ -155,6 +155,18 @@ export class Garage {
     const G = this.G, f = G.focus, slots = this.data.slots;
     for (const c of G.cars.slice()) {
       if (c.kind !== 'owned' || c === G.playerCar) continue;
+      // 沉到海底的：过一会儿就捞上来，进水的车况掉一大截
+      if (c.drowned) {
+        const i = this.data.owned ? slots.indexOf(null) : -1;
+        c.sunk = c.wet > 5.9 ? (c.sunk || 0) + 1 : 0;      // 这里每 2 秒来一次
+        if (c.sunk < 5 || (c.y > -4 && G.inView(c.x, c.z, 6))) continue;
+        G.removeCar(c);
+        if (i < 0) { G.hud.toast(`你的${c.t.cn}沉到海底，捞不回来了`, 'warn'); continue; }
+        slots[i] = { type: c.type, paint: c.paint, hp: Math.round(Math.max(c.t.hp * 0.12, c.hp * 0.4)) };
+        G.hud.toast(`你的${c.t.cn}从海里捞上来，拖回车库了`);
+        G.persist();
+        continue;
+      }
       if (d2(c.x, c.z, f.x, f.z) < 300 * 300 || G.inView(c.x, c.z, 6)) continue;
       if (c.dead) { G.removeCar(c); continue; }
       const i = slots.indexOf(null);
