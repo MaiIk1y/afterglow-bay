@@ -35,8 +35,8 @@ const texture = (name, srgb) => new Promise(res => {
 });
 const [faceTex, hairTex] = await Promise.all([texture('face.jpg'), texture('hair.png')]);
 
-// ---------- 骨骼贴图：每行 22 根骨头 × 3 + 12 种颜色 + 参数 ----------
-const COLS = 80, PAL = NB * 3, PAR = 78;
+// ---------- 骨骼贴图：每行 22 根骨头 × 3 + 12 种颜色 + 参数 + 手（握多紧、手腕位置和手的大小） ----------
+const COLS = 82, PAL = NB * 3, PAR = 78;
 
 const SKIN_V = `
 attribute vec4 aBone; attribute vec4 aWgt; attribute vec4 aMisc; attribute float iRow;
@@ -58,6 +58,35 @@ vCut = par_.w > 0.0 && abs(aMisc.x - 8.0) < 0.5 ? par_.w + 0.24 * rest_.z - rest
 vUvP = uv;
 #else
 vCut = 1.0; vUvP = vec2(0.0);
+#endif
+vec3 rn_ = normal;
+#ifndef PHEAD
+{
+  // 手指整只手只有一根骨头，张开的。这里把四根手指绕着掌心卷起来：握拳、握枪、抓方向盘
+  float hw_ = 0.0, sd_ = 0.0;
+  for (int i_ = 0; i_ < 4; i_++) { if (abs(aBone[i_] - 9.0) < 0.5) { hw_ += aWgt[i_]; sd_ = -1.0; } else if (abs(aBone[i_] - 13.0) < 0.5) { hw_ += aWgt[i_]; sd_ = 1.0; } }
+  if (hw_ > 0.7) {
+    vec4 gp_ = ROW(80), hj_ = ROW(81);
+    float g_ = sd_ > 0.0 ? gp_.y : gp_.x;
+    if (g_ > 0.01) {
+      vec3 mx_ = vec3(sd_, 1.0, 1.0), F_ = vec3(0.197, -0.954, 0.2225) * mx_, N_ = vec3(0.920, 0.102, -0.377) * mx_, T_ = vec3(0.338, 0.279, 0.899) * mx_, J_ = hj_.xyz * mx_;
+      vec3 d_ = (rest_ - J_) / hj_.w, q_ = vec3(dot(d_, F_), dot(d_, N_), dot(d_, T_)), n_ = vec3(dot(normal, F_), dot(normal, N_), dot(normal, T_)), o_ = q_, m_ = n_;
+      if (q_.z > 0.027) {
+        // 大拇指：握拳时横过来压在手指外面
+        float w_ = smoothstep(0.035, 0.075, q_.x) * gp_.z, a_ = 1.12 * w_, c_ = cos(a_), s_ = sin(a_); vec3 b_ = vec3(0.045, 0.008, 0.030), k_ = normalize(cross(vec3(0.985, 0.14, 0.10), vec3(0.45, 0.52, -0.68))), v_ = q_ - b_;
+        o_ = b_ + v_ * c_ + cross(k_, v_) * s_ + k_ * dot(k_, v_) * (1.0 - c_); m_ = n_ * c_ + cross(k_, n_) * s_ + k_ * dot(k_, n_) * (1.0 - c_);
+      } else {
+        float f0_ = 0.088 + 0.35 * min(q_.z, 0.015), s_ = q_.x - f0_;
+        if (s_ > 0.0) {
+          float r_ = mix(0.0245, 0.0200, gp_.z), al_ = atan(13.2 * s_), t_ = min((q_.y - 6.6 * s_ * s_) * cos(al_), r_ * 0.75), th_ = (s_ + t_ * sin(al_)) / r_, e_ = th_ - al_;
+          o_ = vec3(f0_ + (r_ - t_) * sin(th_), r_ - (r_ - t_) * cos(th_), q_.z); m_ = vec3(n_.x * cos(e_) - n_.y * sin(e_), n_.x * sin(e_) + n_.y * cos(e_), n_.z);
+        }
+      }
+      q_ = mix(q_, o_, g_); n_ = normalize(mix(n_, m_, g_));
+      rest_ = J_ + (F_ * q_.x + N_ * q_.y + T_ * q_.z) * hj_.w; rn_ = F_ * n_.x + N_ * n_.y + T_ * n_.z;
+    }
+  }
+}
 #endif`;
 const SKIN_P = 'transformed = vec3(dot(k0_, vec4(rest_, 1.0)), dot(k1_, vec4(rest_, 1.0)), dot(k2_, vec4(rest_, 1.0)));';
 
@@ -160,7 +189,7 @@ void main() {`)
       .replace('#include <beginnormal_vertex>', `${SKIN_M}
 vReg = aMisc.x; vAO = aMisc.y / 200.0; vRest = rest_; vRN = normal; vAcc = par2_;
 vCol = ROW(${PAL} + int(aMisc.x + 0.5));
-vec3 objectNormal = normalize(vec3(dot(k0_.xyz, normal), dot(k1_.xyz, normal), dot(k2_.xyz, normal)));`)
+vec3 objectNormal = normalize(vec3(dot(k0_.xyz, rn_), dot(k1_.xyz, rn_), dot(k2_.xyz, rn_)));`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 ${SKIN_P}`);
     sh.fragmentShader = sh.fragmentShader
@@ -288,7 +317,7 @@ export class People {
   // 换外观：把 12 种颜色、花纹、头和帽子的位置算好存在人身上，每帧直接抄进贴图
   paint(ch) {
     const L = (ch.look = fullLook(ch.look)), B = this.bodies[L.outfit] || this.bodies[L.female ? 'f_tee' : 'm_tee'], H = this.heads[L.head];
-    const sx = L.head[0], q = (ch.ink = new Float32Array(14 * 4));
+    const sx = L.head[0], q = (ch.ink = new Float32Array(16 * 4));
     const sole = L.shoes === 0x111113 || L.outfit === 'm_suit' ? 0x141312 : L.outfit === 'm_shirt' ? 0x2a211a : L.sole ?? (/m_|f_tee|f_shorts|f_jacket/.test(L.outfit) ? 0xdedcd4 : 0x3a2f28);
     const pal = [[L.skin], [L.shirt, L.pat], [L.pants, L.pat2], [L.shoes], [sole], [L.acc, L.pat3], [L.belt], [0xb4b2ac], [L.hair], [L.hatC], [0xffffff], L.tights ? [L.tights, 'heather'] : [L.skin]];
     pal.forEach(([c, p], i) => { const k = lin(c ?? 0x808080); q[i * 4] = k.r; q[i * 4 + 1] = k.g; q[i * 4 + 2] = k.b; q[i * 4 + 3] = PAT[p] || 0; });
@@ -299,6 +328,7 @@ export class People {
     q[o] = dx; q[o + 1] = dy; q[o + 2] = dz; q[o + 3] = L.hat ? line[0] + dy - 0.24 * dz + 0.006 : 0;
     const a = lin(L.accent);
     q[o + 4] = a.r; q[o + 5] = a.g; q[o + 6] = a.b; q[o + 7] = jb[13];
+    q[60] = jb[39]; q[61] = jb[40]; q[62] = jb[41]; q[63] = L.female ? 0.82 : 1;     // 右手腕的位置（左手镜像）、手的大小
     ch.body = B; ch.head = H; ch.hat = L.hat ? this.hats[sx][L.hat] : null;
     ch.hs = L.female ? L.height / 0.925 : L.height;
   }
@@ -311,7 +341,8 @@ export class People {
     if (cam) { fr.setFromProjectionMatrix(this.pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); zoom = Math.tan(cam.fov * Math.PI / 360) / 0.6; }
     let n = 0, nb = 0;
     for (const ch of chars) {
-      if (ch.slot < 0 || !ch.visible || n >= this.max) continue;
+      ch.gunOn = false;
+      if (ch.slot < 0 || !ch.visible || ch.hideBody || n >= this.max) continue;
       const seated = ch.state === 'seated' && ch.car, o = seated ? ch.car : ch;
       let d = 5;
       if (cam) {
@@ -326,6 +357,7 @@ export class People {
       const row = n++, off = row * COLS * 4;
       poseChar(ch, ch.body, D, off, now, dt);
       D.set(ch.ink, off + PAL * 4);
+      const A = ch.anim, h = off + 320; D[h] = A.gl; D[h + 1] = A.gr; D[h + 2] = A.fold;
       if (!seated && ch.grounded && d < 70) nb = this.ground(ch, nb);
       const add = m => { m.rows[m.n++] = row; };
       add(ch.body.lod[lod]);

@@ -139,7 +139,7 @@ function gait(v) {
 }
 
 // ---------- 每个人记住的平滑量 ----------
-const newAnim = () => ({ v: 0, wave: 0, air: 0, grab: 0, down: 0, crouch: 0, seed: Math.random(), turn: 0, h: null, swim: 0, prone: 0, climb: 0 });
+const newAnim = () => ({ gl: 0, gr: 0, fold: 0, hold: 0, aimk: 0, fight: 0, relw: 0, v: 0, wave: 0, air: 0, grab: 0, down: 0, crouch: 0, seed: Math.random(), turn: 0, h: null, swim: 0, prone: 0, climb: 0 });
 
 // 静止站立的几种站法：身体重心偏向哪条腿、手怎么放
 function spineTo(pitch, yaw, roll, chest) {
@@ -200,22 +200,27 @@ function solve(ch, A, t, seat) {
   const pitch = lerp(0.0, lerp(0.05, 0.13 + 0.02 * clamp(v - 3.5, 0, 3), run), k);
   const pyaw = lerp(-shift * 0.04, -lerp(0.085, 0.12, run) * cos(a2), k);
   const roll = lerp(shift * 0.055, lerp(0.055, 0.05, run) * mid, k) * (female ? 1.25 : 1);
+  const q_ = armPrep(ch, A), aw = q_.aim, py_ = pyaw * (1 - aw * 0.6) + aw * (q_.ay * 0.38 + q_.st * 0.4) + q_.tw * 0.35;
   P[0] = px; P[1] = py; P[2] = pz;
-  eul(L, pitch * 0.6, pyaw, roll);
+  eul(L, pitch * 0.6, py_, roll);
   // 爬起来、下蹲：胯往后往下坐
   const cr = A.crouch;
-  if (cr > 0.001) { P[1] -= 0.42 * cr; P[2] -= 0.18 * cr; eul(L, pitch * 0.6 + 0.35 * cr, pyaw, roll); }
+  if (cr > 0.001) { P[1] -= 0.42 * cr; P[2] -= 0.18 * cr; eul(L, pitch * 0.6 + 0.35 * cr, py_, roll); }
   for (let q = 0; q < 9; q++) R[q] = L[q];
   chest.p = pitch + still * (0.02 + 0.010 * breathe) + 0.75 * cr;
   chest.y = lerp(shift * 0.03 + 0.03 * slow, lerp(0.10, 0.22, run) * cos(a2 - 0.25), k);
   chest.r = lerp(-shift * 0.03, -lerp(0.018, 0.03, run) * mid, k);
-  spineTo(pitch * 0.6 + 0.35 * cr, pyaw, roll, chest);
+  chest.p = lerp(chest.p, pitch * 0.5 + 0.09 - q_.ap * 0.42, aw) + q_.lean;
+  chest.y = lerp(chest.y, q_.ay + q_.st, aw) + q_.tw;
+  chest.r = lerp(chest.r, chest.r * 0.4, aw);
+  spineTo(pitch * 0.6 + 0.35 * cr, py_, roll, chest);
   // 头：不跟着身体晃，偶尔转头看看
   const look = still * (0.28 * sm(0.55, 0.95, abs(slow)) * Math.sign(slow)) + A.turn;
   // 趴着游的时候抬头看前面
   const hd = sw_ * pr_;
-  face(BI.neck, BI.spine3, lerp(chest.p * 0.6 - 0.02, -0.5, hd), lerp(chest.y, look, 0.5), chest.r * 0.4);
-  face(BI.head, BI.neck, lerp(chest.p * 0.22 + 0.02 * slow2 * still, -0.85, hd), look, 0);
+  const hy_ = lerp(look, q_.ay, max(aw, q_.fw)), hr_ = aw * q_.cheek;
+  face(BI.neck, BI.spine3, lerp(lerp(chest.p * 0.6 - 0.02, -0.5, hd), 0.16 + q_.cheek * 0.9 - q_.ap * 0.7, aw), lerp(chest.y, hy_, 0.5), chest.r * 0.4 + hr_ * 0.6);
+  face(BI.head, BI.neck, lerp(lerp(chest.p * 0.22 + 0.02 * slow2 * still, -0.85, hd), 0.10 * q_.cheek * 5 - q_.ap * 0.95, aw), hy_, hr_);
 
   // ---- 腿 ----
   for (const sd of [1, -1]) {
@@ -282,6 +287,7 @@ function solve(ch, A, t, seat) {
       swingTo(sd, A.wave, -0.62, 0.62, 0.28, -0.10 + q, 1.0, 0.18);
     }
   }
+  if (q_.on) armed(ch, A, t, run, k);
 }
 const u_ = (g, u) => u > g.D;
 // 把手臂从当前姿势扳到指定方向（上臂方向、前臂方向），a = 0..1 过渡
@@ -295,6 +301,184 @@ function swingTo(sd, a, ux, uy, uz, fx, fy, fz) {
   const ex = fx / n2 - ux / n1, ey = fy / n2 - uy / n1, ez = fz / n2 - uz / n1;
   ik(o, o + 1, o + 2, wx, wy, wz, lerp(0, ex, a), lerp(0, ey, a), lerp(1, ez, a), -1);
   turn(o + 2, o + 1, -0.1, 0, 0);
+}
+
+// ---------- 拿武器、瞄准、挥棍、出拳、投掷 ----------
+// 先算右手（或者武器）该在哪、朝哪，反推手臂；武器永远贴在右手里，左手再去够武器上的位置。
+// 静止姿势下手掌的三个方向（右手）：腕到指根、掌心朝向、拇指一侧；左手左右镜像
+const HF = [0.197, -0.954, 0.2225], HP = [0.920, 0.102, -0.377], HT = [0.338, 0.279, 0.899], GF = 0.080, GP = 0.026;
+const TG = new Float64Array(9);
+export const GUN = new Float64Array(12);      // 武器在人的坐标系里：原点、左、上、前
+const q_ = { on: false, aim: 0, ay: 0, ap: 0, st: 0, tw: 0, lean: 0, cheek: 0, fw: 0, key: null, kw: 0 };
+// 关键帧：时刻、右手掌心位置、武器（拇指）方向、指根方向、胸口转多少
+const KEYS = {
+  bat: [[0, -0.12, 1.08, 0.30, 0.35, 0.80, 0.30, 0.2, -0.3, 0.9, 0], [0.30, -0.24, 1.44, 0.06, -0.30, 0.74, -0.60, -0.60, 0.35, 0.70, -0.85], [0.46, -0.10, 1.24, 0.46, -0.84, 0.10, 0.52, 0.52, -0.10, 0.84, -0.20],
+    [0.56, 0.08, 1.20, 0.50, -0.12, 0.05, 0.99, 0.94, -0.10, 0.30, 0.30], [0.72, 0.28, 1.26, 0.30, 0.88, 0.30, -0.15, 0.25, -0.20, 0.94, 0.85], [1, -0.12, 1.08, 0.30, 0.35, 0.80, 0.30, 0.2, -0.3, 0.9, 0]],
+  knife: [[0, -0.20, 1.16, 0.28, 0.10, 0.75, 0.65, 0.1, -0.6, 0.8, 0], [0.26, -0.36, 1.46, 0.10, -0.25, 0.92, 0.25, -0.2, -0.3, 0.92, -0.55], [0.46, -0.02, 1.32, 0.60, -0.45, 0.25, 0.86, 0.80, -0.2, 0.55, 0.25],
+    [0.64, 0.24, 1.08, 0.38, 0.55, -0.10, 0.82, 0.60, -0.55, -0.50, 0.55], [1, -0.20, 1.16, 0.28, 0.10, 0.75, 0.65, 0.1, -0.6, 0.8, 0]],
+  punch: [[0, -0.12, 1.36, 0.27, 0.45, 0.75, -0.40, 0.10, 0.45, 0.88, 0], [0.16, -0.17, 1.34, 0.20, 0.45, 0.75, -0.40, 0.10, 0.35, 0.92, -0.20], [0.38, -0.01, 1.45, 0.66, 0.98, 0.10, 0.0, 0.05, 0.0, 1.0, 0.62], [0.50, 0.0, 1.44, 0.64, 0.98, 0.10, 0.0, 0.05, 0.0, 1.0, 0.55], [1, -0.12, 1.36, 0.27, 0.45, 0.75, -0.40, 0.10, 0.45, 0.88, 0]],
+  throw: [[0, -0.18, 1.10, 0.25, 0.3, 0.6, 0.6, 0.1, -0.4, 0.9, 0], [0.34, -0.34, 1.56, -0.22, 0.55, -0.45, -0.60, -0.3, 0.80, -0.50, -0.75], [0.52, -0.20, 1.80, 0.26, 0.80, 0.30, 0.10, 0.0, 0.55, 0.83, 0.10], [0.70, 0.04, 1.30, 0.55, 0.80, 0.30, 0.30, 0.1, -0.60, 0.80, 0.50], [1, -0.18, 1.10, 0.25, 0.3, 0.6, 0.6, 0.1, -0.4, 0.9, 0]],
+};
+const K_ = new Float64Array(11);
+function keyAt(L, u) {
+  let i = 0;
+  while (i < L.length - 2 && L[i + 1][0] < u) i++;
+  const a = L[i], b = L[i + 1], e = sm(a[0], b[0], u);
+  for (let q = 0; q < 11; q++) K_[q] = lerp(a[q], b[q], e);
+  return K_;
+}
+const wrap = a => a - 2 * PI * Math.round(a / (2 * PI));
+// 躯干要怎么配合：瞄准方向（相对两脚的朝向）、侧身多少、挥击时胸口怎么转
+function armPrep(ch, A) {
+  const wp = ch.wp, H = wp && wp.hold, out = (1 - A.swim) * (1 - A.down) * (1 - A.climb);
+  q_.wl = 0;
+  q_.on = out > 0.01 && (A.hold > 0.01 || A.fight > 0.01 || ch.atk > 0);
+  q_.aim = q_.on && H ? A.aimk * A.hold * out : 0;
+  q_.ay = q_.on && (q_.aim > 0 || A.fight > 0.01) ? clamp(wrap((ch.aimH ?? ch.h) - ch.h), -1.7, 1.7) : 0; q_.ap = ch.aimP || 0;
+  q_.st = H && H.cls === 'long' ? -0.60 : H && H.cls === 'launcher' ? -0.30 : 0; q_.cheek = H && H.cls === 'long' ? 0.20 : 0;
+  q_.tw = 0; q_.lean = 0; q_.key = null; q_.kw = 0; q_.fw = A.fight * out;
+  if (q_.on && ch.atk > 0) {
+    const L = KEYS[ch.atkK];
+    if (L) { const s = ch.atkHand > 0 ? -1 : 1, K = keyAt(L, ch.atk); q_.key = L; q_.kw = out * sm(0, 0.12, ch.atk) * (1 - sm(0.82, 1, ch.atk)); q_.tw = s * K[10] * q_.kw; q_.lean = 0.10 * q_.kw * sm(0.2, 0.5, ch.atk); }
+  }
+  if (q_.on) { q_.tw += q_.fw * (1 - q_.kw) * -0.28; q_.lean += q_.fw * 0.10; }
+  return q_;
+}
+// 静止姿势里的一个点，跟着胸口走
+const C_ = [0, 0, 0];
+function onChest(x, y, z) {
+  const s = J[22] / 1.425; x = x * s - J[9]; y = y * s - J[10]; z = z * s - J[11];
+  C_[0] = P[9] + R[27] * x + R[28] * y + R[29] * z; C_[1] = P[10] + R[30] * x + R[31] * y + R[32] * z; C_[2] = P[11] + R[33] * x + R[34] * y + R[35] * z;
+  return C_;
+}
+const chestDir = (x, y, z) => { C_[0] = R[27] * x + R[28] * y + R[29] * z; C_[1] = R[30] * x + R[31] * y + R[32] * z; C_[2] = R[33] * x + R[34] * y + R[35] * z; return C_; };
+// 把一只手的掌心放到 c，指根朝 f，掌心朝 p；w 是从原来的姿势过渡多少；e 是手肘的反方向
+function handAt(sd, c, f, p, w, ex, ey, ez) {
+  let l = Math.hypot(f[0], f[1], f[2]) || 1; const f0 = f[0] / l, f1 = f[1] / l, f2 = f[2] / l;
+  const d = p[0] * f0 + p[1] * f1 + p[2] * f2; let p0 = p[0] - d * f0, p1 = p[1] - d * f1, p2 = p[2] - d * f2; l = Math.hypot(p0, p1, p2) || 1; p0 /= l; p1 /= l; p2 /= l;
+  const k = sd > 0 ? 1 : -1, t0 = k * (p1 * f2 - p2 * f1), t1 = k * (p2 * f0 - p0 * f2), t2 = k * (p0 * f1 - p1 * f0), m = sd > 0 ? -1 : 1;
+  for (let q = 0; q < 3; q++) { const s = q ? 1 : m; TG[q] = f0 * HF[q] * s + p0 * HP[q] * s + t0 * HT[q] * s; TG[3 + q] = f1 * HF[q] * s + p1 * HP[q] * s + t1 * HT[q] * s; TG[6 + q] = f2 * HF[q] * s + p2 * HP[q] * s + t2 * HT[q] * s; }
+  const o = sd > 0 ? BI.clavL : BI.clavR, h = o + 3, H = h * 3;
+  ik(o + 1, o + 2, h, lerp(P[H], c[0] - f0 * GF - p0 * GP, w), lerp(P[H + 1], c[1] - f1 * GF - p1 * GP, w), lerp(P[H + 2], c[2] - f2 * GF - p2 * GP, w), ex * w, ey * w, lerp(1, ez, w), -1);
+  turn(h, o + 2, -0.12, 0, -sd * 0.06);
+  // 手的朝向：过渡后重新正交
+  const r = h * 9; for (let q = 0; q < 9; q++) TG[q] = lerp(R[r + q], TG[q], w);
+  let ax = TG[0], ay = TG[3], az = TG[6], bx = TG[1], by = TG[4], bz = TG[7]; l = Math.hypot(ax, ay, az) || 1; ax /= l; ay /= l; az /= l;
+  const e = ax * bx + ay * by + az * bz; bx -= e * ax; by -= e * ay; bz -= e * az; l = Math.hypot(bx, by, bz) || 1; bx /= l; by /= l; bz /= l;
+  R[r] = ax; R[r + 3] = ay; R[r + 6] = az; R[r + 1] = bx; R[r + 4] = by; R[r + 7] = bz; R[r + 2] = ay * bz - az * by; R[r + 5] = az * bx - ax * bz; R[r + 8] = ax * by - ay * bx;
+}
+// 武器跟着右手：握把的倾角是 tilt
+function gunFrame(tilt) {
+  const r = 13 * 9, c = cos(tilt), s = sin(tilt), v = (H, k) => R[r + k * 3] * H[0] + R[r + k * 3 + 1] * H[1] + R[r + k * 3 + 2] * H[2];
+  for (let k = 0; k < 3; k++) {
+    const f = v(HF, k), p = v(HP, k), t = v(HT, k);
+    GUN[k] = P[39 + k] + f * GF + p * GP; GUN[3 + k] = p; GUN[6 + k] = c * t - s * f; GUN[9 + k] = s * t + c * f;
+  }
+}
+const V1 = [0, 0, 0], V2 = [0, 0, 0], V3 = [0, 0, 0];
+const gunPt = (v, x, y, z, hs, o) => { for (let k = 0; k < 3; k++) o[k] = GUN[k] + (GUN[3 + k] * v[0] + GUN[6 + k] * v[1] + GUN[9 + k] * v[2]) / hs + GUN[3 + k] * x + GUN[6 + k] * y + GUN[9 + k] * z; return o; };
+const gunDir = (v, o) => { for (let k = 0; k < 3; k++) o[k] = GUN[3 + k] * v[0] + GUN[6 + k] * v[1] + GUN[9 + k] * v[2]; return o; };
+const D_ = [0, 0, 0], U_ = [0, 0, 0], O_ = [0, 0, 0];
+const mix3 = (a, b, t) => { a[0] = lerp(a[0], b[0], t); a[1] = lerp(a[1], b[1], t); a[2] = lerp(a[2], b[2], t); };
+const set3 = (a, x, y, z) => { a[0] = x; a[1] = y; a[2] = z; return a; };
+
+function armed(ch, A, t, run, k) {
+  const wp = ch.wp, H = wp && wp.hold, hs = ch.hs, out = (1 - A.swim) * (1 - A.down) * (1 - A.climb), w = A.hold * out, aim = A.aimk, ay = q_.ay, ap = q_.ap, cls = H ? H.cls : 'fist';
+  const kick = ch.kick || 0, rel = ch.rel > 0 && ch.rel < 1 ? ch.rel : 0, rw = A.relw;
+  const ca = cos(ay), sa = sin(ay), hold2 = cls === 'long' || cls === 'launcher';
+  // 瞄准方向
+  const e = ap + 0.045 * kick, ce = cos(e); set3(D_, sa * ce, sin(e), ca * ce); set3(U_, -sin(e) * sa, ce, -sin(e) * ca);
+  let wr = 0;            // 右手离开自然摆臂的程度
+  if (cls === 'pistol') {
+    wr = w * max(aim, rw * 0.8);
+    // 举到眼前，两臂伸直
+    const h = 15; O_[0] = P[h] + R[45] * -0.028 + R[46] * 0.075 + R[47] * 0.10; O_[1] = P[h + 1] + R[48] * -0.028 + R[49] * 0.075 + R[50] * 0.10; O_[2] = P[h + 2] + R[51] * -0.028 + R[52] * 0.075 + R[53] * 0.10;
+    const fw = 0.375 - 0.03 * kick, sy = H.sight / hs; for (let q = 0; q < 3; q++) O_[q] += D_[q] * fw - U_[q] * sy;
+    if (rw) { const c = onChest(-0.06, 1.30, 0.36); mix3(O_, c, rw * 0.8); const d = chestDir(0.35, 0.42, 0.84); mix3(D_, d, rw * 0.8); }
+  } else if (hold2) {
+    wr = w;
+    const lo = cls === 'launcher';
+    // 枪托抵肩（火箭筒是扛在肩上）
+    let c = lo ? onChest(-0.150, 1.505, 0.035) : onChest(-0.112, 1.490, 0.098);
+    for (let q = 0; q < 3; q++) O_[q] = c[q] - (U_[q] * H.butt[0] + D_[q] * H.butt[1]) / hs - D_[q] * 0.030 * kick;
+    const rd = (1 - aim) * (1 - rw), rn = rd * run * 0.999;
+    if (rd > 0.001) {
+      // 没瞄准：枪口朝左下方斜端着；跑起来横在胸前
+      c = lo ? chestDir(0.10, 0.26, 0.96) : chestDir(lerp(0.56, 0.66, run), lerp(-0.60, 0.50, run), lerp(0.57, 0.56, run)); set3(V1, c[0], c[1], c[2]);
+      if (lo) { c = onChest(-0.150, 1.505, 0.035); const uy = 0.96; for (let q = 0; q < 3; q++) V2[q] = c[q] - (U_[q] * H.butt[0] * uy + V1[q] * H.butt[1]) / hs; } else { c = onChest(lerp(-0.17, -0.16, run), lerp(1.14, 1.10, run), lerp(0.20, 0.24, run)); set3(V2, c[0], c[1], c[2]); }
+      mix3(D_, V1, rd); mix3(O_, V2, rd); mix3(U_, chestDir(lo ? 0 : 0.10, 1, 0.1), rd);
+    }
+    if (rw && !lo) { c = chestDir(0.42, 0.30, 0.86); mix3(D_, c, rw); c = onChest(-0.13, 1.20, 0.24); mix3(O_, c, rw); mix3(U_, chestDir(-0.45, 0.9, 0), rw); }
+    if (rw && lo) { c = chestDir(0.30, -0.30, 0.9); mix3(D_, c, rw * 0.7); }
+  }
+  // 换武器：手到腰后面去一下
+  const sp = ch.swap > 0 ? sin(PI * clamp(ch.swap, 0, 1)) : 0;
+  // 近战、投掷、出拳
+  const fw = q_.fw * (cls === 'pistol' || hold2 ? 0 : 1), kw = q_.kw, K = kw > 0 ? keyAt(q_.key, ch.atk) : null, mir = ch.atkHand > 0;
+  const place = (sd, c, tx, ty, tz, fx, fy, fz, a) => {   // 按拇指方向、指根方向摆手（挥击用的坐标朝着目标）
+    const s = sd > 0 ? -1 : 1, x = c[0] * s, X = x * ca + c[2] * sa, Z = -x * sa + c[2] * ca; set3(V1, X, c[1] * J[22] / 1.425, Z);
+    set3(V2, s * fx * ca + fz * sa, fy, -s * fx * sa + fz * ca); const T0 = s * tx * ca + tz * sa, T1 = ty, T2 = -s * tx * sa + tz * ca;
+    // 掌心 = 拇指 × 指根（左手反过来）
+    const j = sd > 0 ? -1 : 1; set3(V3, j * (T1 * V2[2] - T2 * V2[1]), j * (T2 * V2[0] - T0 * V2[2]), j * (T0 * V2[1] - T1 * V2[0]));
+    handAt(sd, V1, V2, V3, a, sd > 0 ? -0.45 : 0.45, 0.8, 0.2);
+  };
+  const c3 = [0, 0, 0];
+  if (wr > 0.001) {
+    // 右手握把：由武器的朝向倒推手的朝向
+    const g = H.tilt, cg = cos(g), sg = sin(g); let l = Math.hypot(D_[0], D_[1], D_[2]) || 1; D_[0] /= l; D_[1] /= l; D_[2] /= l;
+    set3(V1, U_[1] * D_[2] - U_[2] * D_[1], U_[2] * D_[0] - U_[0] * D_[2], U_[0] * D_[1] - U_[1] * D_[0]); l = Math.hypot(V1[0], V1[1], V1[2]) || 1; V1[0] /= l; V1[1] /= l; V1[2] /= l;
+    set3(U_, D_[1] * V1[2] - D_[2] * V1[1], D_[2] * V1[0] - D_[0] * V1[2], D_[0] * V1[1] - D_[1] * V1[0]);
+    set3(V2, cg * D_[0] - sg * U_[0], cg * D_[1] - sg * U_[1], cg * D_[2] - sg * U_[2]);
+    if (sp) { const c = onChest(-0.22, 0.98, -0.06); mix3(O_, c, sp * 0.9); }
+    handAt(-1, O_, V2, V1, wr, 0.62, 0.76, 0.15);
+  } else if (cls === 'bat' && fw < 0.02 && !kw) {
+    const a = w * (1 - 0.95 * sp); chestDir(-0.10, 0.80, -0.60); set3(U_, C_[0], C_[1], C_[2]); onChest(-0.235, 1.10, 0.235); set3(O_, C_[0], C_[1], C_[2]); const f = chestDir(0.30, 0.55, 0.78); set3(D_, f[0], f[1], f[2]);
+    // 掌心 = 拇指 × 指根
+    set3(V3, U_[1] * D_[2] - U_[2] * D_[1], U_[2] * D_[0] - U_[0] * D_[2], U_[0] * D_[1] - U_[1] * D_[0]); handAt(-1, O_, D_, V3, a, 0.5, 0.8, 0.5);
+  } else if (fw * (1 - kw) > 0.001) {
+    // 拳脚架势：两只手护在身前
+    const b = sin(t * 5 + A.seed * 9) * 0.012, kn = cls === 'knife';
+    if (kn) place(-1, set3(c3, -0.18, 1.18 + b, 0.32), 0.10, 0.70, 0.70, 0.1, -0.6, 0.8, fw * (1 - kw));
+    else if (cls === 'bat') place(-1, set3(c3, -0.20, 1.34 + b, 0.18), -0.10, 0.92, -0.35, -0.2, 0.2, 0.95, fw * (1 - kw));
+    else if (cls === 'fist') place(-1, set3(c3, -0.12, 1.36 + b, 0.27), 0.45, 0.75, -0.40, 0.10, 0.45, 0.88, fw * (1 - kw));
+  } else if (sp) { const c = onChest(-0.20, 0.98, -0.10); handAt(-1, c, [0, -0.8, -0.6], [0.9, 0, 0.3], sp * 0.8 * out, 0.6, 0.3, 0.9); }
+  if (K && !mir) place(-1, set3(c3, K[1], K[2], K[3]), K[4], K[5], K[6], K[7], K[8], K[9], kw);
+  if (H) gunFrame(H.tilt); else GUN.fill(0);
+  // ---- 左手 ----
+  let wl = 0;
+  if (cls === 'pistol') wl = w * sm(0.25, 0.9, max(aim, rw)) * (1 - sp);
+  else if (hold2) wl = w * (1 - sp);
+  else if (cls === 'bat') wl = w * max(fw, kw) * (1 - sp);
+  q_.wl = wl;
+  if (wl > 0.001) {
+    if (cls === 'bat') { gunDir([0, 0, 1], V2); gunDir([-1, 0, 0], V3); handAt(1, gunPt([0, -0.088, 0], 0, 0, 0, hs, V1), V2, V3, wl, -0.4, 0.85, 0.2); }
+    else {
+      const Lh = H.left; gunPt(Lh.p, 0, 0, 0, hs, V1); gunDir(Lh.f, V2); gunDir(Lh.n, V3);
+      if (rel || rw > 0.01) reload(ch, H, rel || 0.9999, rw, hs);
+      handAt(1, V1, V2, V3, wl, -0.45, 0.88, 0.1);
+    }
+  } else if (fw * (1 - (mir ? kw : 0)) > 0.001 && (cls === 'fist' || cls === 'knife')) {
+    const b = sin(t * 5 + 1.3 + A.seed * 9) * 0.012; place(1, set3(c3, cls === 'knife' ? -0.17 : -0.10, 1.38 + b, 0.36), 0.45, 0.75, -0.40, 0.10, 0.45, 0.88, fw * (1 - (mir ? kw : 0)));
+  }
+  if (K && mir) place(1, set3(c3, K[1], K[2], K[3]), K[4], K[5], K[6], K[7], K[8], K[9], kw);
+  if (K && ch.atkK === 'throw') { const c = onChest(0.26, 1.36, 0.42); handAt(1, c, [0.3, 0.3, 0.9], [-0.4, -0.9, 0], kw * (1 - sm(0.5, 0.75, ch.atk)), -0.5, 0.8, 0.1); }
+}
+// 换弹：左手离开护木，拔下弹匣、到腰间拿新的、插回去、拉一下枪机。V1 V2 V3 是左手的位置和朝向
+const RL = [[0, 0], [0.12, 1], [0.20, 1], [0.36, 2], [0.42, 2], [0.56, 1], [0.64, 1], [0.76, 3], [0.86, 4], [1, 0]], A0 = [0, 0, 0], A1 = [0, 0, 0];
+function reload(ch, H, u, rw, hs) {
+  const cyc = ch.relN || 0;
+  const pt = (k, o) => {
+    if (k === 0) return set3(o, V1[0], V1[1], V1[2]);
+    if (k === 1) return gunPt(H.mag, 0, 0, 0, hs, o);
+    if (k === 2) { const c = onChest(0.20, 0.98, 0.10); return set3(o, c[0], c[1], c[2]); }
+    return gunPt(k === 3 ? H.bolt : [H.bolt[0], H.bolt[1], H.bolt[2] - 0.05], 0, 0, 0, hs, o);
+  };
+  if (cyc) {        // 一发一发往里塞
+    const a = u * cyc, f = a - Math.floor(a), b = 0.5 - 0.5 * cos(2 * PI * f); pt(1, A0); pt(2, A1); mix3(A0, A1, b * 0.75); mix3(V1, A0, rw);
+  } else {
+    let i = 0; while (i < RL.length - 2 && RL[i + 1][0] < u) i++;
+    pt(RL[i][1], A0); pt(RL[i + 1][1], A1); mix3(A0, A1, sm(RL[i][0], RL[i + 1][0], u)); set3(V1, A0[0], A0[1], A0[2]);
+  }
 }
 
 // 坐在车里。s：{ hipY, rake, floor, wheel: [x, y, z, 倾角] | null, steer }，都换算到以座椅参考点为原点、除过身高比例
@@ -404,6 +588,12 @@ export function poseChar(ch, body, data, off, t, dt) {
   A.swim += ((ch.swim && !seated && ch.state !== 'down' ? 1 : 0) - A.swim) * damp(7);
   A.prone += ((ch.swim ? sm(0.5, 1.5, ch.speed) : 0) - A.prone) * damp(4);
   A.climb += ((ch.climbT !== undefined && ch.climbT < 1 ? 1 : 0) - A.climb) * damp(12);
+  A.hold += ((ch.wp && !seated ? 1 : 0) - A.hold) * damp(16);
+  A.aimk += ((ch.aiming ? 1 : 0) - A.aimk) * damp(ch.aiming ? 15 : 8);
+  A.fight += ((ch.fightT > 0 ? 1 : 0) - A.fight) * damp(9);
+  A.relw += ((ch.rel > 0 && (ch.relN || ch.rel < 0.86) ? 1 : 0) - A.relw) * damp(12);
+  if (ch.kick) ch.kick = ch.kick < 0.01 ? 0 : ch.kick * Math.exp(-13 * dt);
+  ch.gunOn = false;
   A.crouch = ch.state !== 'down' && ch.fall ? Math.pow(sin(min(PI / 2, abs(ch.fall)) * 2), 0.8) || 0 : 0;
   if (seated) {
     const car = ch.car, cm = car.mesh;
@@ -439,9 +629,23 @@ export function poseChar(ch, body, data, off, t, dt) {
     if (pr + sway > 0.001) { const b = 0.93 * sf * A.swim; m[3] -= s * b; m[11] -= c * b; m[7] += (lerp(0.93, 1.18, pr) - 0.93 * cf) * A.swim; }
     solve(ch, A, t, null);
     feet(m);
+    // 武器的世界矩阵（按列；武器不跟着身高缩放）
+    if (ch.wp && ch.wp.hold && q_.on && A.hold * (1 - A.swim) * (1 - A.climb) > 0.35) {
+      const g = ch.gunM || (ch.gunM = new Float32Array(16)); g[15] = 1; ch.gunOn = true;
+      for (let r = 0; r < 3; r++) {
+        const a = m[r * 4], b = m[r * 4 + 1], c = m[r * 4 + 2];
+        for (let q = 0; q < 3; q++) g[q * 4 + r] = (a * GUN[3 + q * 3] + b * GUN[4 + q * 3] + c * GUN[5 + q * 3]) / hs;
+        g[12 + r] = a * GUN[0] + b * GUN[1] + c * GUN[2] + m[r * 4 + 3];
+      }
+    }
   }
+  // 手握多紧：方向盘、枪、棍子、拳头；跑步时松松地握着
+  const cls = ch.wp && ch.wp.hold ? ch.wp.hold.cls : '', fist = A.fight > 0.4 || (ch.atk > 0 && ch.atkK !== 'throw'), idle = seated ? (seat_.wheel ? 0.9 : 0.12) : A.swim > 0.5 ? 0 : 0.14 + 0.45 * sm(2, 4.2, A.v), free = cls === 'throw' && ch.atkK === 'throw' && ch.atk > 0.52;
+  const gr = seated ? idle : max(idle, free ? 0 : A.hold, fist ? 1 : 0), gl = seated ? idle : max(idle, q_.wl * 0.9, fist && !hold2_(cls) ? 1 : 0), kg = damp(16);
+  A.gr += (gr - A.gr) * kg; A.gl += (gl - A.gl) * kg; A.fold += ((!seated && (cls === 'bat' || cls === 'knife' || (fist && !cls)) ? 1 : 0) - A.fold) * kg;
   write(data, off, m);
 }
+const hold2_ = c => c === 'long' || c === 'launcher' || c === 'pistol';
 // 建模时座椅的参考位置（车按车型长宽缩放过，方向盘跟着座椅走）
 const SEAT0 = { sedan: -0.12, hatch: -0.04, suv: -0.02, muscle: -0.3, pickup: 0, van: 1.0, sports: -0.42, gt: -0.5, super: -0.28, roadster: -0.36 };
 const body0 = car => ({ z: SEAT0[car.t.style] });

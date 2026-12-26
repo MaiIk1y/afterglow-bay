@@ -4,7 +4,9 @@ import { clamp } from './util.js';
 const KEYMAP = {
   up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
   sprint: ['ShiftLeft', 'ShiftRight'], jump: ['Space'], enter: ['KeyF', 'Enter'], action: ['KeyE'],
-  horn: ['KeyH'], map: ['KeyM'], pause: ['Escape', 'KeyP'], cam: ['KeyC'], time: ['KeyT'], radio: ['KeyR'],
+  horn: ['KeyH'], map: ['KeyM'], pause: ['Escape', 'KeyP'], cam: ['KeyC'], time: ['KeyT'], radio: ['KeyR'], reload: ['KeyR'],
+  wheel: ['KeyQ'], aimt: ['KeyV'], phone: ['Tab'],
+  s1: ['Digit1'], s2: ['Digit2'], s3: ['Digit3'], s4: ['Digit4'], s5: ['Digit5'], s6: ['Digit6'], s7: ['Digit7'], s8: ['Digit8'],
 };
 // 滑块、输入框自己处理按键（方向键调音量），游戏不抢
 const isForm = el => !!el && (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA');
@@ -24,6 +26,7 @@ export class Input {
     this.drag = false;
     this.wheel = 0;
     this.gpPrev = [];
+    this.fire = false; this.aim = false; this.noLock = false;
     this.onUnlock = null;
     this.enabled = false;
     this.menu = false;      // 暂停、设置这类菜单开着时，方向键、空格、Tab 留给菜单用
@@ -36,16 +39,20 @@ export class Input {
       for (const a of acts) { if (!this.held.has(a)) this.edges.add(a); this.held.add(a); }
     });
     window.addEventListener('keyup', e => { const acts = CODE2ACT[e.code]; if (acts) for (const a of acts) this.held.delete(a); });
-    window.addEventListener('blur', () => this.held.clear());
+    window.addEventListener('blur', () => { this.held.clear(); this.fire = this.aim = false; });
 
     canvas.addEventListener('mousedown', e => {
-      if (e.button !== 0 || !this.enabled) return;
-      if (!this.locked) {
-        this.drag = true;
-        this.tryLock();
+      if (!this.enabled) return;
+      // 第一下点击只是锁定鼠标；锁定以后，左键开枪、出拳，右键瞄准
+      if (!this.locked && !this.noLock) {
+        if (e.button === 0) { this.drag = true; this.tryLock(); }
+        return;
       }
+      if (e.button === 0) { this.fire = true; this.edges.add('fire'); }
+      else if (e.button === 2) this.aim = true;
     });
-    window.addEventListener('mouseup', () => { this.drag = false; });
+    window.addEventListener('mouseup', e => { this.drag = false; if (e.button === 0) this.fire = false; else if (e.button === 2) this.aim = false; });
+    window.addEventListener('contextmenu', e => { if (this.enabled) e.preventDefault(); });
     // 滚轮：镜头拉近拉远
     canvas.addEventListener('wheel', e => {
       if (!this.enabled) return;
@@ -60,6 +67,7 @@ export class Input {
     document.addEventListener('pointerlockchange', () => {
       const was = this.locked;
       this.locked = document.pointerLockElement === canvas;
+      if (!this.locked) this.fire = this.aim = false;
       if (was && !this.locked && this.onUnlock) this.onUnlock();
     });
 
@@ -136,6 +144,7 @@ export class Input {
     this.mdx = 0; this.mdy = 0;
     const zoom = this.wheel;
     this.wheel = 0;
+    let fire = this.fire, aim = this.aim, wheel = h.has('wheel');
     if (this.joy.id !== null) {
       mx += this.joy.x; my -= this.joy.y;
       steer += this.joy.x;
@@ -155,7 +164,11 @@ export class Input {
         thr += bv(7) - bv(6) - (bv(7) || bv(6) ? 0 : ay);
         if (bv(0) > 0.5) jump = true;
         if (bv(10) > 0.5) sprint = true;
-        const map = { 3: 'enter', 2: 'action', 4: 'horn', 8: 'map', 9: 'pause', 5: 'cam', 1: 'radio' };
+        // 步行时：左扳机瞄准、右扳机开枪、左肩键武器轮盘、右肩键切换镜头
+        if (bv(6) > 0.35) aim = true;
+        if (bv(7) > 0.35) { fire = true; if (!this.gpFire) this.edges.add('fire'); this.gpFire = true; } else this.gpFire = false;
+        if (bv(4) > 0.5) wheel = true;
+        const map = { 3: 'enter', 2: 'action', 4: 'horn', 8: 'map', 9: 'pause', 5: 'cam', 1: 'radio', 12: 'phone', 11: 'reload' };
         for (const [i, a] of Object.entries(map)) {
           const on = bv(+i) > 0.5;
           if (on && !this.gpPrev[i]) this.edges.add(a);
@@ -171,7 +184,9 @@ export class Input {
       jumpEdge: this.edges.has('jump'), enter: this.edges.has('enter'), action: this.edges.has('action'),
       horn: this.edges.has('horn'), map: this.edges.has('map'), pause: this.edges.has('pause'),
       cam: this.edges.has('cam'), zoom, time: h.has('time'), radio: this.edges.has('radio'),
+      fire, fireEdge: this.edges.has('fire'), aim, aimEdge: this.edges.has('aimt'), reload: this.edges.has('reload'), wheel, slot: 0, phone: this.edges.has('phone'),
     };
+    for (let i = 1; i <= 8; i++) if (this.edges.has('s' + i)) st.slot = i;
     this.edges.clear();
     return st;
   }

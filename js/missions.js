@@ -112,7 +112,7 @@ export function releaseCar(car) {
 }
 // 追车判定：车况低于三成，或者被玩家开车堵住 2.5 秒，算拦下；离太远算跟丢
 export function chaseCheck(G, car, st, dt, lose = 350) {
-  if (car.dead || car.hp < car.t.hp * 0.3) return 'stopped';
+  if (car.dead || !car.ai || car.hp < car.t.hp * 0.3) return 'stopped';     // 司机被打死、车况太差也算
   const p = G.playerPos, dd = dist(p.x, p.z, car.x, car.z);
   st.box = G.playerCar && dd < 10 && car.speed < 1.5 ? (st.box || 0) + dt : Math.max(0, (st.box || 0) - dt);
   if (st.box > 2.5) return 'stopped';

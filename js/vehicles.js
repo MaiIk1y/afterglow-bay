@@ -213,7 +213,7 @@ export class Car {
       this.fire -= dt;
       if (this.fire <= 0) { this.exploded = true; if (G && G.onExplode) G.onExplode(this); }
     }
-    if (!this.driver && this.speed < 0.05 && Math.abs(this.av) < 0.02 && this.grounded) { this.vx = this.vz = 0; this.sleep = true; }
+    if (!this.driver && this.speed < 0.05 && Math.abs(this.av) < 0.02 && this.grounded && !(this.dead && !this.exploded)) { this.vx = this.vz = 0; this.sleep = true; }
   }
   // 下水：浅水里蹚着走，越深越慢；到了深水先漂一会儿，发动机熄火，再头朝下慢慢沉到海底。返回 true：这一帧的高度已经算好
   wade(dt, G, wl, g) {
@@ -249,7 +249,7 @@ export class Car {
     if (G && this === G.playerCar && G.dmgMul) d *= G.dmgMul;
     this.hp -= d;
     if (this.hp <= 0) {
-      this.hp = 0; this.dead = true; this.fire = 4.5;
+      this.hp = 0; this.dead = true; this.fire = 4.5; this.wake();     // 停着的车被打着火也要醒过来，才会倒计时爆炸
       if (G && G.onWrecked) G.onWrecked(this);
     }
   }

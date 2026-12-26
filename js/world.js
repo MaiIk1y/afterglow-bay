@@ -12,7 +12,7 @@ import { planHouses, buildHouses, buildVillas } from './houses.js';
 import { buildFlora } from './flora.js';
 import { buildRoadMeshes } from './roadmesh.js';
 import { terrainH, onTerrain, landH } from './terrain.js';
-import { QUAY_D, QZ, QX, BEACH, beachH, seaY, overSea } from './sea.js';
+import { QUAY_D, QZ, QX, BEACH, beachH, seaY, overSea, waterAt } from './sea.js';
 import { buildSea } from './coast.js';
 import { layoutHills, buildHills } from './hills.js';
 import { layoutFreeway, buildFreeway, deckAt, deckRay } from './freeway.js';
@@ -684,6 +684,68 @@ export function rayHit(ox, oy, oz, dx, dy, dz, maxT) {
     };
     if (sl(ox, dx, b.x0, b.x1) && sl(oz, dz, b.z0, b.z1) && sl(oy, dy, b.y0, b.h) && t0 < best) best = t0;
   }
+  return best;
+}
+
+// 子弹、火箭弹的射线：建筑、墙段、街道家具、地面和桥面、水面。沿着射线一段一段查，碰到就停。
+// 结果写进 out：t 距离、nx ny nz 法线、kind（'box' 'thin' 'soft' 'ground' 'water' ''）、box
+const near_ = [];
+export function rayWorld(ox, oy, oz, dx, dy, dz, maxT, out) {
+  let best = maxT;
+  out.kind = ''; out.box = null; out.nx = -dx; out.ny = -dy; out.nz = -dz;
+  const seen = new Set(), SEG = 30;
+  for (let s0 = 0; s0 < best; s0 += SEG) {
+    const s1 = Math.min(best, s0 + SEG), xa = ox + dx * s0, za = oz + dz * s0, xb = ox + dx * s1, zb = oz + dz * s1;
+    const list = grid.query(Math.min(xa, xb), Math.min(za, zb), Math.max(xa, xb), Math.max(za, zb), near_);
+    for (let i = 0; i < list.length; i++) {
+      const b = list[i];
+      if ((b.soft && b.off) || seen.has(b)) continue;
+      seen.add(b);
+      let t0 = 0, t1 = best, ax = -1, sg = 0;
+      const sl = (o, d, lo, hi, k) => {
+        if (Math.abs(d) < 1e-9) return o >= lo && o <= hi;
+        let a = (lo - o) / d, c = (hi - o) / d, g = -1;
+        if (a > c) { const q = a; a = c; c = q; g = 1; }
+        if (a > t0) { t0 = a; ax = k; sg = g; }
+        if (c < t1) t1 = c;
+        return t0 <= t1;
+      };
+      if (!sl(oy, dy, b.y0, b.h, 1)) continue;
+      if (b.seg) {
+        const L = Math.hypot(b.bx - b.ax, b.bz - b.az) || 1, ux = (b.bx - b.ax) / L, uz = (b.bz - b.az) / L, qx = ox - b.ax, qz = oz - b.az;
+        if (!sl(qx * ux + qz * uz, dx * ux + dz * uz, -b.r, L + b.r, 0) || !sl(-qx * uz + qz * ux, -dx * uz + dz * ux, -b.r, b.r, 2) || ax < 0 || t0 >= best) continue;
+        best = t0; out.kind = 'thin'; out.box = b;
+        out.nx = ax === 0 ? sg * ux : ax === 2 ? -sg * uz : 0; out.ny = ax === 1 ? sg : 0; out.nz = ax === 0 ? sg * uz : ax === 2 ? sg * ux : 0;
+      } else {
+        // 起点就在盒子里（站在店里、门廊下）：不算打中
+        if (!sl(ox, dx, b.x0, b.x1, 0) || !sl(oz, dz, b.z0, b.z1, 2) || ax < 0 || t0 >= best) continue;
+        best = t0; out.kind = b.soft ? 'soft' : b.x1 - b.x0 < 1.2 && b.z1 - b.z0 < 1.2 ? 'thin' : 'box'; out.box = b;
+        out.nx = ax === 0 ? sg : 0; out.ny = ax === 1 ? sg : 0; out.nz = ax === 2 ? sg : 0;
+      }
+    }
+  }
+  // 地面、桥面、水面：离地越高步子越大
+  let t = 0.02, st = 0;
+  for (;;) {
+    const last = t >= best; if (last) { st = Math.max(0, st - (t - best)); t = best; }     // 最后一步正好停在终点，短射线也不会漏掉地面
+    const x = ox + dx * t, y = oy + dy * t, z = oz + dz * t, g = groundAt(x, z, false, y), w = waterAt(x, z), top = w > g ? w : g, h = y - top;
+    if (h <= 0) {
+      let a = t - st, b = t;
+      for (let k = 0; k < 9; k++) { const m = (a + b) / 2, X = ox + dx * m, Y = oy + dy * m, Z = oz + dz * m; if (Y - Math.max(groundAt(X, Z, false, Y), waterAt(X, Z)) <= 0) b = m; else a = m; }
+      if (st > 0) {
+        best = a; out.box = null; out.kind = w > g + 0.05 ? 'water' : 'ground';
+        const X = ox + dx * a, Y = oy + dy * a, Z = oz + dz * a, e = 0.25;
+        if (out.kind === 'water') { out.nx = out.nz = 0; out.ny = 1; }
+        else if (dy > 0.05 && groundAt(X, Z, false, Y - 0.6) < Y - 1) { out.nx = out.nz = 0; out.ny = -1; }     // 从桥底下往上打，打在桥板底面
+        else { const nx = groundAt(X - e, Z, false, Y + 0.5) - groundAt(X + e, Z, false, Y + 0.5), nz = groundAt(X, Z - e, false, Y + 0.5) - groundAt(X, Z + e, false, Y + 0.5), l = Math.hypot(nx, 2 * e, nz); out.nx = nx / l; out.ny = 2 * e / l; out.nz = nz / l; }
+      }
+      break;
+    }
+    if (last || (dy > 0 && y > 170)) break;
+    st = Math.min(9, Math.max(0.22, h * 0.62));
+    t += st;
+  }
+  out.t = best;
   return best;
 }
 

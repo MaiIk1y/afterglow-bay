@@ -20,9 +20,10 @@ import { clamp, damp, smoothstep, d2, dist, rand, pick, fmtMoney } from './util.
 import { cullChunks } from './geo.js';
 import { villaFrame } from './houses.js';
 import { AIR, airDensity } from './air.js';
-import { SEA, offshore } from './sea.js';
+import { SEA, offshore, waterAt } from './sea.js';
 import { Wake } from './coast.js';
 import { Shark } from './shark.js';
+import { Arsenal, WEAPONS, newWeapons } from './weapons.js';
 
 const T = window.THREE;
 const $ = id => document.getElementById(id);
@@ -46,6 +47,7 @@ const ACH = {
 const NEUTRAL = {
   mx: 0, my: 0, thr: 0, steer: 0, sprint: false, jump: false, hb: false, lookX: 0, lookY: 0,
   jumpEdge: false, enter: false, action: false, horn: false, map: false, pause: false, cam: false, time: false, radio: false, zoom: 0,
+  fire: false, fireEdge: false, aim: false, aimEdge: false, reload: false, wheel: false, slot: 0, phone: false,
 };
 
 // 一天的关键帧：时刻、天顶、地平线、日光色、日光强度、天光、地面反光、天光强度、夜晚程度
@@ -67,10 +69,10 @@ function defaultSave() {
   return {
     money: 500, done: {}, best: {}, ach: {}, quality: null, damage: 'normal',
     vol: Object.assign({}, VOL_DEFAULT), weather: 'auto', sens: 1, radio: 0,
-    story: { ch: 1 }, garage: { owned: false, slots: [null, null, null] },
+    story: { ch: 1 }, garage: { owned: false, slots: [null, null, null] }, weapons: newWeapons(),
   };
 }
-const SAVE_KEYS = ['money', 'done', 'best', 'ach', 'quality', 'damage', 'vol', 'weather', 'sens', 'radio', 'story', 'garage'];
+const SAVE_KEYS = ['money', 'done', 'best', 'ach', 'quality', 'damage', 'vol', 'weather', 'sens', 'radio', 'story', 'garage', 'weapons'];
 const okSlot = o => (o && typeof o === 'object' && VT[o.type] && Number.isFinite(o.paint) && Number.isFinite(o.hp)
   ? { type: o.type, paint: o.paint, hp: clamp(o.hp, 1, VT[o.type].hp) } : null);
 function loadSave() {
@@ -91,6 +93,11 @@ function loadSave() {
       if (raw.garage && typeof raw.garage === 'object') {
         s.garage.owned = !!raw.garage.owned;
         if (Array.isArray(raw.garage.slots)) s.garage.slots = [0, 1, 2].map(i => okSlot(raw.garage.slots[i]));
+      }
+      if (raw.weapons && raw.weapons.own) {
+        for (const id in raw.weapons.own) { const w = WEAPONS[id], o = raw.weapons.own[id]; if (w && o && id !== 'fist') s.weapons.own[id] = { m: clamp(Math.round(o.m) || 0, 0, w.mag || 0), a: clamp(Math.round(o.a) || 0, 0, w.max || 0) }; }
+        if (s.weapons.own[raw.weapons.cur]) s.weapons.cur = raw.weapons.cur;
+        s.weapons.armor = clamp(+raw.weapons.armor || 0, 0, 100);
       }
     }
   } catch (e) { /* 无法读取存档时从头开始 */ }
@@ -277,6 +284,7 @@ function boot(hot) {
     if (car.driver && car.driver !== G.player) G.peds.remove(car.driver);
     car.driver = null;
     G.fx.last.delete(car.id);
+    G.arms.shots.dropCar(car);
     if (G.lastCar === car) G.lastCar = null;
   };
   // 画面白光一闪（喷漆、比赛前把车摆到起跑线）
@@ -319,7 +327,9 @@ function boot(hot) {
   G.crime = type => {
     if (G.state !== 'play') return;
     const p = G.playerPos, near = policeNear(p, 50);
-    const add = { hitped: near ? 1 : 0.35, hitcop: 1.2, jackcop: 1.2, carjack: near ? 1 : 0, stealcop: 1, ramcop: G.wanted < 1 ? 1 : 0.25, explode: near ? 1.5 : 1 }[type] || 0;
+    const add = { hitped: near ? 1 : 0.35, hitcop: 1.2, jackcop: 1.2, carjack: near ? 1 : 0, stealcop: 1, ramcop: G.wanted < 1 ? 1 : 0.25, explode: near ? 1.5 : 1,
+      gunfire: near ? 0.5 : 0.15, assault: near ? 0.5 : 0.12, shootped: near ? 0.7 : 0.4, killped: near ? 1 : 0.6, shootcop: G.wanted < 2 ? 1 : 0.12, killcop: G.wanted < 3 ? 1.2 : 0.4 }[type] || 0;
+    if (type === 'gunfire') { if (G.clock - (G.gunCrime || -9) < 4) return; G.gunCrime = G.clock; }     // 连着开枪只算一次
     if (add <= 0) return;
     const before = Math.floor(G.wanted);
     G.setWanted(Math.min(5, G.wanted + add));
@@ -366,14 +376,19 @@ function boot(hot) {
       for (const o of G.chars) if (o.kind === 'cop' && o.state === 'chase' && d2(o.x, o.z, p.x, p.z) < 1.8) { near = true; break; }
       G.bustT = near ? G.bustT + dt : Math.max(0, G.bustT - dt * 2);
       if (G.bustT > 1.8) return busted();
-      for (const c of G.cars) if (c.ai && c.ai.police && !c.dead && c.speed < 3 && d2(c.x, c.z, p.x, p.z) < 256) G.traffic.dropOfficer(c);
+      const R = G.wanted >= 2 ? 30 : 16;
+      for (const c of G.cars) if (c.ai && c.ai.police && !c.dead && c.speed < 3 && d2(c.x, c.z, p.x, p.z) < R * R) G.traffic.dropOfficer(c);
     }
     if (G.bustT > 0.15) G.prompt = G.playerCar ? '被警车堵住了！快开走！' : '警察要抓住你了！快跑！';
   };
 
   // ---------- 受伤、死亡、被捕、重生 ----------
-  G.hurt = d => {
+  G.hurt = (d, o) => {
     if (G.state !== 'play' || d <= 0) return;
+    if (o) {
+      if (o.x !== undefined) G.arms.from(o.x, o.z);
+      if (o.armor && G.arms.armor > 0) { const k = Math.min(G.arms.armor, d * 0.7); G.arms.S.armor -= k; d -= k; }
+    }
     G.playerHP = Math.max(0, G.playerHP - d);
     G.lastHurt = G.clock;
     G.hurtFlash = Math.min(1, G.hurtFlash + d / 35);
@@ -381,6 +396,7 @@ function boot(hot) {
   };
   function endRun(kind, title, sub, color) {
     G.state = kind; G.deathT = 3.4; G.bustT = 0;
+    G.arms.reset();
     if (G.missions.active) G.missions.cancel();
     G.hud.banner(title, sub, color, 3.2);
     G.sfx.fail();
@@ -493,34 +509,14 @@ function boot(hot) {
     if (car === G.playerCar) G.hud.toast('车着火了，快下车！', 'warn');
   };
   G.onExplode = car => {
-    const x = car.x, y = car.y, z = car.z, dc = camDist(x, z);
-    G.fx.explosion(x, y, z);
-    if (dc < 260) G.sfx.boom();
-    G.shake = Math.min(2, G.shake + Math.max(0, 1.6 - dc / 30));
+    const x = car.x, y = car.y, z = car.z;
     car.makeWreck();
+    G.arms.shots.dropCar(car);
     car.siren = false;
     if (car.kind !== 'mission') car.kind = 'wreck';
     const byPlayer = car === G.lastCar || (car.hitByPlayer && G.clock - car.hitByPlayer < 30);
     if (car === G.playerCar) { G.pc.exit(true); G.hurt(999); }
-    for (const ch of G.chars) {
-      if (ch.state === 'seated') continue;
-      const dd = dist(ch.x, ch.z, x, z);
-      if (dd > 8) continue;
-      const k = 1 - dd / 8, nx = (ch.x - x) / (dd || 1), nz = (ch.z - z) / (dd || 1);
-      if (ch === G.player) { if (G.state === 'play') G.hurt(75 * k); if (G.state !== 'play' && ch.state !== 'down') continue; }
-      knockDown(ch, nx * 9 * k, nz * 9 * k, 4 + 5 * k, ch === G.player ? 1.4 : 2.6);
-    }
-    for (const c of G.cars) {
-      if (c === car || !c.active) continue;
-      const dd = dist(c.x, c.z, x, z);
-      if (dd > 9) continue;
-      const k = 1 - dd / 9, nx = (c.x - x) / (dd || 1), nz = (c.z - z) / (dd || 1);
-      c.wake();
-      c.vx += (nx * 10 * k) / c.t.mass; c.vz += (nz * 10 * k) / c.t.mass;
-      c.av += (Math.random() - 0.5) * 3 * k;
-      c.damage(65 * k, G);
-    }
-    if (byPlayer && G.state === 'play' && dist(x, z, G.playerPos.x, G.playerPos.z) < 90) G.crime('explode');
+    G.arms.explode(x, y, z, { car, r: 8, dmg: 150, by: byPlayer && dist(x, z, G.playerPos.x, G.playerPos.z) < 90 ? 'player' : null });
   };
   G.onLand = (car, air, hit) => {
     if (hit > 4 && camDist(car.x, car.z) < 80) G.fx.dust(car.x, car.y, car.z, 0.7, 0.66, 0.6, 6);
@@ -545,6 +541,7 @@ function boot(hot) {
     G.sfx.horn(Math.min(1, 7 / Math.max(1, d)), pan, kind);
   };
   G.onScream = () => {};
+  G.groundY = (x, z, y) => Math.max(groundAt(x, z, false, y), waterAt(x, z));
 
   // ---------- 画质 ----------
   const resize = () => {
@@ -668,6 +665,7 @@ function boot(hot) {
     // 对话字幕：按 E 跳到下一句，这次按键就不再用来接任务、开车库
     if (G.hud.sayTick(dt, ctl.action)) ctl = Object.assign({}, ctl, { action: false });
     G.inp = ctl;
+    G.arms.update(dt, ctl);
     if (G.state !== 'title') G.pc.update(dt, ctl);
     syncPlayer();
     G.traffic.drive(dt);
@@ -706,6 +704,7 @@ function boot(hot) {
           else {
             G.addMoney(-300);
             car.setPaint(respray(car.type, car.paint));
+            G.arms.shots.dropCar(car);
             car.hp = car.t.hp;
             G.setWanted(0); G.maxStars = 0;
             G.sfx.cash();
@@ -781,6 +780,7 @@ function boot(hot) {
     flashPolice(G.clock, siren);
     G.wheels.update(G.cars, dt, camera);
     G.people.render(G.chars, camera);
+    G.arms.render(dt);
     G.fx.update(dt);
     W.animate(dt, G.clock);
     sky.position.copy(cp);
@@ -980,6 +980,7 @@ function boot(hot) {
     const keep = {};
     for (const k of ['quality', 'damage', 'vol', 'weather', 'sens', 'radio']) keep[k] = G.save[k];
     Object.assign(G.save, defaultSave(), keep);
+    G.arms.S = G.save.weapons; G.arms.select('fist');
     G.missions.cancel();
     G.nav.waypoint = null;
     G.garage.show(false);
@@ -1035,6 +1036,7 @@ function boot(hot) {
   for (let i = 0; i < q.peds; i++) G.peds.spawn(true);
   applySky();
   updateEnv();
+  G.arms = new Arsenal(G, scene);
 
   const isTouchUI = () => document.body.classList.contains('touch');
   // 标题画面：用镜头平移把起点放到面板以外的可见区域中央，开始游戏后慢慢回正
@@ -1078,7 +1080,7 @@ function boot(hot) {
     }
     const dying = G.state === 'busted' || G.state === 'wasted';
     if (running) {
-      const dt = rdt * (dying ? 0.45 : 1);
+      const dt = rdt * (dying ? 0.45 : G.arms.wheel ? 0.2 : 1);      // 开着武器轮盘时放慢
       if (dt > 0) step(dt, st);
       advanceTime(rdt, st.time && G.state === 'play');
       if (dying) {
@@ -1094,13 +1096,14 @@ function boot(hot) {
       if (now - envAt > 2500 || Math.abs(sig - envSig) > 0.06) { envSig = sig; updateEnv(); }
     }
     if (G.state === 'title') G.cam.orbit(rdt, S.x, S.z);
-    else if (running) G.cam.update(rdt, G.state === 'play' ? st : NEUTRAL, dying);
+    else if (running) G.cam.update(rdt, G.state !== 'play' ? NEUTRAL : G.arms.wheel ? Object.assign({}, st, { lookX: 0, lookY: 0, zoom: 0 }) : st, dying);
     viewOffset(rdt);
     updateFrustum();
     U.uCam.value.copy(camera.position);
     seaTo(camera.position);
     visuals(running ? rdt : 0);
     G.hud.update(rdt);
+    G.arms.hud.update(rdt);
     audio(rdt, running || G.state === 'title');
     if (!!G.playerCar !== inCarUI) { inCarUI = !!G.playerCar; document.body.classList.toggle('incar', inCarUI); }
     if (isTouchUI()) {

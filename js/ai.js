@@ -293,6 +293,7 @@ function driveTraffic(car, dt, G) {
     return;
   }
   let [tx, tz, ts] = pursue(car, dt, G);
+  if (ai.scared > 0) { ai.scared -= dt; ts = Math.min(ts * 1.45, ai.fast); }     // 附近有人开枪：踩油门离开
   car.ctl.steer = steerTo(car, tx, tz);
   const brakeD = 5.5 + Math.max(car.vf, 0) * 1.25;
   const ob = obstacle(car, G, Math.max(brakeD + 6, 14), 2.3);
@@ -354,7 +355,11 @@ function pursuitDrive(car, dt, G, tgt, seen, hot, ram) {
       if (dist < 7.5 && car.speed < 4.5) ai.push += dt;
       else ai.push = Math.max(0, ai.push - dt);
       if (ai.push > 0.6) { ai.push = 0; ai.stuck = 0; ai.rev = rand(1.1, 1.6); ai.revSteer = rand(-0.4, 0.4); return; }
-    } else if (dist < 9 && psp < 2.5) ts = Math.max(0, (dist - 5.5) * 1.5);
+    } else {
+      // 对付有枪的人（两颗星以上、你在步行）：远一点就停下，警员下车
+      const keep = !G.playerCar && G.wanted >= 2 && G.arms.w.kind === 'gun' ? 15 : 5.5;
+      if (dist < keep + 3.5 && psp < (keep > 6 ? 9 : 2.5)) ts = Math.min(ts, Math.max(0, (dist - keep) * 1.5));
+    }
     if (ang > 1.6 && dist < 25) ts = Math.min(ts, 8);
     // 前面是海：刹在水边等着；人要是在别的方向，倒一把掉头再追
     const w = waterAhead(car);
@@ -499,11 +504,14 @@ export class Traffic {
   // 警车停在步行的玩家附近，放下一名警员追捕
   dropOfficer(car) {
     const G = this.G;
-    if (this.officers.length >= 4 || car.ai.dropped > 0) return;
-    car.ai.dropped = 6;
+    // 每辆车下来一名警员；三颗星以上两名。同时在场的最多 4 名
+    const n = car.ai.dropped || 0;
+    if (this.officers.length >= 4 || n >= (G.wanted >= 3 ? 2 : 1)) return;
+    car.ai.dropped = n + 1;
     const ch = new Char(COP_LOOK, 'cop');
-    const s = Math.sin(car.h), c = Math.cos(car.h);
-    ch.place(car.x + c * 1.6, car.z - s * 1.6, car.h);
+    const s = Math.sin(car.h), c = Math.cos(car.h), sd = n ? -1.6 : 1.6;
+    ch.place(car.x + c * sd, car.z - s * sd, car.h);
+    if (ch.y < car.y) ch.y = car.y;
     ch.state = 'chase';
     if (G.peds.add(ch)) this.officers.push(ch);
   }

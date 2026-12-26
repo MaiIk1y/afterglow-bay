@@ -193,7 +193,7 @@ class Ch3 {
       const now = Math.ceil(this.count);
       if (now !== before && now > 0) { G.hud.banner(String(now), '', '#ff6a4d', 0.8); G.sfx.blip(); }
       if (this.count <= 0) {
-        G.raceHold = false; this.rival.ai.hold = false;
+        G.raceHold = false; if (this.rival.ai) this.rival.ai.hold = false;
         G.hud.banner('冲！', '', '#ffcf4a', 0.9); G.sfx.star();
         this.stage = 2;
       }

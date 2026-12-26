@@ -10,6 +10,7 @@ const T = window.THREE;
 
 const WALK = 3.9, RUN = 7.4, JUMP = 6.2, GRAV = 20, SWIM = 2.3, SPRINT_SWIM = 3.9;
 const tmp = { x: 0, z: 0 };
+const wrapA = a => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 
 // 把车里的人弄出来（被抢车、车着火）
 export function ejectChar(ch, car, knock) {
@@ -18,9 +19,10 @@ export function ejectChar(ch, car, knock) {
   ch.place(car.x + c * off * side, car.z - s * off * side, car.h + side * Math.PI / 2);
   if (ch.y < car.y) ch.y = car.y;
   ch.visible = true;
-  if (waterAt(ch.x, ch.z) - groundAt(ch.x, ch.z, true, ch.y) > 0.9) { ch.swim = true; knock = false; }
+  if (waterAt(ch.x, ch.z) - groundAt(ch.x, ch.z, true, ch.y) > 0.9 && !ch.slain) { ch.swim = true; knock = false; }
   if (ch.kind === 'driver' || ch.kind === 'passenger') ch.kind = 'ped';
-  if (knock) knockDown(ch, c * side * 2.6, -s * side * 2.6, 2.4, 1.7);
+  if (ch.slain) knockDown(ch, c * side * 1.4, -s * side * 1.4, 0.6, 28);      // 死了的司机：拖出来躺在路边
+  else if (knock) knockDown(ch, c * side * 2.6, -s * side * 2.6, 2.4, 1.7);
   else { ch.state = 'flee'; ch.timer = rand(4, 7); ch.fx = car.x; ch.fz = car.z; }
   if (car.driver === ch) car.driver = null;
 }
@@ -146,7 +148,10 @@ export class Player {
     let dx = fx * st.my - fz * st.mx, dz = fz * st.my + fx * st.mx;
     let L = Math.hypot(dx, dz);
     if (L > 1) { dx /= L; dz /= L; L = 1; }
-    let spd = st.sprint ? RUN : WALK;
+    // 举着枪、挥着棍子的时候：走得慢，身子朝着目标，脚可以横着、倒着走
+    const A = G.arms, armed = ch.aiming || ch.atk > 0;
+    let spd = armed ? (A.cam.scope ? 1.5 : ch.atk > 0 && !ch.aiming ? 1.7 : 2.6) : st.sprint ? RUN : WALK;
+    if (st.sprint && !armed) ch.fightT = 0;
 
     // 正在走向车门
     const en = this.entering;
@@ -168,7 +173,21 @@ export class Player {
     ch.vx = damp(ch.vx, dx * spd * L, k, dt);
     ch.vz = damp(ch.vz, dz * spd * L, k, dt);
     ch.speed = Math.hypot(ch.vx, ch.vz);
-    if (ch.speed > 0.3) ch.h = dampAngle(ch.h, Math.atan2(ch.vx, ch.vz), 12, dt);
+    let gait = 1;
+    if (armed) {
+      const lg = ch.aiming && ch.wp && ch.wp.hold.cls === 'long';
+      let off = lg ? -0.35 : ch.aiming ? -0.12 : 0;
+      if (ch.speed > 0.35) {
+        const r = wrapA(Math.atan2(ch.vx, ch.vz) - ch.aimH), a = Math.abs(r);
+        this.back = a > (this.back ? 1.45 : 1.85);
+        off = clamp(this.back ? r - Math.sign(r) * Math.PI : r, -1.05, 1.05); gait = this.back ? -1 : 1;
+      }
+      ch.h = dampAngle(ch.h, ch.aimH + off, 10, dt);
+      // 出拳、挥棍时往前跨一步
+      const tg = ch.atk > 0 && ch.atk < 0.45 && ch.atkK !== 'throw' && A.tgt;
+      if (tg) { const gx = tg.x - ch.x, gz = tg.z - ch.z, gd = Math.hypot(gx, gz); if (gd > 1.05 && gd < 3.4) { ch.vx = damp(ch.vx, gx / gd * 4.2, 14, dt); ch.vz = damp(ch.vz, gz / gd * 4.2, 14, dt); } }
+    } else if (ch.speed > 0.3) ch.h = dampAngle(ch.h, Math.atan2(ch.vx, ch.vz), 12, dt);
+    if (!armed && ch.fightT > 0) ch.aimH = dampAngle(ch.aimH, ch.h, 6, dt);
 
     const ox = ch.x, oz = ch.z;
     ch.x += ch.vx * dt; ch.z += ch.vz * dt;
@@ -201,7 +220,7 @@ export class Player {
       ch.y += ch.vy * dt;
       if (ch.y <= g2) { ch.y = g2; ch.vy = 0; ch.grounded = true; G.sfx.step(); }
     }
-    gaitStep(ch, dt);
+    gaitStep(ch, dt, gait);
     if (ch.grounded && ch.speed > 1) {
       const n = Math.floor(ch.phase / Math.PI);
       if (n !== this.stepPh) {
@@ -245,7 +264,7 @@ export class Player {
     const drv = car.driver;
     let crime = null;
     if (drv && drv !== ch) {
-      crime = drv.kind === 'cop' ? 'jackcop' : 'carjack';
+      crime = drv.slain ? null : drv.kind === 'cop' ? 'jackcop' : 'carjack';
       ejectChar(drv, car, true);
     } else if (car.t.police && car.kind !== 'stolen') crime = 'stealcop';
     if (car.ai) car.ai = null;
@@ -348,14 +367,20 @@ export class CamRig {
     if (Math.abs(this.cam.fov - this.fov) > 0.01) { this.cam.fov = this.fov; this.cam.updateProjectionMatrix(); }
   }
   update(dt, st, dead) {
-    const G = this.G, cam = this.cam;
+    const G = this.G, cam = this.cam, ac = G.arms && !G.playerCar ? G.arms.cam : null;
+    // 瞄准：镜头滑到右肩后面、拉近；开镜时直接用眼睛看
+    const ak = (this.ak = damp(this.ak || 0, ac ? ac.aim : 0, ac && ac.aim > (this.ak || 0) ? 12 : 7, dt)), slow = ak > 0.02 || (ac && ac.scope) ? Math.min(1, cam.fov / 62) : 1;
     if (st.lookX || st.lookY) {
-      this.yaw -= st.lookX * 0.0026 * this.sens;
-      this.pitch = clamp(this.pitch + st.lookY * 0.0022 * this.sens, -0.32, 1.25);
+      this.yaw -= st.lookX * 0.0026 * this.sens * slow;
+      this.pitch = clamp(this.pitch + st.lookY * 0.0022 * this.sens * slow, lerp(-0.32, -1.15, ac && ac.scope ? 1 : ak), 1.25);
       this.idle = 0;
     } else this.idle += dt;
     if (st.cam) this.zoom = this.zoom === 1 ? 1.45 : this.zoom === 1.45 ? 0.72 : 1;
-    if (st.zoom) this.zoom = clamp(this.zoom * Math.pow(1.12, st.zoom), 0.6, 2.2);
+    if (st.zoom && !(ac && ac.scope)) this.zoom = clamp(this.zoom * Math.pow(1.12, st.zoom), 0.6, 2.2);
+    // 后坐力：枪口往上跳，一半自己落回来
+    if (ac && (ac.kick || ac.kickY)) { const q = 1 - Math.exp(-22 * dt), a = ac.kick * q, b = ac.kickY * q; ac.kick = ac.kick - a < 1e-5 ? 0 : ac.kick - a; ac.kickY = Math.abs(ac.kickY - b) < 1e-5 ? 0 : ac.kickY - b; this.pitch = Math.max(-1.15, this.pitch - a); this.back = (this.back || 0) + a * 0.55; this.yaw += b; }
+    if (this.back > 0) { const r = this.back * (1 - Math.exp(-5 * dt)); this.back -= r; this.pitch += r; }
+    if (ac && ac.scope) return this.scope(dt, ac, dead);
     const car = G.playerCar;
     let tx, ty, tz, want, fov = 62;
     if (car) {
@@ -371,7 +396,13 @@ export class CamRig {
       const p = G.player;
       this.sw = damp(this.sw || 0, p.swim ? 1 : 0, 4, dt);
       tx = p.x; ty = p.y + 1.5 + 0.25 * this.sw; tz = p.z;
-      want = 4.4 * this.zoom;
+      want = lerp(4.4 * this.zoom, ac ? ac.dist : 2, ak);
+      if (ak > 0.001) {
+        // 往右让开一点，人不挡准星；右边是墙就少让一些
+        const rx = -Math.cos(this.yaw), rz = Math.sin(this.yaw), sd = ac.side * ak, rh = rayHit(tx, ty, tz, rx, 0, rz, sd + 0.3), s = Math.max(0, Math.min(sd, rh - 0.3));
+        tx += rx * s; tz += rz * s; ty += 0.23 * ak;
+        fov = lerp(62, ac.fov, ak);
+      }
     }
     const pk = this.port();
     want *= 1 + pk * 0.7;
@@ -379,9 +410,12 @@ export class CamRig {
     if (dead) { want *= 1.7; this.pitch = damp(this.pitch, 0.85, 1.2, dt); this.yaw += dt * 0.25; }
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
     const dx = -Math.sin(this.yaw) * cp, dy = sp, dz = -Math.cos(this.yaw) * cp;
+    // 抬头瞄天上：镜头会低到地面，往前凑近一些，准星的方向不变
+    if (ak > 0.3 && dy < -0.05) want = Math.min(want, Math.max(0.8, (ty - groundAt(tx + dx * want, tz + dz * want, false, ty) - 0.35) / -dy));
     const hit = rayHit(tx, ty, tz, dx, dy, dz, want + 0.35);
     const d = hit < want + 0.35 ? Math.max(0.9, hit - 0.35) : want;
-    this.cur = d < this.cur ? d : damp(this.cur, d, 3.5, dt);
+    this.cur = d < this.cur ? (ak > 0.05 ? damp(this.cur, d, 16, dt) : d) : damp(this.cur, d, 3.5 + 6 * ak, dt);
+    if (this.cur > d && hit < want + 0.35) this.cur = d;
     let cx = tx + dx * this.cur, cy = ty + dy * this.cur, cz = tz + dz * this.cur;
     const g = Math.max(groundAt(cx, cz, false, cy) + 0.4, waterAt(cx, cz) + 0.5);
     if (cy < g) cy = g;
@@ -402,7 +436,16 @@ export class CamRig {
       const e = this.blend * this.blend * (3 - 2 * this.blend);
       cam.position.set(lerp(this.from.x, cx, e), lerp(this.from.y, cy, e), lerp(this.from.z, cz, e));
     } else cam.position.set(cx, cy, cz);
-    cam.lookAt(tx, ty + 0.4, tz);
-    this.setFov(fov, 1 - Math.exp(-4 * dt));
+    cam.lookAt(tx, ty + 0.4 * (1 - ak), tz);
+    this.setFov(fov, 1 - Math.exp(-(4 + 9 * ak) * dt));
+  }
+  // 狙击镜：从眼睛的位置看出去，倍率由滚轮调；呼吸时准星轻轻晃，站稳了晃得小
+  scope(dt, ac, dead) {
+    const p = this.G.player, cam = this.cam, t = this.G.clock, m = 0.0009 + 0.0022 * Math.min(1, p.speed / 2), y = this.yaw + Math.sin(t * 0.9) * m, k = this.pitch + Math.sin(t * 1.37 + 1) * m;
+    const cp = Math.cos(k), fx = Math.sin(y) * cp, fy = -Math.sin(k), fz = Math.cos(y) * cp;
+    cam.position.set(p.x + fx * 0.15, p.y + 1.60 * (p.hs || 1), p.z + fz * 0.15);
+    const sh = Math.min(0.12, this.G.shake * 0.12); if (sh > 0.002) { cam.position.x += (Math.random() - 0.5) * sh; cam.position.y += (Math.random() - 0.5) * sh; }
+    cam.lookAt(cam.position.x + fx * 10, cam.position.y + fy * 10, cam.position.z + fz * 10);
+    this.cur = 1.2; this.ak = 1; this.blend = 1; this.setFov(ac.fov, 1 - Math.exp(-18 * dt));
   }
 }

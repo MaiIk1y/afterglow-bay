@@ -93,6 +93,47 @@ body:not(.playing) #hud{opacity:0}
 #fade.on{opacity:1}
 #fade.flash{background:#fff6ea;opacity:.8;transition:opacity .05s}
 
+/* 武器：准星、命中、瞄准镜、弹药、轮盘 */
+#arbar i{background:#7cc4ff}
+#arbar[hidden]{display:none}
+#gun{display:flex;flex-direction:column;align-items:flex-end;opacity:0;transform:translateY(8px);transition:opacity .25s,transform .25s;filter:drop-shadow(0 2px 3px rgba(0,0,0,.55))}
+#gun.show{opacity:1;transform:none}
+#gunIc{width:clamp(120px,17vmin,190px);aspect-ratio:2/1;object-fit:contain;display:block}
+#am{display:flex;align-items:baseline;gap:8px;margin-top:-6px;text-shadow:0 2px 0 rgba(0,0,0,.5)}
+#amMag{font:700 40px/1 var(--num)}
+#amMag.low{color:#ff8f73}
+#amRes{font:500 20px/1 var(--num);opacity:.8}
+#gunN{font-weight:700;font-size:15px;transition:opacity .4s;text-shadow:0 2px 0 rgba(0,0,0,.5)}
+#gun:not(.show){position:absolute;visibility:hidden}
+#cross{position:absolute;left:50%;top:50%;width:0;height:0;opacity:0;transition:opacity .1s;--g:8px;--cc:var(--paper)}
+#cross.on{opacity:1}
+#cross.hot{--cc:#ff5a3c}
+#cross i{position:absolute;background:var(--cc);box-shadow:0 0 0 1px rgba(0,0,0,.45)}
+#cross i:nth-child(1){left:-1px;top:calc(-9px - var(--g));width:2px;height:9px}
+#cross i:nth-child(2){left:-1px;top:var(--g);width:2px;height:9px}
+#cross i:nth-child(3){top:-1px;left:calc(-9px - var(--g));height:2px;width:9px}
+#cross i:nth-child(4){top:-1px;left:var(--g);height:2px;width:9px}
+#cross b{position:absolute;left:-1.5px;top:-1.5px;width:3px;height:3px;border-radius:50%;background:var(--cc);box-shadow:0 0 0 1px rgba(0,0,0,.45)}
+#cross[data-k=ring] b{left:calc(-1*var(--g));top:calc(-1*var(--g));width:calc(2*var(--g));height:calc(2*var(--g));background:none;border:2px solid var(--cc);box-shadow:0 0 0 1px rgba(0,0,0,.4),inset 0 0 0 1px rgba(0,0,0,.4)}
+#cross[data-k=ring] i,#cross[data-k=dot] i{display:none}
+#cross[data-k=dot] b{left:-4px;top:-4px;width:8px;height:8px;background:none;border:2px solid var(--cc)}
+#cross[data-k=box] i{border-radius:1px}
+#cross[data-k=box] b{left:-14px;top:-14px;width:28px;height:28px;border-radius:2px;background:none;border:2px solid var(--cc);clip-path:polygon(0 0,30% 0,30% 100%,70% 100%,70% 0,100% 0,100% 100%,0 100%)}
+#hitm{position:absolute;left:50%;top:50%;width:30px;height:30px;margin:-15px 0 0 -15px;opacity:0;transform:rotate(45deg) scale(.8);transition:opacity .12s;--hc:var(--paper);background:linear-gradient(var(--hc),var(--hc)) 50% 0/2.5px 9px no-repeat,linear-gradient(var(--hc),var(--hc)) 50% 100%/2.5px 9px no-repeat,linear-gradient(var(--hc),var(--hc)) 0 50%/9px 2.5px no-repeat,linear-gradient(var(--hc),var(--hc)) 100% 50%/9px 2.5px no-repeat}
+#hitm.on{opacity:1;transform:rotate(45deg);transition:none}
+#hitm.h{--hc:var(--sun)}
+#hitm.k{--hc:#ff4a30;width:38px;height:38px;margin:-19px 0 0 -19px}
+#relr{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;opacity:0;--v:0%;background:conic-gradient(var(--sun) var(--v),rgba(255,246,234,.22) 0);-webkit-mask:radial-gradient(circle,transparent 21px,#000 22px);mask:radial-gradient(circle,transparent 21px,#000 22px)}
+#scope{position:fixed;inset:0;opacity:0;background:radial-gradient(circle at 50% 50%,rgba(6,14,18,0) 0,rgba(6,14,18,0) calc(41vh - 26px),rgba(4,8,10,.5) calc(41vh - 6px),#020405 41vh)}
+#scope.on{opacity:1}
+#scope::before,#scope::after{content:"";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
+#scope::before{width:82vh;height:82vh;background:linear-gradient(#04080a,#04080a) 0 50%/37% 3px no-repeat,linear-gradient(#04080a,#04080a) 100% 50%/37% 3px no-repeat,linear-gradient(#04080a,#04080a) 50% 100%/3px 37% no-repeat,linear-gradient(rgba(4,8,10,.9),rgba(4,8,10,.9)) 50% 50%/100% 1px no-repeat,linear-gradient(rgba(4,8,10,.9),rgba(4,8,10,.9)) 50% 50%/1px 100% no-repeat}
+#scope::after{width:5px;height:5px;border-radius:50%;background:#ff4a30}
+#scopeT{position:absolute;left:50%;top:calc(50% + 28vh);margin-left:14px;font:600 15px/1 var(--num);color:#ff8f73;text-shadow:0 1px 2px #000}
+#dirs i{position:absolute;left:50%;top:50%;width:min(56vh,440px);height:min(56vh,440px);margin:calc(min(56vh,440px)/-2) 0 0 calc(min(56vh,440px)/-2);opacity:0;border-radius:50%;background:radial-gradient(circle at 50% 50%,transparent 64%,rgba(235,48,30,.85) 66%,rgba(235,48,30,.25) 70%,transparent 71%);-webkit-mask:conic-gradient(from -24deg,#000 0 48deg,transparent 48deg);mask:conic-gradient(from -24deg,#000 0 48deg,transparent 48deg)}
+#wheel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(.94);opacity:0;transition:opacity .12s,transform .12s}
+#wheel.show{opacity:1;transform:translate(-50%,-50%)}
+
 /* 暂停、地图 */
 #pause,#bigmap{position:fixed;inset:0;display:none}
 #pause{z-index:25;place-items:center;background:rgba(4,22,28,.6);padding:16px}
@@ -224,11 +265,12 @@ input[type=range]:focus-visible{outline:3px solid var(--sun);outline-offset:2px;
     <dl class="keys dk">
       <dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>走路、开车（方向键也行）</dd>
       <dt><kbd>鼠标</kbd></dt><dd>转动视角（点一下画面锁定鼠标），滚轮拉近拉远</dd>
-      <dt><kbd>Shift</kbd></dt><dd>奔跑</dd>
-      <dt><kbd>空格</kbd></dt><dd>跳；开车时是手刹，可以漂移</dd>
+      <dt><kbd>Shift</kbd> <kbd>空格</kbd></dt><dd>奔跑、跳；开车时空格是手刹，可以漂移</dd>
+      <dt><kbd>左键</kbd> <kbd>右键</kbd></dt><dd>开枪（空手时出拳）、按住瞄准（<kbd>V</kbd> 也能切换瞄准）</dd>
+      <dt><kbd>Q</kbd> <kbd>1</kbd>–<kbd>8</kbd></dt><dd>按住 Q 打开武器轮盘，数字键直接换武器</dd>
       <dt><kbd>F</kbd></dt><dd>上车、下车、抢车</dd>
       <dt><kbd>E</kbd></dt><dd>接任务、开车库、在车行喷漆、跳过对话</dd>
-      <dt><kbd>R</kbd></dt><dd>开车时换电台</dd>
+      <dt><kbd>R</kbd></dt><dd>换弹；开车时换电台</dd>
       <dt><kbd>H</kbd> <kbd>C</kbd></dt><dd>按喇叭、切换镜头远近</dd>
       <dt><kbd>M</kbd> <kbd>Esc</kbd></dt><dd>地图、暂停</dd>
       <dt><kbd>按住 T</kbd></dt><dd>让时间快进</dd>
@@ -257,6 +299,7 @@ input[type=range]:focus-visible{outline:3px solid var(--sun);outline-offset:2px;
   </div>
   <div id="bl">
     <div id="miniw"><canvas id="mini"></canvas><b id="navd" hidden></b></div>
+    <div id="arbar" class="bar" hidden><i></i></div>
     <div id="hpbar" class="bar"><i></i></div>
   </div>
   <div id="br">
@@ -267,7 +310,18 @@ input[type=range]:focus-visible{outline:3px solid var(--sun);outline-offset:2px;
       <div id="carName"></div>
       <div id="carHp" class="bar"><i></i></div>
     </div>
+    <div id="gun">
+      <div id="gunN"></div>
+      <img id="gunIc" alt="">
+      <div id="am"><b id="amMag"></b><span id="amRes"></span></div>
+    </div>
   </div>
+  <div id="scope"><span id="scopeT"></span></div>
+  <div id="dirs"></div>
+  <div id="relr"></div>
+  <div id="cross"><i></i><i></i><i></i><i></i><b></b></div>
+  <div id="hitm"></div>
+  <canvas id="wheel"></canvas>
   <div id="banner"><div id="bTitle"></div><div id="bSub"></div></div>
   <div id="prompt"></div>
   <div id="say"><b id="sayWho"></b><span id="sayText"></span><small id="sayHint"></small></div>
@@ -302,8 +356,10 @@ input[type=range]:focus-visible{outline:3px solid var(--sun);outline-offset:2px;
     <dl class="keys dk">
       <dt><kbd>F</kbd></dt><dd>上车、下车、抢车</dd>
       <dt><kbd>空格</kbd></dt><dd>跳 / 手刹</dd>
+      <dt><kbd>左键</kbd> <kbd>右键</kbd></dt><dd>开枪、出拳 / 按住瞄准（V 切换）</dd>
+      <dt><kbd>Q</kbd> <kbd>1</kbd>–<kbd>8</kbd></dt><dd>武器轮盘 / 直接换武器</dd>
       <dt><kbd>E</kbd></dt><dd>接任务、车库、喷漆、跳过对话</dd>
-      <dt><kbd>R</kbd></dt><dd>换电台（开车时）</dd>
+      <dt><kbd>R</kbd></dt><dd>换弹 / 换电台（开车时）</dd>
       <dt><kbd>M</kbd></dt><dd>地图</dd>
     </dl>
   </div>

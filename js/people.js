@@ -23,8 +23,8 @@ export class Char {
 }
 
 // 走路/跑步的步频：慢走每秒约 1.8 步，快跑约 3 步（相位每走一步加 π）
-export function gaitStep(ch, dt) {
-  ch.phase += Math.PI * (1.55 + 0.21 * ch.speed) * dt * Math.min(1, ch.speed / 0.5);
+export function gaitStep(ch, dt, back = 1) {
+  ch.phase += Math.PI * (1.55 + 0.21 * ch.speed) * dt * Math.min(1, ch.speed / 0.5) * back;
 }
 
 // ---------- 人行道导航 ----------
@@ -134,6 +134,7 @@ function moveChar(ch, dx, dz, spd, dt, turn = 10) {
 export function updatePed(ch, dt, G) {
   const blocks = G.W.blocks;
   switch (ch.state) {
+    case 'fight': G.arms.brawl(ch, dt); break;
     case 'walk': {
       const dx = ch.tx - ch.x, dz = ch.tz - ch.z;
       if (dx * dx + dz * dz < 0.5) nextTarget(ch, blocks);
@@ -172,6 +173,7 @@ export function updatePed(ch, dt, G) {
       break;
     }
     case 'chase': {
+      if (G.arms.cop(ch, dt)) break;
       const p = G.playerPos;
       const dx = p.x - ch.x, dz = p.z - ch.z;
       const dd = Math.hypot(dx, dz);
@@ -215,6 +217,7 @@ function updateDown(ch, dt, G) {
   else ch.grounded = false;
   ch.fall = damp(ch.fall, -Math.PI / 2, 9, dt);
   ch.speed = 0;
+  if (ch.slain && ch.timer <= 0) { ch.dead = true; return; }     // 死了的人躺一会儿就清掉
   if (ch.timer <= 0 && ch.grounded) {
     if (ch.kind === 'player') return;
     ch.state = 'getup'; ch.timer = 0.7;
@@ -224,10 +227,11 @@ function updateDown(ch, dt, G) {
 export function knockDown(ch, vx, vz, up, time = 2.6) {
   ch.state = 'down'; ch.timer = time;
   ch.vx = vx; ch.vz = vz; ch.vy = up; ch.grounded = false;
-  ch.h = Math.atan2(-vx, -vz);
+  if (Math.hypot(vx, vz) > 0.3) ch.h = Math.atan2(-vx, -vz);
+  ch.atk = 0; ch.aiming = false;
 }
 export function flee(ch, fx, fz, time = 5) {
-  if (ch.state === 'down' || ch.state === 'getup' || ch.state === 'seated' || ch.kind === 'player' || ch.kind === 'giver' || ch.kind === 'cop' || ch.state === 'goto') return;
+  if (ch.slain || ch.state === 'down' || ch.state === 'getup' || ch.state === 'seated' || ch.kind === 'player' || ch.kind === 'giver' || ch.kind === 'cop' || ch.state === 'goto') return;
   ch.state = 'flee'; ch.timer = time; ch.fx = fx; ch.fz = fz;
 }
 
@@ -300,7 +304,7 @@ export class PedManager {
     for (let i = this.peds.length - 1; i >= 0; i--) {
       const p = this.peds[i];
       if (p.state === 'seated') continue;
-      if (d2(p.x, p.z, f.x, f.z) > 175 * 175 || p.dead) {
+      if (d2(p.x, p.z, f.x, f.z) > 175 * 175 || (p.dead && (!G.inView(p.x, p.z, 1) || (p.gone = (p.gone || 0) + 1) > 40))) {
         this.remove(p);
       }
     }
