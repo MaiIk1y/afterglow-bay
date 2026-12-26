@@ -18,19 +18,21 @@ def store(k, W, H, D):          # 便利店：冷柜、货架、收银台
         x = 0.25 + i * 1.02; k.box(x, x + 1.0, D - 0.12, D, 0, 2.15, 0xdfe6ea); k.box(x, x + 1.0, D - 0.7, D, 0, 0.18, 0x2a2c30); k.box(x, x + 1.0, D - 0.7, D, 2.1, 2.45, 0x24603c if i % 2 else 0x2a6a44)
         for a in (x, x + 0.95): k.box(a, a + 0.05, D - 0.7, D, 0.18, 2.1, 0x33363a)
         for j in range(5): z = 0.24 + j * 0.37; k.box(x + 0.05, x + 0.95, D - 0.62, D - 0.1, z - 0.015, z, 0xc8ccd0); k.goods(x + 0.07, x + 0.93, D - 0.6, D - 0.3, z, 0.32, 'bottle', DRINK)
-        k.box(x + 0.07, x + 0.09, D - 0.66, D - 0.64, 0.2, 2.08, 0xffffff, 'e4'); k.lamp(x + 0.5, D - 0.72, 2.05, 0.8, 0.1, 10, 0xf2f8ff); k.box(x + 0.9, x + 0.93, D - 0.75, D - 0.7, 0.8, 1.5, 0xc0c4c8, 's')
+        k.box(x + 0.07, x + 0.09, D - 0.66, D - 0.64, 0.2, 2.08, 0xffffff, 'e4'); k.lamp(x + 0.5, D - 0.72, 2.05, 0.8, 0.1, 10, 0xf2f8ff); k.box(x + 0.9, x + 0.93, D - 0.75, D - 0.7, 0.8, 1.5, 0xc0c4c8, 's'); k.pane((x + 0.05, D - 0.7, 0.18), (x + 0.95, D - 0.7, 0.18), (x + 0.95, D - 0.7, 2.1), (x + 0.05, D - 0.7, 2.1))
     k.box(0.2, W - 0.2, D - 0.72, D - 0.7, 2.18, 2.38, 0xf4f8f2, 'e1.6')
     for x in (2.05, 3.75):      # 两排中岛货架，端头朝外
-        k.box(x - 0.42, x + 0.42, 1.7, 4.1, 0, 0.14, 0x9a9a96); k.box(x - 0.02, x + 0.02, 1.7, 4.1, 0, 1.5, 0xe2e0da)
-        for sgn in (90, -90):
-            with k.at(x, 2.9, 0, sgn):
-                for j in range(4): z = 0.16 + j * 0.34; k.box(-1.2, 1.2, -0.42, -0.02, z - 0.02, z, 0xe8e6e0); k.goods(-1.18, 1.18, -0.4, -0.06, z, 0.27)
-        with k.at(x, 1.7): k.shelf(-0.42, 0.42, -0.34, 0, 1.45, 4)
+        with k.group(x, 3.0):
+          k.box(x - 0.42, x + 0.42, 2.0, 4.1, 0, 0.14, 0x9a9a96); k.box(x - 0.02, x + 0.02, 2.0, 4.1, 0, 1.5, 0xe2e0da)
+          for sgn in (90, -90):
+            with k.at(x, 3.05, 0, sgn):
+                for j in range(4): z = 0.16 + j * 0.34; k.box(-1.05, 1.05, -0.42, -0.02, z - 0.02, z, 0xe8e6e0); k.goods(-1.03, 1.03, -0.4, -0.06, z, 0.27)
+          with k.at(x, 2.0): k.shelf(-0.42, 0.42, -0.34, 0, 1.45, 4)
     with k.at(0, 2.6, 0, 90): k.shelf(-1.9, 1.9, -0.4, 0, 2.0, 5)
-    k.box(4.95, 6.3, 0.9, 1.45, 0, 0.95, 0xe8e6e0); k.box(4.93, 6.32, 0.88, 1.47, 0.95, 1.0, 0x5a4a3a, 'w'); k.box(4.95, 6.3, 0.885, 0.9, 0.3, 0.6, 0xd8622a)      # 收银台
-    k.cb(5.5, 1.15, 1.0, 0.34, 0.3, 0.12, 0x2a2a2e); k.cb(5.5, 1.22, 1.12, 0.3, 0.04, 0.24, 0x1a1c20, 'g'); k.goods(5.8, 6.25, 0.95, 1.15, 1.0, 0.2); k.goods(5.0, 5.3, 0.95, 1.1, 1.0, 0.16)
-    with k.at(W, 1.2, 0, -90): k.shelf(-0.8, 0.8, -0.3, 0, 2.3, 7, 0xdedbd4, 'box', None, 1.0)
-    with k.at(W, 3.5, 0, -90): k.shelf(-1.2, 1.2, -0.4, 0, 2.0, 5)
+    with k.at(W, 1.95, 0, -90):      # 收银台：靠右墙，店员站在台子和墙之间
+        k.box(-0.7, 0.7, -1.5, -0.95, 0, 0.95, 0xe8e6e0); k.box(-0.73, 0.73, -1.53, -0.92, 0.95, 1.0, 0x5a4a3a, 'w'); k.box(-0.7, 0.7, -1.515, -1.5, 0.3, 0.6, 0xd8622a)
+        k.cb(0.25, -1.2, 1.0, 0.34, 0.3, 0.12, 0x2a2a2e); k.cb(0.25, -1.13, 1.12, 0.3, 0.04, 0.24, 0x1a1c20, 'g'); k.goods(-0.6, -0.2, -1.4, -1.2, 1.0, 0.2); k.goods(-0.1, 0.02, -1.45, -1.3, 1.0, 0.16)
+        k.shelf(-0.95, 0.65, -0.3, 0, 2.3, 7, 0xdedbd4, 'box', None, 1.0)
+    with k.at(W, 3.95, 0, -90): k.shelf(-0.75, 0.75, -0.4, 0, 2.0, 5)
     for x, c in ((1.0, 0xe04a2a), (2.9, 0x2a7a4a), (4.7, 0xe8b02a)): k.box(x - 0.35, x + 0.35, 2.0, 2.01, 2.45, 2.85, c); k.box(x - 0.26, x + 0.26, 1.995, 2.0, 2.53, 2.77, 0xf6f4ee)
 
 def boutique(k, W, H, D):       # 服装店：两侧挂衣杆、中间叠衣台、橱窗模特
@@ -58,35 +60,40 @@ def boutique(k, W, H, D):       # 服装店：两侧挂衣杆、中间叠衣台�
         for q in (x - 0.03, x + 1.55): k.box(q, q + 0.03, D - 0.36, D, 0, 1.85, 0xc8a070, 'w')
         k.lamp(x + 0.78, D - 0.6, 2.7, 1.3, 0.1, 22, 0xffe2c0)
     k.table(3.3, 2.7, 1.7, 0.85, 0.8, 0xc8a070); k.goods(2.55, 4.05, 2.4, 2.65, 0.8, 0.2, 'fold', CLOTH); k.goods(2.55, 4.05, 2.75, 3.0, 0.8, 0.14, 'fold', CLOTH)
-    k.sofa(1.5, 1.7, 1.3, 180, 0xc8b8a0); k.plant(6.1, 1.3, 1.6, 0xe8e6e0)      # 模特在 displays.py 的橱窗陈列里
+    k.sofa(1.5, 1.7, 1.3, 180, 0xc8b8a0); k.plant(6.1, 1.3, 1.6, 0xe8e6e0)
+    with k.group(5.15, 4.0): k.box(4.5, 5.8, 3.75, 4.25, 0, 1.0, 0x4a3828, 'w'); k.box(4.46, 5.84, 3.71, 4.29, 1.0, 1.04, 0xe8e0d0, 'marble'); k.monitor(5.45, 4.0, 1.04, 0.36, 180, 0xffffff, False); k.cb(4.8, 4.0, 1.04, 0.3, 0.22, 0.26, 0xe9dcc4); k.cb(4.86, 3.96, 1.3, 0.02, 0.02, 0.06, 0x2a2a2c)      # 模特在 displays.py 的橱窗陈列里
     for x in (1.2, 5.4): k.lamp(x, 0.3, 3.2, 1.2, 0.2, 30, 0xfff0e0)
 
 def cafe(k, W, H, D):           # 咖啡馆：木墙、吧台、黑板菜单、小圆桌
     k.shell(W, H, D, (0xd9cdb8, 'plaster'), (0x8a6a48, 'plank'), (0x3a3632, 'm'), (0x9a5a44, 'brick'), (0x6a4a30, 'panelw'))
     k.box(1.9, 6.3, 3.6, 4.25, 0, 1.05, 0x5a3c26, 'panelw'); k.box(1.86, 6.34, 3.55, 4.3, 1.05, 1.1, 0xe6e0d4, 'marble')
     for i in range(11): k.box(1.95 + i * 0.4, 2.3 + i * 0.4, 3.585, 3.6, 0.12, 0.98, 0x6e4a2e, 'w')
-    k.box(2.1, 3.7, 3.65, 4.15, 1.1, 1.52, 0xd8e2e6, 'g'); k.goods(2.15, 3.65, 3.62, 3.65, 1.14, 0.2, 'bread', BREAD); k.goods(2.15, 3.65, 3.62, 3.65, 1.32, 0.18, 'bread', BREAD); k.box(2.08, 3.72, 3.6, 4.2, 1.52, 1.55, 0x222222)
+    k.box(2.1, 3.7, 3.65, 4.15, 1.1, 1.52, 0xd8e2e6, 'g'); k.goods(2.15, 3.65, 3.62, 3.65, 1.14, 0.2, 'bread', BREAD); k.goods(2.15, 3.65, 3.62, 3.65, 1.32, 0.18, 'bread', BREAD); k.box(2.08, 3.72, 3.6, 4.2, 1.52, 1.55, 0x222222); k.pane((2.08, 3.6, 1.1), (3.72, 3.6, 1.1), (3.72, 3.6, 1.52), (2.08, 3.6, 1.52))
     k.cb(4.9, 3.95, 1.1, 0.85, 0.5, 0.42, 0xb8bcc0, 's'); k.cb(4.9, 3.72, 1.2, 0.7, 0.06, 0.1, 0x202022); k.cb(4.9, 3.95, 1.52, 0.8, 0.45, 0.03, 0x2a2a2c)
     for i in range(6): k.cyl(4.6 + i * 0.12, 3.85, 1.55, 1.63, 0.035, 0xf2efe8, 'g', 10)
     k.cb(5.8, 3.9, 1.1, 0.3, 0.28, 0.3, 0x2a2a2e)
     for i in range(3): x = 2.2 + i * 1.4; k.box(x, x + 1.25, D - 0.05, D - 0.02, 1.95, 2.85, 0x1c201e); k.box(x - 0.03, x + 1.28, D - 0.03, D, 1.92, 2.88, 0x8a6240, 'w'); [k.box(x + 0.1, x + 0.1 + k.R.uniform(0.3, 0.95), D - 0.056, D - 0.05, 2.7 - j * 0.12, 2.73 - j * 0.12, 0xe8e6de) for j in range(6)]
     for z in (1.35, 1.65): k.box(2.0, 6.2, D - 0.28, D, z - 0.03, z, 0x8a6240, 'w'); k.goods(2.1, 6.1, D - 0.25, D - 0.05, z, 0.24, 'bottle', DRINK + [0xf2efe8] * 4)
     for x in (2.5, 3.5, 4.5, 5.5): k.pendant(x, 3.75, 2.1, H, 0.16, 0x1e1e20, 30)
-    for x, y in ((1.0, 1.0), (1.2, 2.5), (3.2, 1.7), (5.4, 1.2)):
+    for x, y in ((1.0, 1.0), (1.2, 2.75), (3.4, 1.6), (5.5, 1.3)):
+      with k.group(x, y):
         k.rtable(x, y, 0.34); k.chair(x - 0.55, y, 90); k.chair(x + 0.55, y, -90); k.pendant(x, y, 2.05, H, 0.15, 0xc8a878, 22); k.cyl(x + 0.1, y, 0.74, 0.82, 0.04, 0xf4f2ec, 'g', 10)
     with k.at(0, 2.6, 0, 90): k.box(-1.8, 1.8, -0.45, 0, 0, 0.46, 0x5a3c26, 'w'); k.box(-1.8, 1.8, -0.1, 0, 0.46, 0.95, 0x7a3a2a); [k.frame(-1.2 + i * 1.2, 1.8, 0.6, 0.75, 0) for i in range(3)]
     k.plant(0.45, 4.9, 1.9, 0x9a5a3a); k.plant(6.2, 0.5, 1.3); k.lamp(3.3, 1.8, H - 0.1, 5, 2.5, 60, 0xffe0b8)
 
 def noodle(k, W, H, D):         # 面馆：方桌、条凳、灯笼、明档厨房
     k.shell(W, H, D, (0xe2d4b8, 'plaster'), (0x6a5a4c, 'tile'), (0x4a3626, 'panelw'), (0xe2d4b8, 'plaster'), (0x7a2a20, 'panelw'), (0x7a2a20, 'panelw'))
-    k.box(0, W, D - 0.9, D - 0.8, 0, 1.05, 0x5a3422, 'panelw'); k.box(0, W, D - 1.0, D - 0.7, 1.05, 1.1, 0x9a6a40, 'w'); k.box(0, W, D - 0.95, D - 0.85, 2.15, H, 0x5a3422, 'panelw')
+    k.box(0, W, D - 1.45, D - 1.35, 0, 1.05, 0x5a3422, 'panelw'); k.box(0, W, D - 1.55, D - 1.25, 1.05, 1.1, 0x9a6a40, 'w'); k.box(0, W, D - 1.5, D - 1.4, 2.25, H, 0x5a3422, 'panelw')
+    k.box(0.05, W - 0.05, D - 0.55, D - 0.05, 0, 1.06, 0xb8bcc0, 's'); k.box(0.05, W - 0.05, D - 0.57, D - 0.05, 1.06, 1.1, 0xd0d4d6, 's')
     k.box(0.05, W - 0.05, D - 0.05, D, 1.1, 2.15, 0xd8dcdc, 'subway'); k.lamp(W / 2, D - 0.5, 2.1, 5, 0.3, 60, 0xfff4e4)
-    for i in range(8): k.box(0.35 + i * 0.76, 1.0 + i * 0.76, D - 0.97, D - 0.955, 1.82, 2.15, 0x8a2a22 if i % 2 else 0xefe6d2)      # 门帘
-    for x in (1.2, 2.2, 4.4): k.cyl(x, D - 0.45, 1.1, 1.42, 0.2, 0xb8bcc0, 's'); k.cyl(x, D - 0.45, 1.42, 1.44, 0.21, 0x8a8e92, 's')
+    for i in range(8): k.box(0.35 + i * 0.76, 1.0 + i * 0.76, D - 1.52, D - 1.505, 1.95, 2.25, 0x8a2a22 if i % 2 else 0xefe6d2)      # 门帘
+    for x in (1.2, 2.2, 4.4): k.cyl(x, D - 0.32, 1.1, 1.42, 0.2, 0xb8bcc0, 's'); k.cyl(x, D - 0.32, 1.42, 1.44, 0.21, 0x8a8e92, 's')
     k.goods(3.0, 4.0, D - 0.3, D - 0.1, 1.1, 0.3, 'bottle'); k.goods(5.0, 6.4, D - 0.3, D - 0.1, 1.1, 0.12, 'bread', [0xf4f2ec, 0xe8e4da, 0x6a8ab0])
-    for i in range(9): k.box(0.5 + i * 0.66, 0.72 + i * 0.66, D - 0.965, D - 0.95, 2.35, 3.05, 0xf0e2bc); [k.box(0.57 + i * 0.66, 0.65 + i * 0.66, D - 0.97, D - 0.965, 2.95 - j * 0.13, 3.02 - j * 0.13, 0x5a1a14) for j in range(4)]
+    for i in range(9): k.box(0.5 + i * 0.66, 0.72 + i * 0.66, D - 1.515, D - 1.5, 2.35, 3.05, 0xf0e2bc); [k.box(0.57 + i * 0.66, 0.65 + i * 0.66, D - 1.52, D - 1.515, 2.95 - j * 0.13, 3.02 - j * 0.13, 0x5a1a14) for j in range(4)]
     for x in (1.25, 3.3, 5.35):
-        for y in (1.1, 2.9):
+        for y in (1.15, 2.75):
+          if y > 2 and x == 3.3: continue      # 柜台前面留出点菜的地方
+          with k.group(x, y):
             k.table(x, y, 1.15, 0.7, 0.75, 0x8a5a34); [k.stool(x + a, y + b) for a in (-0.32, 0.32) for b in (-0.62, 0.62)]
             k.cyl(x - 0.35, y, 0.75, 0.88, 0.04, 0x8a5a34); k.cyl(x - 0.2, y, 0.75, 0.87, 0.028, 0x8a1f1a, 'g'); k.cyl(x + 0.2, y - 0.1, 0.75, 0.82, 0.09, 0xf2eee4, 'g')
             k.rod((x, y, 2.5), (x, y, H), 0.006, 0x222222); k.ball(x, y, 2.3, 0.2, 0.2, 0.2, 0xe04a28, 'e2.2', 18, 10); k.cyl(x, y, 2.08, 2.12, 0.08, 0x2a1a10); k.cyl(x, y, 2.48, 2.52, 0.08, 0x2a1a10); k.lamp(x, y, 2.05, 0.3, 0.3, 32, 0xffc890)
@@ -98,14 +105,16 @@ def books(k, W, H, D):          # 书店：顶天立地的书架、中间书台
     for i in range(4): k.shelf(0.1 + i * 1.6, 1.68 + i * 1.6, D - 0.34, D, 2.75, 8, wd, 'book', BOOK, 0.15)
     for sgn, x in ((90, 0), (-90, W)):
         with k.at(x, 2.9, 0, sgn): [k.shelf(-2.2 + i * 1.5, -0.72 + i * 1.5, -0.32, 0, 2.75, 8, wd, 'book', BOOK, 0.15) for i in range(3)]
-    for x, y in ((2.0, 1.6), (4.6, 1.6), (3.3, 3.4)):
+    for x, y in ((2.0, 1.75), (4.6, 1.75), (2.9, 3.55)):
+      with k.group(x, y):
         k.box(x - 0.8, x + 0.8, y - 0.45, y + 0.45, 0, 0.62, 0x5a3a20, 'w'); k.box(x - 0.86, x + 0.86, y - 0.5, y + 0.5, 0.62, 0.67, 0x8a5a34, 'w')
         for i in range(5):
             for j in range(3): c = k.pal(BOOK + PACK); n = k.R.randint(1, 5); k.cb(x - 0.66 + i * 0.33, y - 0.3 + j * 0.3, 0.67, 0.2, 0.25, 0.028 * n, mul(c, 0.9), 'm', k.R.uniform(-4, 4)); k.cb(x - 0.66 + i * 0.33, y - 0.3 + j * 0.3, 0.67 + 0.028 * n, 0.12, 0.05, 0.002, 0xf4f0e4)
         k.goods(x - 0.5, x + 0.5, y + 0.1, y + 0.28, 0.67, 0.3, 'book', BOOK)
     for x in (1.3, 3.3, 5.3):
         for y in (1.1, 3.0): k.pendant(x, y, 2.45, H, 0.24, 0x2a5a44, 45, 0xffdca8, 0.14)
-    k.lamp(W / 2, 2.6, H - 0.05, 5, 4, 60, 0xffe8c8); k.box(5.7, 5.76, 4.1, 4.9, 0, 2.6, wd); k.box(5.4, 5.46, 4.1, 4.9, 0, 0.02, wd)
+    k.lamp(W / 2, 2.6, H - 0.05, 5, 4, 60, 0xffe8c8)
+    with k.group(5.4, 4.2): k.box(4.75, 6.05, 3.95, 4.45, 0, 0.98, 0x5a3a20, 'w'); k.box(4.7, 6.1, 3.9, 4.5, 0.98, 1.03, 0x8a5a34, 'w'); k.monitor(5.75, 4.2, 1.03, 0.36, 180, 0xffffff, False); k.cb(5.0, 4.15, 1.03, 0.24, 0.18, 0.16, 0x7a2a24); k.cb(5.3, 4.1, 1.03, 0.2, 0.15, 0.05, 0xe8e0cc)
 
 def salon(k, W, H, D):          # 理发店：镜子、理发椅、黑白格地板
     k.shell(W, H, D, (0xf0eeea, 'plaster'), (0xece9e2, 'check'), (0xf4f3f0, 'm'), (0x2f4a52, 'plaster'))
@@ -118,9 +127,10 @@ def salon(k, W, H, D):          # 理发店：镜子、理发椅、黑白格地�
             for q in (-0.31, 0.31): k.box(q - 0.04, q + 0.04, -0.28, 0.2, 0.7, 0.76, 0x16161a, 'g'); k.rod((q, 0, 0.5), (q, 0, 0.7), 0.02, 0xc0c4c8, 's')
             k.box(-0.2, 0.2, -0.62, -0.5, 0.18, 0.22, 0xc0c4c8, 's')
     for i in range(4): bchair(0.95 + i * 1.57, D - 1.25, 170 + i * 8)
-    k.box(0.15, 0.6, 0.6, 3.0, 0, 0.45, 0x2a2a2e); k.box(0.05, 0.2, 0.6, 3.0, 0.45, 0.95, 0x2a2a2e)      # 等位沙发
-    k.box(4.7, 6.2, 0.9, 1.4, 0, 1.05, 0xf0eee8, 'g'); k.box(4.65, 6.25, 0.85, 1.45, 1.05, 1.1, 0x9a6a40, 'w'); k.monitor(5.4, 1.2, 1.1, 0.42, 180, 0xffffff, False); k.plant(6.25, 2.0, 1.5)
-    with k.at(W, 3.0, 0, -90): k.shelf(-0.7, 0.7, -0.26, 0, 2.0, 5, 0xe8e4da, 'bottle', DRINK, 0.4)
+    with k.group(0, 1.8): k.box(0.15, 0.6, 0.6, 3.0, 0, 0.45, 0x2a2a2e); k.box(0.05, 0.2, 0.6, 3.0, 0.45, 0.95, 0x2a2a2e)      # 等位沙发
+    with k.at(W, 1.9, 0, -90): k.box(-0.75, 0.75, -1.55, -1.1, 0, 1.05, 0xf0eee8, 'g'); k.box(-0.8, 0.8, -1.6, -1.05, 1.05, 1.1, 0x9a6a40, 'w'); k.monitor(0.3, -1.3, 1.1, 0.42, 180, 0xffffff, False)
+    k.plant(6.25, 0.95, 1.5)
+    with k.at(W, 3.6, 0, -90): k.shelf(-0.6, 0.6, -0.26, 0, 2.0, 5, 0xe8e4da, 'bottle', DRINK, 0.4)
     with k.at(0, 1.8, 0, 90): [k.frame(-0.8 + i * 0.85, 1.85, 0.6, 0.8, 0) for i in range(3)]
     for x in (1.2, 3.3, 5.4):
         for y in (1.0, 2.8): k.panel(x - 0.5, x + 0.5, y - 0.12, y + 0.12, H, 45, 0xfff8f0)
@@ -128,6 +138,7 @@ def salon(k, W, H, D):          # 理发店：镜子、理发椅、黑白格地�
 def laundry(k, W, H, D):        # 自助洗衣房：两排不锈钢滚筒机
     k.shell(W, H, D, (0xe6eef0, 'plaster'), (0xc8d0d2, 'tile'), (0xf2f2f0, 'ceil'), (0x3a7a96, 'plaster'))
     def washer(x, z, r=0.2, w=0.68, h=0.86, c=0xc4c8cc):
+      with k.group(x):
         k.box(x - w / 2 + 0.01, x + w / 2 - 0.01, -0.7, 0, z, z + h - 0.02, c, 's'); k.box(x - w / 2 + 0.03, x + w / 2 - 0.03, -0.712, -0.7, z + h - 0.17, z + h - 0.05, 0x20242a); k.box(x + 0.02, x + 0.2, -0.716, -0.712, z + h - 0.14, z + h - 0.09, 0x7ac8f0, 'e1.5')
         k.disc(x, -0.74, z + h * 0.42, r + 0.05, 0xe8eaec, 's', 0.04); k.disc(x, -0.75, z + h * 0.42, r, 0x14181c, 'g', 0.02); k.disc(x + 0.03, -0.752, z + h * 0.38, r * 0.6, k.pal([0x6a7a8a, 0x8a4a4a, 0xd8d8d2, 0x3a4a6a]), 'm', 0.005)
         k.box(x + r + 0.02, x + r + 0.05, -0.78, -0.74, z + h * 0.42 - 0.07, z + h * 0.42 + 0.07, 0x2a2c30)
@@ -147,28 +158,31 @@ def pharmacy(k, W, H, D):       # 药房：浅色货架、发光柜台
     k.box(0.2, 6.4, D - 0.4, D, 2.4, 2.85, 0x2f8f62, 'g'); k.box(3.2, 3.4, D - 0.42, D - 0.4, 2.47, 2.78, 0xffffff, 'e3'); k.box(3.145, 3.455, D - 0.42, D - 0.4, 2.57, 2.68, 0xffffff, 'e3')
     for sgn, x in ((90, 0), (-90, W)):
         with k.at(x, 1.9, 0, sgn): k.shelf(-1.5, 0, -0.35, 0, 2.1, 6, 0xf4f6f6, 'box', MED); k.shelf(0.02, 1.5, -0.35, 0, 2.1, 6, 0xf4f6f6, 'bottle', MED); k.box(-1.5, 1.5, -0.36, 0, 2.1, 2.35, 0x2f8f62, 'g')
-    k.box(2.4, 4.2, 1.7, 2.3, 0, 0.3, 0xdfe5e5); [k.box(2.4, 4.2, 1.7, 2.3, z - 0.02, z, 0xf4f6f6) for z in (0.32, 0.62, 0.92)]; [k.goods(2.42, 4.18, 1.72, 1.95, z, 0.26, 'box', MED) for z in (0.32, 0.62, 0.92)]; k.box(2.4, 4.2, 1.98, 2.02, 0.3, 1.3, 0xf4f6f6)
+    with k.group(3.3, 2.0): k.box(2.4, 4.2, 1.7, 2.3, 0, 0.3, 0xdfe5e5); [k.box(2.4, 4.2, 1.7, 2.3, z - 0.02, z, 0xf4f6f6) for z in (0.32, 0.62, 0.92)]; [k.goods(2.42, 4.18, 1.72, 1.95, z, 0.26, 'box', MED) for z in (0.32, 0.62, 0.92)]; [k.goods(2.42, 4.18, 2.05, 2.28, z, 0.26, 'box', MED) for z in (0.32, 0.62, 0.92)]; k.box(2.4, 4.2, 1.98, 2.02, 0.3, 1.3, 0xf4f6f6)
     k.monitor(2.0, 3.95, 1.05, 0.42, 180, 0xffffff, False); k.monitor(4.6, 3.95, 1.05, 0.42, 180, 0xffffff, False); k.plant(6.2, 4.4, 1.3, 0xf0f0ee)
     grid_lights(k, (1.2, 3.3, 5.4), (0.9, 2.7, 4.5), H, 1.15, 0.55, 42, 0xf6fbff)
 
 def gadgets(k, W, H, D):        # 电器店：一墙电视、展示台、线条灯
     k.shell(W, H, D, (0x3a3e44, 'plaster'), (0x8a8c8e, 'bigtile'), (0x1c1e20, 'm'), (0x24272c, 'plaster'))
     def tv(x, z, w, on):
+      with k.group(x):
         h = w * 0.56; k.box(x - w / 2, x + w / 2, D - 0.08, D - 0.02, z, z + h, 0x08080a, 'g'); y = D - 0.085; a, b = x - w / 2 + 0.02, x + w / 2 - 0.02; sky, hill, sea = on
         k.box(a, b, y, y + 0.004, z + h * 0.42, z + h - 0.02, sky, 'e1.6'); k.box(a, b, y, y + 0.004, z + 0.02, z + h * 0.42, sea, 'e1.2'); k.ball(x + w * 0.12, y, z + h * 0.42, w * 0.22, 0.004, h * 0.26, hill, 'e0.9'); k.disc(x - w * 0.22, y - 0.003, z + h * 0.68, h * 0.09, 0xfff0c0, 'e3', 0.002)
     T = [(0xf2a070, 0x5a3a5a, 0x6a5a8a), (0x6ab0e8, 0x2f6a3a, 0x2a6a9a), (0x9ac8f0, 0x7a8a9a, 0x3a8a6a), (0xf0c890, 0x8a4a2a, 0xc89a5a), (0x4a5aa8, 0x1a1f3a, 0x7a4a8a)]
     for i in range(4): tv(1.05 + i * 1.5, 1.75, 1.32, T[i]); tv(1.05 + i * 1.5, 0.85, 1.32, T[(i + 2) % 5])
     for x in (1.7, 4.9):
-        for y in (1.2, 3.0):
+        for y in (1.35, 3.0):
+          with k.group(x, y):
             k.box(x - 0.95, x + 0.95, y - 0.4, y + 0.4, 0.78, 0.86, 0xf2f2f0, 'g'); k.box(x - 0.8, x + 0.8, y - 0.3, y + 0.3, 0, 0.78, 0xe2e2e0); k.box(x - 0.95, x + 0.95, y - 0.405, y - 0.4, 0.765, 0.78, 0xbfe2ff, 'e4')
             for i in range(5): k.cb(x - 0.75 + i * 0.37, y - 0.12, 0.86, 0.09, 0.02, 0.16, 0x101014, 'g'); k.cb(x - 0.75 + i * 0.37, y - 0.135, 0.875, 0.075, 0.006, 0.13, k.pal([0x7ab8f0, 0xf0a878, 0xa8e0b8, 0xd0a8f0]), 'e1.6'); k.cb(x - 0.75 + i * 0.37, y + 0.2, 0.86, 0.26, 0.18, 0.015, 0x2a2c30)
     for sgn, x in ((90, 0), (-90, W)):
         with k.at(x, 2.8, 0, sgn): k.shelf(-1.9, 1.9, -0.32, 0, 2.2, 5, 0x55595f, 'box', [0xf4f4f4, 0x18181a, 0x2a5a9a, 0xe8e8ea, 0xd84a2a]); k.box(-1.9, 1.9, -0.33, -0.31, 2.2, 2.23, 0xbfe2ff, 'e5')
+    with k.group(3.3, 4.3): k.box(2.65, 3.95, 4.1, 4.5, 0, 1.0, 0x2a2d32, 'g'); k.box(2.6, 4.0, 4.05, 4.55, 1.0, 1.04, 0xf2f2f0, 'g'); k.box(2.65, 3.95, 4.09, 4.1, 0.12, 0.16, 0xbfe2ff, 'e4'); k.monitor(3.6, 4.3, 1.04, 0.36, 180, 0xffffff, False)
     for x in (1.0, 2.6, 4.2, 5.8): k.box(x - 0.03, x + 0.03, 0.4, 5.0, H - 0.03, H, 0xffffff, 'e7'); k.lamp(x, 2.7, H - 0.05, 0.1, 4.4, 65, 0xf4f8ff)
 
 def bakery(k, W, H, D):         # 面包房：玻璃柜、后墙面包架
     k.shell(W, H, D, (0xf2ece0, 'subway'), (0xc8a884, 'tile'), (0xf0e8d8, 'm'), (0xf2ece0, 'subway'))
-    k.box(0.9, 5.7, 2.9, 3.6, 0, 0.5, 0x8a5a34, 'panelw'); k.box(0.9, 5.7, 3.0, 3.6, 0.5, 1.2, 0xe8eef0, 'g'); k.box(0.86, 5.74, 2.86, 3.64, 1.2, 1.25, 0xe8e2d4, 'marble')
+    k.box(0.9, 5.7, 2.9, 3.6, 0, 0.5, 0x8a5a34, 'panelw'); k.box(0.9, 5.7, 3.0, 3.6, 0.5, 1.2, 0xe8eef0, 'g'); k.box(0.86, 5.74, 2.86, 3.64, 1.2, 1.25, 0xe8e2d4, 'marble'); k.pane((0.9, 2.865, 0.5), (5.7, 2.865, 0.5), (5.7, 2.865, 1.2), (0.9, 2.865, 1.2))
     for z in (0.52, 0.86): k.box(0.95, 5.65, 2.9, 3.0, z - 0.02, z, 0xf4f2ec); k.goods(0.98, 5.62, 2.88, 3.0, z, 0.3, 'bread', BREAD + [0xf4e8d8, 0x6a3a1e, 0xd86a7a]); k.box(0.95, 5.65, 2.9, 2.92, z + 0.29, z + 0.31, 0xffe2b0, 'e5')
     k.lamp(3.3, 2.85, 1.15, 4.4, 0.1, 25, 0xffdca8)
     for i in range(4):
@@ -179,13 +193,15 @@ def bakery(k, W, H, D):         # 面包房：玻璃柜、后墙面包架
             else: [k.rod((x + 0.12 + q * 0.09, D - 0.4, z), (x + 0.12 + q * 0.09, D - 0.02, z + 0.3), 0.035, mul(k.pal(BREAD), k.R.uniform(0.8, 1.1)), 'm', 10) for q in range(14)]
         k.lamp(x + 0.7, D - 0.8, 2.8, 1.2, 0.1, 35, 0xffdcac)
     for x in (1.5, 2.7, 3.9, 5.1): k.pendant(x, 3.1, 2.15, H, 0.2, 0xb8683a, 35)
-    for x in (0.7, 5.9): k.table(x, 1.2, 0.8, 1.2, 0.7, 0xb8885a); k.goods(x - 0.35, x + 0.35, 0.8, 1.05, 0.7, 0.28, 'bread', BREAD); k.goods(x - 0.35, x + 0.35, 1.25, 1.55, 0.7, 0.28, 'bread', BREAD)
+    for x in (0.7, 5.9):
+      with k.group(x, 1.55): k.table(x, 1.55, 0.8, 1.2, 0.7, 0xb8885a); k.goods(x - 0.35, x + 0.35, 1.15, 1.4, 0.7, 0.28, 'bread', BREAD); k.goods(x - 0.35, x + 0.35, 1.6, 1.9, 0.7, 0.28, 'bread', BREAD)
     k.cb(4.9, 3.3, 1.25, 0.32, 0.3, 0.3, 0x2a2a2e); k.plant(0.35, 2.5, 1.2, 0xf0ece2); k.lamp(3.3, 1.6, H - 0.05, 5, 2.4, 70, 0xffe8cc)
 
 def florist(k, W, H, D):        # 花店：阶梯花架、桶装鲜花、吊兰
     k.shell(W, H, D, (0xdfe2d4, 'plaster'), (0x9a9488, 'tile'), (0xeceade, 'm'), (0x5a7060, 'plaster')); R = k.R
     FL = [0xd8405a, 0xf0a0b8, 0xf6f0ea, 0xf2c83a, 0xe8762a, 0x9a5ab8, 0xf4d8e0, 0xc02a3a, 0x6a7ad0]
     def bunch(x, y, z, h=0.5, r=0.15, c=None):
+      with k.group(x, y, item=True):
         c = c or k.pal(FL); k.cyl(x, y, z, z + 0.26, 0.085, k.pal([0xb8bcc0, 0x7a8a90, 0x3a4a44, 0xd8d4ca]), 's', 14, 0.115)
         for i in range(20):
             a, q = R.uniform(0, 6.28), R.uniform(0, 1) ** 0.6 * r; px, py, pz = x + q * math.cos(a), y + q * math.sin(a), z + h * R.uniform(0.8, 1.12) - q * 0.5
@@ -199,6 +215,7 @@ def florist(k, W, H, D):        # 花店：阶梯花架、桶装鲜花、吊兰
     k.table(3.3, 2.0, 2.0, 0.8, 0.85, 0xb08a5e); [bunch(2.6 + i * 0.35, 2.0, 0.85, 0.4, 0.12) for i in range(3)]; k.cyl(3.9, 1.95, 0.87, 1.5, 0.05, 0xc8a878); k.goods(3.7, 4.2, 2.1, 2.3, 0.85, 0.15, 'fold', FL)
     for x, y in ((1.0, 1.0), (5.6, 0.9), (4.9, 3.2)): k.plant(x, y, R.uniform(1.2, 1.9), 0xc07a52, 0x35652e, 0.5)
     for x in (1.2, 2.6, 4.0, 5.4):
+      with k.group(x, 3.0):
         k.rod((x, 3.0, 2.7), (x, 3.0, H), 0.005, 0x333333); k.ball(x, 3.0, 2.62, 0.14, 0.14, 0.1, 0x8a6a4a)
         for i in range(26): a = R.uniform(0, 6.28); L = R.uniform(0.25, 0.8); p = (x + 0.13 * math.cos(a), 3 + 0.13 * math.sin(a)); k.add([(p[0], p[1], 2.7), (p[0] + 0.05, p[1], 2.6), (p[0] + 0.1 * math.cos(a), p[1] + 0.1 * math.sin(a), 2.7 - L), (p[0] - 0.03, p[1], 2.6)], [(0, 1, 2, 3)], mul(0x4a7a38, R.uniform(0.6, 1.4)))
     for x in (1.2, 3.3, 5.4):
@@ -208,6 +225,7 @@ def florist(k, W, H, D):        # 花店：阶梯花架、桶装鲜花、吊兰
 def agency(k, W, H, D):         # 中介 / 旅行社：办公桌、海报墙
     k.shell(W, H, D, (0xeeece6, 'plaster'), (0x8a9298, 'carpet'), (0xf4f3f0, 'ceil'), (0x2f5a7a, 'plaster'))
     for i in range(3):
+      with k.group(1.2 + i * 2.1, 3.1):
         x = 1.2 + i * 2.1; y = 3.1; k.box(x - 0.8, x + 0.8, y - 0.38, y + 0.38, 0.72, 0.76, 0xc8a070, 'w'); k.box(x - 0.76, x + 0.76, y - 0.3, y - 0.28, 0.1, 0.72, 0xf0eee8); k.monitor(x + 0.25, y, 0.76, 0.5, 200 - i * 10, 0xffffff, False); k.officechair(x, y + 0.75, 0); k.chair(x - 0.35, y - 0.85, 180, 0x3a6a8a, 0x8a8e92, cls='m'); k.chair(x + 0.4, y - 0.8, 172, 0x3a6a8a, 0x8a8e92, cls='m'); k.goods(x - 0.7, x - 0.3, y - 0.1, y + 0.15, 0.76, 0.06, 'fold', [0xffffff, 0xf0eee8]); k.cyl(x - 0.15, y - 0.2, 0.76, 0.86, 0.04, 0xd8622a, 'g')
     for i in range(4): k.frame(0.95 + i * 1.57, 1.8, 1.15, 0.85, D, 0xf4f2ee)
     k.box(2.2, 4.4, D - 0.03, D, 2.5, 2.9, 0xf4f8fa, 'e1.6')
@@ -215,6 +233,58 @@ def agency(k, W, H, D):         # 中介 / 旅行社：办公桌、海报墙
     with k.at(W, 2.4, 0, -90): [k.box(-1.4 + i * 0.62, -0.88 + i * 0.62, -0.03, 0, 1.1 + j * 0.52, 1.52 + j * 0.52, k.pal([0xe8a02a, 0x3a8ab0, 0xf2efe8, 0x5a9a6a, 0xd85a3a])) for i in range(5) for j in range(3)]
     k.plant(0.6, 0.6, 1.5, 0xe8e6e0); k.table(5.4, 1.0, 0.9, 0.5, 0.45, 0xf0eee8); k.goods(5.05, 5.75, 0.9, 1.1, 0.45, 0.05, 'fold', PACK)
     grid_lights(k, (1.2, 3.3, 5.4), (1.0, 2.9, 4.6), H, 1.15, 0.55, 42)
+
+def gunshop(k, W, H, D):        # 枪店：深色木墙、整墙长枪、玻璃柜台里摆手枪、弹药架
+    k.shell(W, H, D, (0x6a5440, 'panelw'), (0x5e4c3a, 'plank'), (0x4a4c4e, 'm'), (0x4a5250, 'plaster')); wd = 0x4a3422
+    k.box(0.5, 6.1, D - 0.05, D - 0.02, 1.1, 2.75, 0x5c4a38, 'panelw'); [k.box(0.5, 6.1, D - 0.056, D - 0.05, z, z + 0.02, 0x2a2018) for z in (1.3, 1.5, 1.7, 1.9, 2.1, 2.3, 2.5)]      # 挂板
+    for x0, x1 in ((0.47, 0.5), (6.1, 6.13)): k.box(x0, x1, D - 0.07, D, 1.05, 2.8, wd, 'w')
+    k.box(0.45, 6.15, D - 0.09, D, 2.75, 2.82, wd, 'w'); k.box(0.45, 6.15, D - 0.4, D, 0, 1.0, wd, 'w'); k.box(0.42, 6.18, D - 0.43, D, 1.0, 1.05, 0x6a4a30, 'w')
+    for i in range(6): k.box(0.52 + i * 0.94, 1.38 + i * 0.94, D - 0.42, D - 0.4, 0.08, 0.92, 0x4c3624, 'w'); k.box(0.9 + i * 0.94, 1.0 + i * 0.94, D - 0.43, D - 0.42, 0.78, 0.8, 0xb09050, 's')
+    k.goods(0.6, 6.0, D - 0.3, D - 0.12, 1.05, 0.16, 'box', [0x4a5a34, 0x8a2a1a, 0xc8a04a, 0x2a3a4a, 0x6a6a5a, 0xd8d0b8])
+    R = ['rifle', 'shotgun', 'sniper', 'smg', 'rifle', 'shotgun']
+    for i, (x, z, n) in enumerate(((1.35, 2.52, 'sniper'), (2.75, 2.52, 'rifle'), (3.95, 2.52, 'shotgun'), (5.15, 2.52, 'rifle'), (1.35, 2.2, 'rifle'), (2.7, 2.2, 'shotgun'), (3.95, 2.2, 'sniper'), (5.2, 2.2, 'smg'), (1.25, 1.88, 'shotgun'), (2.55, 1.88, 'smg'), (3.75, 1.88, 'rifle'), (5.1, 1.88, 'shotgun'), (1.3, 1.56, 'smg'), (2.35, 1.56, 'smg'), (3.7, 1.56, 'shotgun'), (5.1, 1.56, 'rifle'))):
+        k.gun(x, D - 0.11, z, n); [k.rod((x + q, D - 0.06, z - 0.035), (x + q, D - 0.13, z - 0.035), 0.006, 0x8a8e92, 's', 6) for q in (-0.06, 0.3)]
+    # 玻璃柜台：木头底座、玻璃面，里面一层灯和手枪
+    a, b, y0, y1 = 1.35, 6.15, 3.45, 4.0
+    k.box(a, b, y0, y1, 0, 0.5, wd, 'w'); k.pane((a, y0, 1.0), (b, y0, 1.0), (b, y1, 1.0), (a, y1, 1.0)); k.pane((a, y0, 0.52), (b, y0, 0.52), (b, y0, 0.98), (a, y0, 0.98)); k.pane((a, y1, 0.52), (a, y0, 0.52), (a, y0, 0.98), (a, y1, 0.98)); [k.box(p, q, r, t, 0.965, 1.0, 0x9a9ea2, 's') for p, q, r, t in ((a - 0.015, b + 0.015, y0 - 0.015, y0 + 0.02), (a - 0.015, b + 0.015, y1 - 0.02, y1 + 0.015), (a - 0.015, a + 0.02, y0, y1), (b - 0.02, b + 0.015, y0, y1))]; k.box(a, b, y1 - 0.02, y1, 0.5, 0.96, 0x2a2018); k.box(a, b, y0, y1, 0.5, 0.53, 0x8a2a24, 'carpet')
+    for x in (a, a + 1.6, a + 3.2, b - 0.03): k.box(x, x + 0.03, y0, y0 + 0.03, 0.5, 0.96, 0x9a9ea2, 's')
+    k.box(a, b, y0, y0 + 0.03, 0.5, 0.52, 0x9a9ea2, 's'); k.box(a, b, y0 - 0.005, y0 + 0.025, 0.93, 0.96, 0xfff0d8, 'e3.5'); k.lamp((a + b) / 2, y0 + 0.1, 0.92, b - a - 0.2, 0.08, 14, 0xfff0d8)
+    for i, n in enumerate(('pistol', 'revolver', 'pistol', 'pistol', 'revolver', 'pistol', 'revolver', 'pistol', 'pistol', 'knife', 'revolver')):
+        x = a + 0.3 + i * 0.42; k.cb(x + 0.03, y0 + 0.13, 0.53, 0.34, 0.2, 0.03, 0x1c1c20); k.gun(x, y0 + 0.2, 0.575, n, 0.35, flat=True); k.box(x - 0.05, x + 0.1, y0 + 0.035, y0 + 0.04, 0.53, 0.57, 0xf0ead8)
+    k.cb(5.5, 3.78, 1.0, 0.36, 0.3, 0.1, 0x2a2a2e); k.cb(5.5, 3.85, 1.1, 0.32, 0.03, 0.22, 0x1a1c20, 'g'); k.cb(2.0, 3.72, 1.0, 0.6, 0.34, 0.012, 0x2a4a3a, 'carpet'); k.gun(1.95, 3.74, 1.035, 'revolver', 0.2, flat=True)
+    k.goods(3.0, 3.6, 3.6, 3.8, 1.0, 0.14, 'box', [0x4a5a34, 0xc8a04a, 0x8a2a1a])
+    # 左墙：弹药架；右墙：箱子、耳罩、靶纸
+    with k.at(0, 2.6, 0, 90): k.shelf(-1.6, 1.6, -0.36, 0, 2.1, 6, wd, 'box', [0x4a5a34, 0x5a6a44, 0x8a2a1a, 0xc8a04a, 0x2a3a4a, 0x7a7a6a, 0xd8d0b8], 0.14)
+    with k.at(W, 2.0, 0, -90):
+        k.box(-1.1, 1.1, -0.42, 0, 0, 0.5, 0x4a5a34); k.box(-1.0, 0.0, -0.4, -0.02, 0.5, 0.78, 0x3e4c2c); k.box(-0.98, -0.02, -0.41, -0.4, 0.6, 0.64, 0xb8a04a); k.box(0.1, 1.0, -0.38, -0.02, 0.5, 0.7, 0x20242a, 'g'); k.box(-1.1, 1.1, -0.28, 0, 1.2, 1.23, wd, 'w'); k.box(-1.1, 1.1, -0.28, 0, 1.65, 1.68, wd, 'w')
+        for i in range(6): x = -0.92 + i * 0.36; k.cyl(x - 0.07, -0.15, 1.23, 1.33, 0.045, (0xd8622a, 0x2a2c30, 0x4a5a34)[i % 3], 'g', 12); k.cyl(x + 0.07, -0.15, 1.23, 1.33, 0.045, (0xd8622a, 0x2a2c30, 0x4a5a34)[i % 3], 'g', 12); k.box(x - 0.08, x + 0.08, -0.16, -0.14, 1.33, 1.36, 0x1a1a1c)
+        k.goods(-1.05, 1.05, -0.26, -0.06, 1.68, 0.22, 'box', [0x4a5a34, 0x2a3a4a, 0xc8a04a, 0x1c1c20])
+        for x in (-0.55, 0.55):      # 靶纸
+            k.box(x - 0.3, x + 0.3, -0.02, 0, 2.05, 2.85, 0xe8e0cc)
+            for q, (r, c) in enumerate(((0.24, 0x1c1c1e), (0.17, 0xe8e0cc), (0.1, 0x1c1c1e), (0.04, 0xb8322a))): k.disc(x, -0.022 - 0.004 * q, 2.45, r, c, 'm', 0.002)
+    with k.group(4.9, 1.6):          # 中间一只展示箱
+        k.box(4.35, 5.45, 1.25, 1.95, 0, 0.75, wd, 'w'); k.box(4.3, 5.5, 1.2, 2.0, 0.75, 0.8, 0x6a4a30, 'w'); k.gun(4.65, 1.6, 0.83, 'rocket', 0.1, flat=True); k.goods(4.4, 5.0, 1.7, 1.9, 0.8, 0.14, 'box', [0x4a5a34, 0x8a2a1a]); [k.gun(5.1 + i * 0.12, 1.42, 0.86, 'grenade', 0.4 * i) for i in range(3)]
+    for x in (0.9, 2.4, 3.9, 5.4):
+        for y in (1.0, 2.5): k.spot(x, y, H, 11, 0xffe6c4)
+    for x in (1.2, 2.5, 3.8, 5.1): k.lamp(x, D - 0.75, 3.1, 1.2, 0.1, 30, 0xffe6c4, (0.45, 0, 0)); k.box(x - 0.55, x + 0.55, D - 0.8, D - 0.74, 3.1, 3.14, 0x1c1c1e); k.box(x - 0.5, x + 0.5, D - 0.79, D - 0.75, 3.09, 3.1, 0xfff0d8, 'e5')
+    k.lamp(W / 2, 2.4, H - 0.05, 5.6, 4.2, 95, 0xffeacc)
+
+# 店员站在哪、面朝哪；顾客到柜台前的哪一点能买东西；别的顾客站的地方（x, y, 朝向 x, 朝向 y）
+SPOT = {
+    'store': ((5.98, 1.95, -1, 0), (4.72, 1.95), [(1.0, 3.2, -1, 0), (2.9, 3.1, 1, 0)]),
+    'boutique': ((5.15, 4.68, 0, -1), (5.15, 3.3), [(1.0, 3.7, -1, 0), (3.3, 3.5, 0, -1)]),
+    'cafe': ((4.12, 4.7, 0, -1), (4.0, 3.15), [(2.6, 3.1, 0, 1), (5.9, 2.9, 0, 1)]),
+    'noodle': ((3.3, 4.6, 0, -1), (3.3, 3.55), [(4.4, 3.6, 0, 1)]),
+    'books': ((5.4, 4.86, 0, -1), (5.4, 3.45), [(0.75, 3.4, -1, 0), (3.5, 4.75, 0, 1)]),
+    'salon': ((6.0, 1.9, -1, 0), (4.6, 1.9), [(2.4, 2.4, -1, 0)]),
+    'laundry': ((2.6, 3.2, 0, -1), (2.6, 1.75), [(4.7, 3.9, 0, 1)]),
+    'pharmacy': ((3.3, 4.7, 0, -1), (3.3, 3.2), [(0.85, 2.0, -1, 0), (5.7, 1.6, 1, 0)]),
+    'gadgets': ((3.3, 4.92, 0, -1), (3.3, 3.6), [(1.7, 2.2, 0, 1), (4.9, 2.2, 0, -1)]),
+    'bakery': ((3.3, 4.2, 0, -1), (3.3, 2.4), [(4.6, 2.4, 0, 1)]),
+    'florist': ((3.3, 2.95, 0, -1), (3.3, 1.2), [(1.3, 3.5, 0, 1), (5.2, 2.5, 1, 0)]),
+    'agency': ((3.3, 3.85, 0, -1), (3.3, 1.8), [(5.4, 1.75, 0, 1)]),
+    'gunshop': ((3.75, 4.55, 0, -1), (3.75, 3.0), [(0.95, 2.6, -1, 0), (5.3, 2.6, 0, 1)]),
+}
 
 # ———————————— 住家：3.4 × 3.0，进深 4.0；从楼下往上看，所以相机放得低 ————————————
 def living(k, W, H, D):
@@ -320,10 +390,11 @@ FLAT = dict(W=3.4, H=3.0, D=4.0, cy=0.9, dc=5.0, px=384, py=256)
 OFFICE = dict(W=7.0, H=3.0, D=7.0, cy=0.7, dc=8.0, px=512, py=256)
 LOBBY = dict(W=12.0, H=5.0, D=9.0, cy=1.7, dc=10.0, px=512, py=256)
 ROOMS = {}
-for f in (store, boutique, cafe, noodle, books, salon, laundry, pharmacy, gadgets, bakery, florist, agency): ROOMS[f.__name__] = (f, SHOP)
+for f in (store, boutique, cafe, noodle, books, salon, laundry, pharmacy, gadgets, bakery, florist, agency): ROOMS[f.__name__] = (f, SHOP)      # 枪店排在最后，前面各间的随机数种子不变
 for f in (living, bedroom, kitchen, dining, study, tvroom, kid, loft): ROOMS[f.__name__] = (f, FLAT)
 for f in (openplan, meeting, cubicle, lounge): ROOMS[f.__name__] = (f, OFFICE)
 for f in (lobby, lobby2): ROOMS[f.__name__] = (f, LOBBY)
+ROOMS['gunshop'] = (gunshop, SHOP)
 
 if __name__ == '__main__':
     out = sys.argv[1]; spp = int(sys.argv[2]) if len(sys.argv) > 2 else 48; q = float(sys.argv[3]) if len(sys.argv) > 3 else 1; names = sys.argv[4:] or list(ROOMS)

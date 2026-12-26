@@ -112,8 +112,23 @@ def agency(k):
             for i in range(3): x, z = cx - 0.45 + i * 0.31, 0.62 + j * 0.44; k.box(x, x + 0.28, 0.29, 0.3, z, z + 0.38, 0xfaf9f6, 'e0.5'); k.box(x + 0.02, x + 0.26, 0.286, 0.29, z + 0.15, z + 0.36, k.pal([0x7ab0d8, 0xe8c08a, 0x9ac8a0, 0xd89a7a, 0xb8c8d8])); k.box(x + 0.06, x + 0.2, 0.283, 0.286, z + 0.15, z + 0.26, k.pal([0xf2efe8, 0x8a5a44, 0xc8b8a0])); k.box(x + 0.02, x + 0.2, 0.286, 0.29, z + 0.09, z + 0.11, 0x3a4a5a); k.box(x + 0.02, x + 0.16, 0.286, 0.29, z + 0.05, z + 0.065, 0x9a9ea2)
     k.plant(3.3, 0.5, 1.4, 0xe8e6e0); k.box(3.05, 3.55, 0.25, 0.4, 0.06, 0.2, 0xb08a5e, 'w')
 
-KINDS = [store, boutique, cafe, noodle, books, salon, laundry, pharmacy, gadgets, bakery, florist, agency]
-WARM = {'cafe', 'noodle', 'books', 'bakery'}
+def gunshop(k):
+    base(k, 0x4a3422, 'w', 0.12)
+    k.mannequin(0.85, 0.46, 'm_jacket', {1: 0x55633a, 2: 0x6a5a42, 3: 0xc8b890, 4: 0x3a2a1c, 5: 0x8a7a5a}, 170); k.mannequin(5.75, 0.48, 'm_hoodie', {1: 0xc85a24, 2: 0x4a4a3c, 3: 0x3a2a1c, 4: 0x2a2a28, 5: 0xd8d0c0}, 192)
+    for x, w, h in ((1.55, 0.8, 0.42), (2.45, 0.7, 0.3), (4.3, 0.85, 0.5)):          # 木板箱
+      with k.group(x + w / 2, 0.45):
+        k.box(x, x + w, 0.22, 0.7, 0.12, 0.12 + h, 0x9a7a4e, 'w'); [k.box(x - 0.01, x + w + 0.01, 0.205, 0.22, 0.12 + h * q, 0.12 + h * q + 0.035, 0x7a5c38, 'w') for q in (0.04, 0.46, 0.88)]; [k.box(q - 0.02, q + 0.02, 0.2, 0.21, 0.13, 0.11 + h, 0x6a4e30, 'w') for q in (x + 0.04, x + w - 0.04)]
+    with k.group(1.95, 0.45):      # 露营灯、水壶
+        k.cyl(1.75, 0.45, 0.54, 0.6, 0.075, 0x2f5a3a, 's', 16); k.cyl(1.75, 0.45, 0.6, 0.74, 0.055, 0xffe0a8, 'e2.5', 16); k.cyl(1.75, 0.45, 0.74, 0.8, 0.075, 0x2f5a3a, 's', 16, 0.03); k.cyl(2.12, 0.46, 0.54, 0.76, 0.065, 0x5a6a44, 'm', 16); k.cyl(2.12, 0.46, 0.76, 0.81, 0.03, 0x1c1c1e, 'm', 12)
+    with k.group(2.8, 0.45):       # 背包
+        k.ball(2.8, 0.46, 0.72, 0.24, 0.16, 0.32, 0x4f5c38, 'm', 18, 10); k.box(2.64, 2.96, 0.26, 0.34, 0.5, 0.74, 0x3e4a2c); k.box(2.66, 2.94, 0.25, 0.26, 0.68, 0.7, 0x2a2a22); k.cyl(2.8, 0.46, 1.02, 1.1, 0.05, 0x8a7a52, 'm', 12); k.rod((2.58, 0.46, 1.06), (3.02, 0.46, 1.06), 0.07, 0x8a7a52, 'm', 12)
+    with k.group(3.55, 0.45):      # 立着的枪架
+        k.box(3.2, 3.9, 0.3, 0.62, 0.12, 0.2, 0x3a281a, 'w'); k.box(3.2, 3.9, 0.52, 0.56, 0.92, 0.98, 0x3a281a, 'w'); [k.box(q, q + 0.04, 0.5, 0.58, 0.2, 1.0, 0x3a281a, 'w') for q in (3.2, 3.86)]; [k.gun(q, 0.47, 0.56, n, up=True) for q, n in ((3.36, 'shotgun'), (3.55, 'rifle'), (3.74, 'shotgun'))]
+    with k.group(4.72, 0.45):      # 野鸭模型和弹药盒
+        k.ball(4.6, 0.45, 0.7, 0.15, 0.09, 0.08, 0x6a5238, 'm', 16, 9); k.ball(4.47, 0.45, 0.81, 0.05, 0.045, 0.05, 0x1f5a3a, 'g', 12, 8); k.ball(4.41, 0.45, 0.8, 0.035, 0.02, 0.012, 0xd8a03a, 'm', 10, 5); k.goods(4.85, 5.1, 0.34, 0.5, 0.62, 0.14, 'box', [0x4a5a34, 0x8a2a1a, 0xc8a04a])
+
+KINDS = [store, boutique, cafe, noodle, books, salon, laundry, pharmacy, gadgets, bakery, florist, agency, gunshop]
+WARM = {'cafe', 'noodle', 'books', 'bakery', 'gunshop'}
 
 def shoot(fn, path, spp, q):
     bpy.ops.wm.read_factory_settings(use_empty=True); s = bpy.context.scene; k = Kit(KINDS.index(fn) * 11 + 5); fn(k)

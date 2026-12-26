@@ -36,6 +36,8 @@ export const U = {
   uPlaza: { value: new T.Vector2(0, 0) },
   // 街面（js/shops.js 填）：内景图集、店面设计表、招牌的字、立体店面摆到多远（米）
   uRooms: { value: null }, uShop: { value: null }, uSign: { value: null }, uKit: { value: 0 },
+  // 打开着的店（js/rooms.js 填）：每间三个 vec4——原点 xz 和 1/宽、1/深；X 轴、往里的轴；地面高、灯多亮、空、开没开。uRoomP 是屋里各处的光
+  uRoom: { value: new Float32Array(48) }, uRoomP: { value: null },
 };
 
 const HASH = `
@@ -66,6 +68,34 @@ vec3 awnPal(float t){
        : k < 4.0 ? vec3(0.03, 0.03, 0.033) : k < 5.0 ? vec3(0.4, 0.34, 0.25) : vec3(0.22, 0.08, 0.04);
 }
 `;
+
+export const NOISE = HASH;
+
+// 走进店里的人、手里的枪：不吃太阳和天光，改用那间屋子里烘焙好的光（3×3 个点，六个方向）
+export function roomLit(sh) {
+  sh.uniforms.uRoom = U.uRoom; sh.uniforms.uRoomP = U.uRoomP;
+  sh.fragmentShader = sh.fragmentShader.replace('void main() {', `uniform vec4 uRoom[12]; uniform sampler2D uRoomP;
+vec3 roomTap(float s, vec2 q, float d){ vec3 t = texture2D(uRoomP, vec2(d * 3.0 + q.x, s * 3.0 + q.y) / vec2(18.0, 12.0)).rgb; return t * t * t * 16.0; }
+vec3 roomProbe(float s, vec2 k, vec3 n){
+  vec3 w = n * n; vec2 q = clamp(k * 3.0, 0.5, 2.5);
+  return w.x * roomTap(s, q, n.x > 0.0 ? 0.0 : 1.0) + w.y * roomTap(s, q, n.y > 0.0 ? 2.0 : 3.0) + w.z * roomTap(s, q, n.z > 0.0 ? 4.0 : 5.0);
+}
+void main() {`).replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+for (int s_ = 0; s_ < 4; s_++) {
+  vec4 A_ = uRoom[s_ * 3], B_ = uRoom[s_ * 3 + 1], C_ = uRoom[s_ * 3 + 2];
+  if (C_.w < 0.5) continue;
+  vec2 q_ = vWP.xz - A_.xy, k_ = vec2(dot(q_, B_.xy), dot(q_, B_.zw)) * A_.zw;
+  if (k_.x < 0.0 || k_.x > 1.0 || k_.y < -0.03 || k_.y > 1.0 || vWP.y < C_.x - 0.1 || vWP.y > C_.x + 3.4) continue;
+  float e_ = smoothstep(-0.03, 0.12, k_.y);
+  vec3 nw_ = inverseTransformDirection(normal, viewMatrix), rw_ = inverseTransformDirection(reflect(-geometry.viewDir, normal), viewMatrix);
+  vec3 n_ = vec3(dot(nw_.xz, B_.xy), dot(nw_.xz, B_.zw), nw_.y), r_ = vec3(dot(rw_.xz, B_.xy), dot(rw_.xz, B_.zw), rw_.y);
+  vec3 K_ = (uSkyH * (1.0 - uNight) * 1.3 + 0.01) * mix(0.6, 0.12, clamp(k_.y, 0.0, 1.0)) + vec3(1.0, 0.97, 0.92) * C_.y;
+  reflectedLight.directDiffuse *= 1.0 - e_; reflectedLight.directSpecular *= 1.0 - e_; totalEmissiveRadiance *= 1.0 - e_;
+  reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, material.diffuseColor * roomProbe(float(s_), k_, n_) * K_, e_);
+  reflectedLight.indirectSpecular = mix(reflectedLight.indirectSpecular, roomProbe(float(s_), k_, r_) * K_ * BRDF_Specular_GGX_Environment(geometry.viewDir, normal, material.specularColor, material.specularRoughness), e_);
+  break;
+}`);
+}
 
 // 给标准材质注入：世界坐标、法线、实例尺寸、种子；片元里可以改颜色、粗糙度、金属度、法线和自发光
 // opt.vert：插在 begin_vertex 之后的顶点代码（可以改 transformed，比如树叶随风摆）；opt.pre：片元着色器里先声明的函数
@@ -695,7 +725,7 @@ export function vcMat(key = 'vc', params = {}) {
 
 // 人物用：顶点色 × 实例颜色，夜里也能被路灯照到
 export function charMat(params = {}) {
-  return patched('people', '', Object.assign({ vertexColors: true }, params));
+  return patched('people', '', Object.assign({ vertexColors: true }, params), { post: roomLit });
 }
 
 // 普通标准材质（颜色按 sRGB 写）
@@ -1202,10 +1232,10 @@ export function rainMat() {
   return new T.ShaderMaterial({
     uniforms: {
       uCam: U.uCam, uT: { value: 0 }, uRain: { value: 0 }, uWind: { value: new T.Vector2() },
-      uCol: { value: new T.Color(0.75, 0.8, 0.86) }, uA: { value: 0.32 },
+      uCol: { value: new T.Color(0.75, 0.8, 0.86) }, uA: { value: 0.32 }, uRoom: U.uRoom,
     },
     vertexShader: `
-uniform vec3 uCam; uniform float uT, uRain; uniform vec2 uWind;
+uniform vec3 uCam; uniform float uT, uRain; uniform vec2 uWind; uniform vec4 uRoom[12];
 attribute vec2 aD;
 varying float vA;
 void main(){
@@ -1217,6 +1247,11 @@ void main(){
   p -= v * (aD.y * 0.042);
   float dc = distance(p, uCam);
   vA = step(aD.x, uRain) * (1.0 - smoothstep(12.0, 27.0, dc)) * smoothstep(0.8, 2.6, dc);
+  // 店里不下雨
+  for (int i = 0; i < 4; i++) {
+    vec4 A = uRoom[i * 3], C = uRoom[i * 3 + 1]; vec2 q = p.xz - A.xy, k = vec2(dot(q, C.xy), dot(q, C.zw)) * A.zw;
+    if (uRoom[i * 3 + 2].w > 0.5 && k.x > 0.0 && k.x < 1.0 && k.y > -0.01 && k.y < 1.0) vA = 0.0;
+  }
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }`,
     fragmentShader: `

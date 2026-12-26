@@ -1,7 +1,7 @@
 // 武器的立体模型和画法：侧面轮廓挤出倒角、车削的枪管和瞄准镜，每种武器一个实例化网格；
 // 还有枪口火光、曳光、弹壳、弹孔。全部是自己画的原创外形，没有照搬任何真实型号。
 // 模型坐标：原点在右手握住的地方，+z 是枪口方向，+y 向上，+x 是左边，单位是米。
-import { patched, U } from './materials.js';
+import { patched, U, roomLit } from './materials.js';
 import { rand } from './util.js';
 const T = window.THREE;
 const lin = hex => new T.Color(hex).convertSRGBToLinear();
@@ -352,7 +352,7 @@ if (k_ == 1) {
   rough_ += 0.12 * (vn(p.zy * 38.0) - 0.5);
 }`, { vertexColors: true }, {
     vert: 'vM = aM;', pre: 'varying vec3 vM;',
-    post: sh => { sh.vertexShader = 'attribute vec3 aM; varying vec3 vM;\n' + sh.vertexShader; },
+    post: sh => { sh.vertexShader = 'attribute vec3 aM; varying vec3 vM;\n' + sh.vertexShader; roomLit(sh); },
   }));
 }
 
@@ -364,7 +364,7 @@ export class Guns {
     for (const id of GUN_IDS) {
       const max = id === 'pistol' ? 40 : 14, m = new T.InstancedMesh(gunGeo(id), mat, max);
       m.instanceMatrix.setUsage(T.DynamicDrawUsage);
-      m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true; m.count = 0; m.visible = false; m.matrixAutoUpdate = false;
+      m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true; m.count = 0; m.visible = false; m.matrixAutoUpdate = false; m.renderOrder = 3;      // 在店里的房间之后画
       scene.add(m);
       this.sets[id] = { m, n: 0, max };
     }
@@ -455,7 +455,7 @@ void main(){
     for (const m of [this.trM, this.flM, this.caM, this.hoM]) {
       m.frustumCulled = false; m.matrixAutoUpdate = false; m.instanceMatrix.setUsage(T.DynamicDrawUsage); m.count = 0; m.visible = false; scene.add(m);
     }
-    this.trM.renderOrder = this.flM.renderOrder = 4; this.hoM.renderOrder = 1;
+    this.trM.renderOrder = this.flM.renderOrder = 4; this.hoM.renderOrder = 1; this.caM.renderOrder = 3;
     this.v = new T.Vector3(); this.q = new T.Quaternion(); this.m4 = new T.Matrix4(); this.m5 = new T.Matrix4(); this.s = new T.Vector3(); this.zAx = new T.Vector3(0, 0, 1); this.d = new T.Vector3();
   }
   clear() { this.tr.length = this.fl.length = this.ca.length = this.ho.length = 0; this.hoM.count = 0; this.hoM.visible = false; }

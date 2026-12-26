@@ -6,7 +6,7 @@
 import { mulberry32 } from './util.js';
 import { GeoBuilder, BOX0, inst } from './geo.js';
 import { U, detailMat, parapetMat, louverMat, pavingMat, grassMat, haloMat, std, lin } from './materials.js';
-import { uh, shopAt } from './shops.js';
+import { uh, shopAt, shopFlip } from './shops.js';
 const T = window.THREE;
 
 const fr = x => x - Math.floor(x);
@@ -241,7 +241,7 @@ export function buildDetails(scene, L, hi) {
       const { nb, bay } = bays(g, faceW(b, fid));
       if (!g.shops) { doors.push({ b, fid, a0: g.mg + (Math.floor(nb * 0.5) + 0.5) * bay, st, k: 0 }); continue; }
       const odd = nb % 2, first = odd && flags >> 16 & 1;
-      for (let i = 0; i < nb >> 1; i++) fronts.push({ b, fid, a0: g.mg + (first + i * 2) * bay, sw: bay * 2, d: shopAt(seed, fid, i) });
+      for (let i = 0; i < nb >> 1; i++) fronts.push({ b, fid, a0: g.mg + (first + i * 2) * bay, sw: bay * 2, d: shopAt(seed, fid, i), sid: i, fl: shopFlip(seed, fid, i, shopAt(seed, fid, i)) });
       if (odd) doors.push({ b, fid, a0: g.mg + (first ? 0.5 : nb - 0.5) * bay, st, k: 1 });
     }
     if (!civic && R() < (b.kind === 'beach' ? 0.85 : 0.5)) {

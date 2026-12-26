@@ -4,7 +4,7 @@
 // 窗玻璃后面的房间：一张用 Blender 渲好的内景图集（js/models/rooms.webp，做法见 tools/blender/rooms）。
 // 顺着视线算出打在盒子形房间的哪一点，再按渲染时那台相机的投影反查贴图：换个角度看会有纵深。
 // p：这点在房间正面上的位置（米，左下角为原点）；sz：房间正面的宽和高；V：视线方向；aT：墙面上 along 增大的方向；
-// wn：墙面朝外的法线；lc、lit：灯的颜色和亮度；amb：白天的天光；id：0–11 店铺，12–15 办公室，16–17 大堂，18–25 住家
+// wn：墙面朝外的法线；lc、lit：灯的颜色和亮度；amb：白天的天光；id：0–11 店铺，12–15 办公室，16–17 大堂，18–25 住家，26 枪店；seed 决定左右翻不翻
 export const INTERIOR = `
 uniform sampler2D uRooms; uniform sampler2D uShop; uniform sampler2D uSign; uniform float uKit;
 // 和 js/shops.js 的 uh 一模一样
@@ -16,7 +16,7 @@ vec3 signPaint(int d_, float al, float v, float W, float dcam, out vec3 g){
   int sgn = int(t1.a * 255.0 + 0.5) / 16;
   float tw = min(5.97, W - 0.2), th = tw / 10.667, tx = 0.5 - al / tw, ty = (v - 0.35) / th + 0.5;
   float inT = step(0.0, tx) * step(tx, 1.0) * step(0.0, ty) * step(ty, 1.0), tl = log2(max(dcam * 1.23 / tw, 1.0));
-  vec2 tuv = vec2(tx, (float(d_) + clamp(1.0 - ty, 0.01, 0.99)) / 32.0);
+  vec2 tuv = vec2(tx, (float(d_) + clamp(1.0 - ty, 0.01, 0.99)) / 34.0);
   float ink = textureLod(uSign, tuv, min(tl, 5.0)).r * inT, halo = textureLod(uSign, tuv, 4.2).r * inT;
   float px = dcam * 0.0012, edge = min(min(v, 0.7 - v), W * 0.5 - abs(al));
   vec3 col = panel * (sgn == 0 ? 0.88 + 0.2 * vn(vec2(al * 0.7, v * 22.0)) : 1.0);
@@ -35,8 +35,9 @@ vec3 signPaint(int d_, float al, float v, float W, float dcam, out vec3 g){
 float roomPx = 0.006;      // 这个像素盖住墙面多少米（决定用哪一级贴图），调用前设好
 vec2 roomDoor = vec2(9.0);      // 店门在 p.x 的哪一段：门后面不摆橱窗陈列
 vec3 interior(vec2 p, vec2 sz, float seed, vec3 V, vec3 aT, vec3 wn, vec3 lc, float lit, vec3 amb, float id){
-  vec4 cell; vec3 cam; float D;
-  if (id < 11.5) { cell = vec4(mod(id, 3.0) * 1024.0, floor(id / 3.0) * 512.0, 1024.0, 512.0); cam = vec3(0.5, 0.456, 7.0); D = 5.5; }
+  vec4 cell; vec3 cam; float D; bool shop_ = id < 11.5 || id > 25.5, flip_ = fract(seed * 5.71) > 0.5;
+  if (id > 25.5) { cell = vec4(0.0, 3280.0, 1024.0, 512.0); cam = vec3(0.5, 0.456, 7.0); D = 5.5; }
+  else if (id < 11.5) { cell = vec4(mod(id, 3.0) * 1024.0, floor(id / 3.0) * 512.0, 1024.0, 512.0); cam = vec3(0.5, 0.456, 7.0); D = 5.5; }
   else if (id < 17.5) { cell = vec4((id - 12.0) * 512.0, 2048.0, 512.0, 256.0); cam = id < 15.5 ? vec3(0.5, 0.233, 8.0) : vec3(0.5, 0.34, 10.0); D = id < 15.5 ? 7.0 : 9.0; }
   else { cell = vec4((id - 18.0) * 384.0, 2304.0, 384.0, 256.0); cam = vec3(0.5, 0.3, 5.0); D = 4.0; }
   vec3 d = vec3(dot(V, aT), V.y, max(dot(V, -wn), 0.05));
@@ -46,19 +47,20 @@ vec3 interior(vec2 p, vec2 sz, float seed, vec3 V, vec3 aT, vec3 wn, vec3 lc, fl
   float t = min(min(tt.x, tt.y), D / d.z);
   vec3 h = vec3(q, 0.0) + d * t;
   vec2 uv = cam.xy + (h.xy / sz - cam.xy) * cam.z / (cam.z + h.z);
-  if (fract(seed * 5.71) > 0.5) uv.x = 1.0 - uv.x;
+  if (flip_) uv.x = 1.0 - uv.x;
   float lod = min(log2(max(roomPx * cell.z / sz.x, 1.0)), 6.0);
   vec2 m = (0.5 * exp2(lod) + 0.5) / cell.zw;
   uv = clamp(uv, m, 1.0 - m);
-  vec3 c = textureLod(uRooms, (cell.xy + vec2(uv.x, 1.0 - uv.y) * cell.zw) / vec2(3072.0, 3280.0), lod).rgb;
+  vec3 c = textureLod(uRooms, (cell.xy + vec2(uv.x, 1.0 - uv.y) * cell.zw) / vec2(3072.0, 4032.0), lod).rgb;
   c *= c * (0.7 + 0.3 * c);
   float near_ = mix(0.6, 0.12, h.z / D);
-  if (id < 11.5 && 0.45 / d.z < t) {
+  if (shop_ && 0.45 / d.z < t) {
     // 橱窗陈列：离玻璃 0.45 米的一张透明画
     vec2 e = (q + d.xy * 0.45 / d.z) * vec2(1.0 / sz.x, 3.4 / sz.y / 2.0625);
     float el = min(log2(max(roomPx * 768.0 / sz.x, 1.0)), 5.0), ex = e.x * sz.x;
     vec2 em = (0.5 * exp2(el) + 0.5) / vec2(768.0, 240.0);
-    vec4 w = textureLod(uRooms, (vec2(mod(id, 4.0) * 768.0, 2560.0 + floor(id / 4.0) * 240.0) + vec2(clamp(e.x, em.x, 1.0 - em.x), 1.0 - clamp(e.y, em.y, 1.0 - em.y)) * vec2(768.0, 240.0)) / vec2(3072.0, 3280.0), el);
+    if (flip_) e.x = 1.0 - e.x;
+    vec4 w = textureLod(uRooms, ((id > 25.5 ? vec2(0.0, 3792.0) : vec2(mod(id, 4.0) * 768.0, 2560.0 + floor(id / 4.0) * 240.0)) + vec2(clamp(e.x, em.x, 1.0 - em.x), 1.0 - clamp(e.y, em.y, 1.0 - em.y)) * vec2(768.0, 240.0)) / vec2(3072.0, 4032.0), el);
     float wa_ = w.a;      // 贴图是预乘过透明度的
     w.a *= step(e.y, 1.0) * (1.0 - step(roomDoor.x, ex) * step(ex, roomDoor.y));
     vec3 wc = clamp(w.rgb / max(wa_, 0.02), 0.0, 1.0);
@@ -303,11 +305,12 @@ if (gz > 0.5 && civic > 0.5) {
     // 一家店：柱子、橱窗、门、招牌板。尺寸和 js/shops.js 的 DIM 一致
     uint hh = uh(sd, fu);
     int d_ = int((hh + uint(sid) * (((hh >> 8u) & 15u) * 2u + 1u)) & 31u);
+    if (d_ == 21 && ((hh >> 20u) & 7u) < 3u) d_ = 32 + int((hh >> 23u) & 1u);      // 几家洗衣店换成枪店
     vec4 t0 = texelFetch(uShop, ivec2(d_, 0), 0), t1 = texelFetch(uShop, ivec2(d_, 1), 0), t2 = texelFetch(uShop, ivec2(d_, 2), 0), t3 = texelFetch(uShop, ivec2(d_, 3), 0), t4 = texelFetch(uShop, ivec2(d_, 4), 0);
     int k1 = int(t1.a * 255.0 + 0.5), k2 = int(t2.a * 255.0 + 0.5), frm = k1 & 15, awn = k2 / 16, dor = k2 & 15;
     vec3 face = t0.rgb * t0.rgb;
     float hr = t3.a * 255.0 / 200.0, ua = 0.22, ub = sw - 0.22, d0 = dor == 0 ? ua + 0.05 : dor == 1 ? sw * 0.5 - 0.5 : ub - 1.05, d1 = d0 + 1.0;
-    sr = h21(vec2(sid, vSeed * 13.0 + fid));
+    sr = dor == 2 || (dor == 1 && ((hh >> (uint(sid) + 12u)) & 1u) == 1u) ? 0.1 : 0.0;      // 屋里左右翻不翻：和 js/shops.js 的 shopFlip 一致
     vec3 frm_ = frm == 0 ? vec3(0.42, 0.43, 0.44) : frm == 1 ? vec3(0.03, 0.028, 0.026) : face * 0.9;
     float inD = SPAN(u, d0, d1, uaa), open_ = SPAN(u, ua, ub, uaa) * step(v, 3.0) * step(hr * (1.0 - inD), v);
     float L0 = d0 - ua, L1 = ub - d1, q0 = max(1.0, floor(L0 / 1.7 + 0.5)), q1 = max(1.0, floor(L1 / 1.7 + 0.5));

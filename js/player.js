@@ -397,6 +397,8 @@ export class CamRig {
       this.sw = damp(this.sw || 0, p.swim ? 1 : 0, 4, dt);
       tx = p.x; ty = p.y + 1.5 + 0.25 * this.sw; tz = p.z;
       want = lerp(4.4 * this.zoom, ac ? ac.dist : 2, ak);
+      const ik = G.rooms ? G.rooms.in : 0;      // 在店里：镜头凑近一些，不然总贴着墙
+      if (ik > 0.001) { want = lerp(want, Math.min(want, 2.7), ik); ty += 0.12 * ik; }
       if (ak > 0.001) {
         // 往右让开一点，人不挡准星；右边是墙就少让一些
         const rx = -Math.cos(this.yaw), rz = Math.sin(this.yaw), sd = ac.side * ak, rh = rayHit(tx, ty, tz, rx, 0, rz, sd + 0.3), s = Math.max(0, Math.min(sd, rh - 0.3));

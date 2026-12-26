@@ -6,7 +6,7 @@ import { ArmHud } from './armhud.js';
 import { rayWorld, groundAt, losBlocked } from './world.js';
 import { waterAt } from './sea.js';
 import { onTerrain } from './terrain.js';
-import { knockDown, flee, moveChar } from './people.js';
+import { knockDown, flee, moveChar, toward } from './people.js';
 import { ejectChar } from './player.js';
 import { clamp, damp, dampAngle, rand, chance, d2, fmtMoney } from './util.js';
 const T = window.THREE;
@@ -99,7 +99,7 @@ export class Arsenal {
       fragmentShader: 'varying vec2 q; varying vec3 c; void main(){ float r = length(q); float a = smoothstep(1.0, 0.2, r) * 0.35 + smoothstep(0.10, 0.0, abs(r - 0.8)) * 0.6; if (r > 1.0) discard; gl_FragColor = vec4(c * a, 1.0); }',
       transparent: true, blending: T.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }), 40);
     for (let i = 0; i < 40; i++) this.halo.setColorAt(i, V.set(0.3, 0.9, 0.4) && new T.Color(0.3, 0.9, 0.4));
-    for (const m of [this.dots, this.cash, this.halo]) { m.count = 0; m.visible = false; m.frustumCulled = false; m.matrixAutoUpdate = false; scene.add(m); }
+    for (const m of [this.dots, this.cash, this.halo]) { m.count = 0; m.visible = false; m.frustumCulled = false; m.matrixAutoUpdate = false; m.renderOrder = 3; scene.add(m); }
     this.hud = new ArmHud(G, this, WEAPONS, W_LIST);
   }
   get w() { return WEAPONS[this.cur]; }
@@ -357,7 +357,7 @@ export class Arsenal {
     if (ch === G.player) { G.hurt(dmg, { x: ch.x - (o.dx || 0) * 5, z: ch.z - (o.dz || 0) * 5, armor: true }); return 1; }
     if (ch.kind === 'giver' || ch.slain || (ch.kind === 'passenger' && !(ch.car && ch.car.ai))) return 0;     // 联系人、任务里的乘客打不伤
     const cop = ch.kind === 'cop', mine = o.by === 'player', dx = o.dx || 0, dz = o.dz || 0, p = G.playerPos;
-    ch.hp -= dmg * (o.head ? 2.6 : 1) * (cop ? 0.8 : 1);
+    ch.hp -= dmg * (o.head ? 5 : 1) * (cop ? 0.8 : 1);
     if (ch.hp <= 0) { this.kill(ch, o); return 3; }
     if (mine && ch.kind !== 'thug') this.crime(cop ? 'shootcop' : o.kind === 'melee' ? 'assault' : 'shootped');
     if (ch.state === 'seated') { if (ch.car && ch.car.ai && !ch.car.ai.police) this.scareCar(ch.car, 12); return o.head ? 2 : 1; }
@@ -584,7 +584,7 @@ export class Arsenal {
     if (d < 2.4 && !G.playerCar && !G.player.aiming) { ch.aiming = false; return false; }
     ch.aiming = true; ch.aimH = dampAngle(ch.aimH ?? ch.h, atan2(dx, dz), 9, dt); ch.aimP = damp(ch.aimP || 0, atan2(dy + (G.playerCar ? 0.9 : 1.2) - 1.45, d), 9, dt);
     const keep = stars >= 4 ? 8 : 11, go = d > keep ? 3.0 : 0;
-    moveChar(ch, dx, dz, go, dt, 8); if (!go) ch.h = dampAngle(ch.h, atan2(dx, dz), 7, dt);
+    const [gx, gz] = toward(ch, p.x, p.z); moveChar(ch, gx, gz, go, dt, 8); if (!go) ch.h = dampAngle(ch.h, atan2(dx, dz), 7, dt);
     ch.shT = (ch.shT ?? rand(0.6, 1.4)) - dt;
     if (ch.shT <= 0 && !(ch.stag > 0) && ch.anim && ch.anim.aimk > 0.8) {
       ch.shT = rand(0.9, 2.0) - stars * 0.09;
@@ -611,7 +611,7 @@ export class Arsenal {
       if (a0 < 0.38 && ch.atk >= 0.38 && d < 1.55 && G.player.state === 'player') { this.snd.punch(p.x, p.y + 1.4, p.z, 0.9); G.hurt(rand(4, 8), { x: ch.x, z: ch.z, armor: true }); G.shake = Math.min(1, G.shake + 0.2); }
       if (ch.atk >= 1) { ch.atk = 0; ch.cd = rand(0.35, 1.1); }
     } else if (d < 1.25) { moveChar(ch, dx, dz, 0, dt); ch.h = dampAngle(ch.h, atan2(dx, dz), 8, dt); if ((ch.cd -= dt) <= 0) { ch.atk = 0.001; ch.atkK = 'punch'; ch.atkHand = chance(0.5) ? 1 : -1; } }
-    else moveChar(ch, dx, dz, d < 3 ? 2.4 : 4.6, dt, 9);
+    else { const [gx, gz] = toward(ch, p.x, p.z); moveChar(ch, gx, gz, d < 3 ? 2.4 : 4.6, dt, 9); }
   }
 
   // ---------- 武器轮盘：按住 Q 打开，鼠标往哪边推就选哪个；轻点一下换回上一把 ----------

@@ -275,7 +275,7 @@ export class People {
       const a = new T.InstancedBufferAttribute(m.rows, 1); a.setUsage(T.DynamicDrawUsage);
       g.setAttribute('iRow', a); g.instanceCount = 0;
       m.customDepthMaterial = mat.userData.depth;
-      m.frustumCulled = false; m.castShadow = m.receiveShadow = true; m.visible = false; m.matrixAutoUpdate = false;
+      m.frustumCulled = false; m.castShadow = m.receiveShadow = true; m.visible = false; m.matrixAutoUpdate = false; m.renderOrder = 3;      // 在店里的房间之后画
       scene.add(m); this.meshes.push(m);
       return m;
     };

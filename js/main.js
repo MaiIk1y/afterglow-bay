@@ -23,6 +23,7 @@ import { AIR, airDensity } from './air.js';
 import { SEA, offshore, waterAt } from './sea.js';
 import { Wake } from './coast.js';
 import { Shark } from './shark.js';
+import { Rooms } from './rooms.js';
 import { Arsenal, WEAPONS, newWeapons } from './weapons.js';
 
 const T = window.THREE;
@@ -668,6 +669,7 @@ function boot(hot) {
     G.arms.update(dt, ctl);
     if (G.state !== 'title') G.pc.update(dt, ctl);
     syncPlayer();
+    G.rooms.update(dt);
     G.traffic.drive(dt);
     const n = dt > 1 / 50 ? 2 : 1, sdt = dt / n;
     for (let k = 0; k < n; k++) {
@@ -781,6 +783,7 @@ function boot(hot) {
     G.wheels.update(G.cars, dt, camera);
     G.people.render(G.chars, camera);
     G.arms.render(dt);
+    G.rooms.view(dt, camera);
     G.fx.update(dt);
     W.animate(dt, G.clock);
     sky.position.copy(cp);
@@ -1037,6 +1040,7 @@ function boot(hot) {
   applySky();
   updateEnv();
   G.arms = new Arsenal(G, scene);
+  G.rooms = new Rooms(G, scene, W);
 
   const isTouchUI = () => document.body.classList.contains('touch');
   // 标题画面：用镜头平移把起点放到面板以外的可见区域中央，开始游戏后慢慢回正
@@ -1134,7 +1138,7 @@ function boot(hot) {
       const F = villaFrame(v), at = (a, b, c, d) => { const p = F.W(a, b), q = F.W(c, d); V.push([p[0], v.y + 4, p[1], q[0], v.y + 2, q[1]]); };
       at(-12, v.end + 6, 0, v.end - 12); at(8, -12, 0, 8);
     }
-    renderer.setViewport(0, 0, 64, 36);
+    renderer.setViewport(0, 0, 64, 36); G.rooms.warm(true);
     G.shark.mesh.visible = true; G.shark.mesh.position.set(-90, 1, 270);
     for (const [x, y, z, lx, ly, lz] of V) {
       camera.position.set(x, y, z); camera.lookAt(lx, ly, lz);
@@ -1145,12 +1149,13 @@ function boot(hot) {
       cullChunks(camera.position, scene.fog.far);
       renderer.render(scene, camera);
     }
-    renderer.setViewport(0, 0, innerWidth, innerHeight);
+    renderer.setViewport(0, 0, innerWidth, innerHeight); G.rooms.warm(false);
     camera.position.copy(p0); camera.quaternion.copy(q0);
     G.shark.reset();
     G.focus.x = f0.x; G.focus.z = f0.z; applySky();
   };
   warmUp();
+  G.rooms.load();      // 店铺的房间在后台载入
   last = performance.now();
   requestAnimationFrame(frame);
   // 测试用：不画画面，直接把模拟往前推 dt 秒（自动化测试检查车流、行人用）

@@ -1,7 +1,7 @@
 # 室内场景的小工具箱：往几个网格里堆方块、圆柱、球，再配上地板、瓷砖、砖墙、木头几种程序化材质，用 Cycles 渲成一张图。
 # 坐标：x 向右（0..W），y 往屋里（0 是玻璃，D 是后墙），z 向上（0..H）；单位米。
 # 相机在玻璃外 dc 米处、正对房间，画面正好框住 y=0 的开口：着色器里按同一个投影反查（见 js/facade.js 的 room()）。
-import bpy, math, random, pickle, contextlib
+import bpy, math, os, random, pickle, contextlib
 import numpy as np
 
 def lin(c):
@@ -11,27 +11,49 @@ def lin(c):
 def mul(c, k): return tuple(min(1.0, x * k) for x in lin(c))
 def mix(a, b, t): a, b = lin(a), lin(b); return tuple(a[i] + (b[i] - a[i]) * t for i in range(3))
 
+PATTERN = {'plank', 'panelw', 'brick', 'subway', 'tile', 'bigtile', 'marble', 'plaster'}
 BOXF = [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
 
 class Kit:
     def __init__(s, seed=1):
         s.R = random.Random(seed); s.g = {}; s.T = [np.eye(4)]; s.lights = []
+        s.comps = []; s.grp = None; s.ng = 0; s.W = 6.6      # comps：一件一件记下来的零件，mesh.py 导出能走进去的真模型时用
     @contextlib.contextmanager
     def at(s, x=0, y=0, z=0, rz=0, sc=1):
         c, n = math.cos(math.radians(rz)), math.sin(math.radians(rz))
-        s.T.append(s.T[-1] @ np.array([[c * sc, -n * sc, 0, x], [n * sc, c * sc, 0, y], [0, 0, sc, z], [0, 0, 0, 1.0]]))
+        # 转了方向的一整件（靠边墙的货架、斜放的椅子）：算一组；贴着左右墙的就钉在墙上
+        g = s.group(x, y, wall=True) if rz else contextlib.nullcontext()
+        with g:
+            s.T.append(s.T[-1] @ np.array([[c * sc, -n * sc, 0, x], [n * sc, c * sc, 0, y], [0, 0, sc, z], [0, 0, 0, 1.0]]))
+            try: yield s
+            finally: s.T.pop()
+    # 一组零件：真实的店面比模型宽或窄时，墙、地板、柜台、层板按比例拉伸，一组里的东西只整块挪位置、不变形。
+    # 组记成 (编号, 钉住的 x, 是不是家具)；散件（货物、杯子）放在家具上时跟着家具走（mesh.py 里判断）
+    @contextlib.contextmanager
+    def group(s, x, y=0, wall=False, item=False):
+        if s.grp is not None: yield s; return
+        a = float((s.T[-1] @ np.array([x, y, 0, 1.0]))[0]); s.ng += 1
+        if wall and a < 0.01: a = 0.0
+        if wall and a > s.W - 0.01: a = s.W
+        s.grp = (s.ng, a, not item)
         try: yield s
-        finally: s.T.pop()
+        finally: s.grp = None
     def add(s, V, F, c, cls='m', uv=None):
         g = s.g.setdefault(cls, dict(V=[], F=[], C=[], U=[], n=0))
         V = np.asarray(V, float); V = np.c_[V, np.ones(len(V))] @ s.T[-1].T
         g['V'].append(V[:, :3]); c = lin(c)
+        s.comps.append(dict(cls=cls, V=V[:, :3], F=[list(f) for f in F], c=c, uv=uv, grp=s.grp))
         for i, f in enumerate(F):
             g['F'].append([a + g['n'] for a in f]); g['C'].extend([c] * len(f))
             g['U'].extend(uv[i] if uv else [(0, 0)] * len(f))
         g['n'] += len(V)
     def box(s, x0, x1, y0, y1, z0, z1, c, cls='m'):
-        s.add([(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0), (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)], BOXF, c, cls)
+        P = [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0), (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)]
+        # 带花纹的材质按米给贴图坐标：上下面 (x, y)，前后面 (x, z)，左右面 (y, z)；游戏里也按这个位置画花纹
+        uv = [[(P[i][j], P[i][k]) for i in f] for f, (j, k) in zip(BOXF, ((0, 1), (0, 1), (0, 2), (1, 2), (0, 2), (1, 2)))] if cls in PATTERN else None
+        s.add(P, BOXF, c, cls, uv)
+    # 一块玻璃（柜台面、冷柜门）：四个角逆时针，朝顾客那边；游戏里用橱窗玻璃的材质画
+    def pane(s, *P): s.add(P, [(0, 1, 2, 3)], 0xffffff, 'glass')
     # 中心定位的方块，可以绕竖轴转
     def cb(s, x, y, z, w, d, h, c, cls='m', rz=0):
         with s.at(x, y, z, rz): s.box(-w / 2, w / 2, -d / 2, d / 2, 0, h, c, cls)
@@ -92,26 +114,29 @@ class Kit:
                 w, hh, n = R.uniform(0.07, 0.2), h * R.uniform(0.5, 0.92), R.randint(1, 3)
                 for _ in range(n):
                     if x + w > x1: x = x1; break
-                    s.box(x, x + w * 0.94, y0 + R.uniform(0, 0.02), y1, z, z + hh, c); s.box(x + w * 0.12, x + w * 0.8, y0 - 0.003, y0, z + hh * 0.35, z + hh * 0.75, mix(c, 0xffffff, R.choice((0.15, 0.75)))); x += w
+                    with s.group(x + w / 2, item=True): s.box(x, x + w * 0.94, y0 + R.uniform(0, 0.02), y1, z, z + hh, c); s.box(x + w * 0.12, x + w * 0.8, y0 - 0.003, y0, z + hh * 0.35, z + hh * 0.75, mix(c, 0xffffff, R.choice((0.15, 0.75)))); x += w
             elif kind == 'bottle':
                 w, hh = R.uniform(0.06, 0.09), h * R.uniform(0.6, 0.9); n = R.randint(2, 5)
                 for _ in range(n):
                     if x + w > x1: x = x1; break
-                    s.cyl(x + w / 2, y0 + w / 2 + 0.01, z, z + hh * 0.72, w * 0.42, c, 'g', 8); s.cyl(x + w / 2, y0 + w / 2 + 0.01, z + hh * 0.72, z + hh, w * 0.18, mix(c, 0xffffff, 0.4), 'g', 6); x += w
+                    with s.group(x + w / 2, item=True): s.cyl(x + w / 2, y0 + w / 2 + 0.01, z, z + hh * 0.72, w * 0.42, c, 'g', 8); s.cyl(x + w / 2, y0 + w / 2 + 0.01, z + hh * 0.72, z + hh, w * 0.18, mix(c, 0xffffff, 0.4), 'g', 6); x += w
             elif kind == 'book':
                 w = R.uniform(0.018, 0.05); hh = h * R.uniform(0.62, 0.95)
-                s.box(x, x + w * 0.93, y0 + R.uniform(0, 0.05), y1, z, z + hh, c); x += w
+                with s.group(x + w / 2, item=True): s.box(x, x + w * 0.93, y0 + R.uniform(0, 0.05), y1, z, z + hh, c)
+                x += w
                 if R.random() < 0.05: x += R.uniform(0.03, 0.12)
             elif kind == 'bread':
                 w = R.uniform(0.1, 0.24)
                 s.ball(x + w / 2, (y0 + y1) / 2, z + 0.01, w * 0.48, min(0.14, (y1 - y0) * 0.45), h * R.uniform(0.25, 0.5), c, 'm', 12, 5, True); x += w
             elif kind == 'fold':
                 w = 0.3
-                for j in range(R.randint(2, max(2, int(h / 0.045)))): s.box(x + 0.01, x + w - 0.02, y0, y1, z + j * 0.04, z + j * 0.04 + 0.035, mul(s.pal(P), R.uniform(0.8, 1.1)))
+                with s.group(x + w / 2, item=True):
+                  for j in range(R.randint(2, max(2, int(h / 0.045)))): s.box(x + 0.01, x + w - 0.02, y0, y1, z + j * 0.04, z + j * 0.04 + 0.035, mul(s.pal(P), R.uniform(0.8, 1.1)))
                 x += w
             elif kind == 'shoe':
                 w = 0.26
-                for q in (0.03, 0.14): s.ball(x + q + 0.045, (y0 + y1) / 2, z, 0.045, (y1 - y0) * 0.45, 0.07, c, 'm', 10, 4, True)
+                with s.group(x + w / 2, item=True):
+                  for q in (0.03, 0.14): s.ball(x + q + 0.045, (y0 + y1) / 2, z, 0.045, (y1 - y0) * 0.45, 0.07, c, 'm', 10, 4, True)
                 x += w
     # 架子：背板、层板、侧板，里面摆货；正面朝 −y
     def shelf(s, x0, x1, y0, y1, h, n, c=0xe6e4de, kind='box', P=None, z0=0.12, back=True, frame=0.025, fill=1.0):
@@ -180,6 +205,42 @@ class Kit:
                 if not len(f): continue
                 u, i = np.unique(f, return_inverse=True); s.add(V[u], [tuple(t) for t in i.reshape(-1, 3)], cols.get(int(r), skin), 'g' if r == 0 else 'm')
 
+    # 游戏里的武器模型（guns.mjs 导出、mesh.py 减面）：muz 枪口朝哪（弧度，0 朝 +x），flat 平放在柜台里，up 竖着靠在架上
+    def gun(s, x, y, z, name, muz=0.0, flat=False, up=False, sc=1.0):
+        global GUNS
+        if GUNS is None: GUNS = dict(np.load(GUN_FILE, allow_pickle=True)) if os.path.exists(GUN_FILE) else {}
+        if name + '_V' not in GUNS: return
+        P, F, C, M = GUNS[name + '_V'] * sc, GUNS[name + '_F'], GUNS[name + '_C'], GUNS[name + '_M']
+        # 模型里 +z 枪口、+y 上、+x 左 → 墙上：枪口朝 +x，上朝 +z，右侧朝屋里 −y；三种摆法都只是转，不能镜像（镜像了面就朝里翻）
+        V = np.c_[P[:, 2], P[:, 0], P[:, 1]]
+        if flat: V = np.c_[P[:, 2], P[:, 1], -P[:, 0]]
+        if up: V = np.c_[-P[:, 1], P[:, 0], P[:, 2]]
+        c, n = math.cos(muz), math.sin(muz)
+        if muz: V = np.c_[V[:, 0] * c - V[:, 1] * n, V[:, 0] * n + V[:, 1] * c, V[:, 2]]
+        with s.group(x, y):
+            with s.at(x, y, z):
+                key = np.c_[(C * 40).round(), M[:, None]]
+                for q in np.unique(key, axis=0):
+                    f = F[(key == q).all(1)]; u, i = np.unique(f, return_inverse=True)
+                    s.add(V[u], [tuple(t) for t in i.reshape(-1, 3)], tuple(C[(key == q).all(1)].mean(0)), 's' if q[-1] else 'g')
+
+GUN_FILE, GUNS = os.environ.get('GUN_FILE', '/tmp/rm/guns_lo.npz'), None
+def _solo(name, item=False):
+    f = getattr(Kit, name)
+    def g(s, *a, **k):
+        x, y = ((a[0] + a[1]) / 2, (a[2] + a[3]) / 2) if name == 'panel' else (a[0], a[4]) if name == 'frame' else (a[0], a[1])
+        r = {'cyl': lambda: a[4], 'ball': lambda: a[3], 'disc': lambda: a[3], 'cb': lambda: a[3] / 2}.get(name, lambda: 0)()
+        if r > 0.7: return f(s, *a, **k)
+        with s.group(x, y, item=item): return f(s, *a, **k)
+    setattr(Kit, name, g)
+for n in ('table', 'rtable', 'chair', 'stool', 'sofa', 'plant', 'monitor', 'officechair', 'mannequin', 'panel', 'spot', 'pendant', 'frame'): _solo(n)
+for n in ('cyl', 'ball', 'disc', 'cb'): _solo(n, True)
+_rod = Kit.rod
+def rod(s, p, q, r, c, cls='m', n=8):
+    if abs(p[0] - q[0]) > 0.7: return _rod(s, p, q, r, c, cls, n)
+    with s.group((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, item=True): return _rod(s, p, q, r, c, cls, n)
+Kit.rod = rod
+
 PACK = [0xd23b2e, 0xe8a02a, 0xf2d24a, 0x3f8a4a, 0x2f63a8, 0xf4f2ec, 0xf4f2ec, 0xe9e2d2, 0x7a3a86, 0xd86a9a, 0x1f2f55, 0x8a5a34, 0xc8d2da, 0x57a8b8]
 DRINK = [0x8a1f1a, 0x2f6a2a, 0xd88a1f, 0xe8e6de, 0x274a86, 0x3a2416, 0xc8d8d2, 0x8fbf3a, 0xb8c8e0]
 BOOK = [0x6a2a24, 0x2a3a5a, 0xb89a6a, 0x3a5a42, 0xe8e0cc, 0x8a3a2a, 0x222428, 0xc88a3a, 0x5a6a7a, 0xd8d2c4, 0x4a2a4a, 0x9a4a3a]
@@ -223,6 +284,9 @@ def material(cls):
     elif cls == 'carpet': out = times(src, ramp(noise(60, 60, 2), 0.75, 1.2)); rough = 1.0
     elif cls == 'marble': out = times(src, ramp(noise(1.3, 1.3, 10), 0.72, 1.12)); rough = 0.12
     elif cls == 'plaster': out = times(src, ramp(noise(3, 3, 6), 0.9, 1.06)); rough = 0.9
+    if cls == 'glass':
+        t = N.new('ShaderNodeBsdfTransparent'); g = N.new('ShaderNodeBsdfGlossy'); g.inputs['Roughness'].default_value = 0.02; f = N.new('ShaderNodeFresnel'); f.inputs['IOR'].default_value = 1.45
+        x = N.new('ShaderNodeMixShader'); L.new(f.outputs[0], x.inputs[0]); L.new(t.outputs[0], x.inputs[1]); L.new(g.outputs[0], x.inputs[2]); L.new(x.outputs[0], N['Material Output'].inputs['Surface']); return m
     if cls[0] == 'e' and cls[1:].replace('.', '').isdigit():
         e = N.new('ShaderNodeEmission'); e.inputs['Strength'].default_value = float(cls[1:]); L.new(src, e.inputs['Color']); L.new(e.outputs[0], N['Material Output'].inputs['Surface']); m.cycles.emission_sampling = 'NONE'; return m
     L.new(out, b.inputs['Base Color']); b.inputs['Roughness'].default_value = rough

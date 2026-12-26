@@ -1,11 +1,11 @@
-// 街边的店：32 种店面设计（店名都是编的）、招牌贴图、近处的立体店面（门框、橱窗、招牌板、遮阳篷、公寓大门）。
+// 街边的店：34 种店面设计（店名都是编的）、招牌贴图、近处的立体店面（门框、橱窗、招牌板、遮阳篷、公寓大门）。
 // 远处的店面由墙面着色器画出来（js/facade.js 的 normal），近处再摆上立体的件：两边用同一张表、同一个整数哈希、同一套尺寸，走近时不会变样。
 import { U, shopMat, signMat, awningMat, lin } from './materials.js';
 import { BOX0 } from './geo.js';
 const T = window.THREE;
 
 // 内景编号（和 tools/blender/rooms 的顺序一致）
-const I = { store: 0, boutique: 1, cafe: 2, noodle: 3, books: 4, salon: 5, laundry: 6, pharmacy: 7, gadgets: 8, bakery: 9, florist: 10, agency: 11 };
+const I = { store: 0, boutique: 1, cafe: 2, noodle: 3, books: 4, salon: 5, laundry: 6, pharmacy: 7, gadgets: 8, bakery: 9, florist: 10, agency: 11, gunshop: 26 };
 // 招牌：0 木板漆字（上面三盏小射灯），1 灯箱，2 立体发光字，3 霓虹；遮阳篷：0 没有，1 单色，2 条纹；门：0 靠左，1 居中，2 靠右
 // 框：0 铝本色，1 深色金属，2 木头（用店面颜色）；r 是橱窗下面矮墙的高度
 const S = (n, k, face, panel, text, sign, awn, a1, a2, door, frame, r, font = 0) => ({ n, k: I[k], face, panel, text, sign, awn, a1, a2, door, frame, r, font });
@@ -42,10 +42,14 @@ export const SHOPS = [
   S('眼镜店  OPTICAL', 'pharmacy', 0x34383e, 0x22335a, 0xf4f6f8, 2, 0, 0, 0, 1, 1, 0.3),
   S('宠物乐园  PETS', 'store', 0xb0aca4, 0xe89a2f, 0x3a2412, 0, 0, 0, 0, 2, 0, 0.3, 3),
   S('夜莺酒馆  BAR', 'noodle', 0x2a1f2a, 0x1a141c, 0x7affc8, 3, 0, 0, 0, 0, 2, 0.6, 3),
+  // 枪店：不进 32 选 1 的轮换，由 shopAt 从自助洗衣店里挑几家换成它
+  S('铁锚枪械  GUNS', 'gunshop', 0x2b2e2a, 0x1d201b, 0xf0c050, 2, 0, 0, 0, 1, 1, 0.5),
+  S('老猎手户外  HUNTING', 'gunshop', 0x4a3420, 0x2e3d28, 0xf0e2bc, 0, 1, 0x33422c, 0, 0, 2, 0.55, 2),
 ];
 
 // 灯光偏暖的店（按内景编号）
-export const WARM_SHOP = [0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 0];
+export const WARM_SHOP = [0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 0]; WARM_SHOP[I.gunshop] = 1;
+export const ROOM_KEY = {}; for (const k in I) ROOM_KEY[I[k]] = k;      // 内景编号 → 名字（js/models/rooms/名字.bin）
 
 // 整数哈希：GLSL 里有一模一样的一份（facade.js 的 uh）
 export function uh(a, b) {
@@ -55,9 +59,15 @@ export function uh(a, b) {
   return (h ^ (h >>> 15)) >>> 0;
 }
 // 同一面墙上的店从哈希算出的起点开始、每次隔奇数个往后挑：一排店不会重样
-export function shopAt(seed, fid, sid) { const h = uh(Math.round(seed * 65536), fid); return (h + sid * (((h >>> 8) & 15) * 2 + 1)) & 31; }
+export function shopAt(seed, fid, sid) {
+  const h = uh(Math.round(seed * 65536), fid), d = (h + sid * (((h >>> 8) & 15) * 2 + 1)) & 31;
+  return d === 21 && ((h >>> 20) & 7) < 3 ? 32 + ((h >>> 23) & 1) : d;
+}
+// 屋里左右翻不翻：靠边的门总在内景图的左边，居中的门随机（facade.js 里同样算一遍）
+export function shopFlip(seed, fid, sid, d) { const o = SHOPS[d].door; return o === 2 || (o === 1 && ((uh(Math.round(seed * 65536), fid) >>> (sid + 12)) & 1) === 1); }
 // 店面的尺寸（米，从人行道量起）：柱子宽、玻璃顶、招牌板、门宽；着色器里也是这几个数
 export const DIM = { pil: 0.22, top: 3.0, s0: 3.08, s1: 3.78, door: 1.0, bar: 2.2 };
+export const doorAt = (s, sw) => s.door === 0 ? DIM.pil + 0.05 : s.door === 1 ? sw / 2 - 0.5 : sw - DIM.pil - 1.05;
 
 // ---------- 着色器读的店面表：每家一列，每行一种颜色 + 一个数 ----------
 export function shopTable() {
@@ -124,9 +134,18 @@ class Kit {
 }
 const C = hex => lin(hex), mul = (c, k) => new T.Color(c.r * k, c.g * k, c.b * k);
 const ALU = C(0xacaeb0), BLK = C(0x2c2b29), STEEL = C(0xb8bcc0), DARK = C(0x35363a), LAMP = C(0x1b1c1e);
+// 店门框的颜色、粗糙度、金属度
+export const frameOf = s => [s.frame === 0 ? ALU : s.frame === 1 ? BLK : mul(C(s.face), 0.95), s.frame < 2 ? 0.42 : 0.55, s.frame < 2 ? 0.65 : 0];
+// 门扇：下冒头、两根边梃、把手（沿墙 a0 a1、离墙 o0 o1、高 v0 v1、颜色、粗糙度、金属度）。走近的店由 rooms.js 接手，让它转起来
+export function leafParts(s, sw) {
+  const [fr, fq, fm] = frameOf(s), d0 = doorAt(s, sw), d1 = d0 + DIM.door;
+  return [[d0 + 0.035, d1 - 0.035, 0, 0.045, 0.02, 0.24, fr, fq, fm], [d0 + 0.035, d0 + 0.11, 0, 0.045, 0.24, 2.17, fr, fq, fm], [d1 - 0.11, d1 - 0.035, 0, 0.045, 0.24, 2.17, fr, fq, fm], [d1 - 0.17, d1 - 0.14, 0.05, 0.09, 0.85, 1.35, STEEL, 0.3, 0.9]];
+}
+// open：门扇由 rooms.js 画的那些店面；dirty：下一帧重新挑一遍
+export const KIT = { open: new Set(), dirty: false };
 function shopParts(K, f, s, sw) {
-  const face = C(s.face), fr = s.frame === 0 ? ALU : s.frame === 1 ? BLK : mul(face, 0.95), fm = s.frame < 2 ? 0.65 : 0, fq = s.frame < 2 ? 0.42 : 0.55, B = (...q) => K.box(f, ...q);
-  const ua = DIM.pil, ub = sw - DIM.pil, d0 = s.door === 0 ? ua + 0.05 : s.door === 1 ? sw / 2 - 0.5 : ub - 1.05, d1 = d0 + DIM.door, hr = s.r;
+  const face = C(s.face), [fr, fq, fm] = frameOf(s), B = (...q) => K.box(f, ...q);
+  const ua = DIM.pil, ub = sw - DIM.pil, d0 = doorAt(s, sw), d1 = d0 + DIM.door, hr = s.r;
   // 两边的柱子：柱脚、柱身、柱头
   for (const [x0, x1] of [[0, ua - 0.02], [ub + 0.02, sw]]) { B(x0, x1, 0, 0.14, 0, 3.04, face, 0.6); B(x0, x1 + (x0 ? 0 : 0.02), 0, 0.17, 0, 0.24, mul(face, 0.8), 0.6); B(x0 - (x0 ? 0.02 : 0), x1 + (x0 ? 0 : 0.02), 0, 0.18, 2.9, 3.04, face, 0.6); }
   // 橱窗下面的矮墙和窗台、竖框、横框
@@ -145,12 +164,12 @@ function shopParts(K, f, s, sw) {
   for (const x of [ua, ub]) B(x - 0.03, x + 0.03, 0, 0.07, hr, 3.0, fr, fq, fm);
   for (const x of [d0, d1]) B(x - 0.035, x + 0.035, 0, 0.09, 0, 3.0, fr, fq, fm);
   B(ua, ub, 0, 0.08, 2.95, 3.06, fr, fq, fm);
-  // 门：横档、上下冒头、把手、门槛
-  B(d0, d1, 0, 0.07, 2.17, 2.23, fr, fq, fm); B(d0 + 0.035, d1 - 0.035, 0, 0.045, 0.02, 0.24, fr, fq, fm); B(d0 + 0.035, d0 + 0.11, 0, 0.045, 0.24, 2.17, fr, fq, fm); B(d1 - 0.11, d1 - 0.035, 0, 0.045, 0.24, 2.17, fr, fq, fm);
-  B(d1 - 0.17, d1 - 0.14, 0.05, 0.09, 0.85, 1.35, STEEL, 0.3, 0.9); B(d0, d1, 0, 0.3, 0, 0.025, DARK, 0.8);
+  // 门上的横档、门槛
+  B(d0, d1, 0, 0.07, 2.17, 2.23, fr, fq, fm); B(d0, d1, 0, 0.3, 0, 0.025, DARK, 0.8);
   // 招牌上面的檐口；木招牌上三盏鹅颈射灯
   B(0, sw, 0, 0.2, 3.78, 3.85, face, 0.6); B(-0.01, sw + 0.01, 0, 0.27, 3.85, 3.92, mul(face, 1.1), 0.6);
   if (s.sign === 0) for (let i = 0; i < 3; i++) { const x = sw * (i + 0.5) / 3; B(x - 0.012, x + 0.012, 0, 0.4, 4.06, 4.085, LAMP, 0.5, 0.5); B(x - 0.03, x + 0.03, 0.34, 0.4, 3.98, 4.07, LAMP, 0.5, 0.5); B(x - 0.09, x + 0.09, 0.28, 0.46, 3.92, 3.99, LAMP, 0.5, 0.5); }
+  for (const q of leafParts(s, sw)) B(...q);      // 门扇放在最后，开着的时候少抄这几块
 }
 // 公寓大门：石头门套、门楣上的小雨棚、台阶、对讲机、门边的壁灯；k：1 店面旁边（高的），0 普通住宅楼（矮一点）
 function doorParts(K, f, st, k) {
@@ -177,7 +196,7 @@ export function buildShops(scene, fronts, doors, hi) {
   const items = [];
   const add = (f, K, sign, awn) => {
     const [x, z] = frontPt(f.b, f.fid, f.a0 + (f.sw || 0) / 2, 0);
-    items.push({ x, z, n: K.s.length / 2, m: new Float32Array(K.m), c: new Float32Array(K.c), s: new Float32Array(K.s), sign, awn });
+    items.push({ f, x, z, n: K.s.length / 2, m: new Float32Array(K.m), c: new Float32Array(K.c), s: new Float32Array(K.s), sign, awn });
   };
   const o = new T.Object3D();
   for (const f of fronts) {
@@ -205,14 +224,14 @@ export function buildShops(scene, fronts, doors, hi) {
   // 相机走出 2.5 米才重新挑一次：半径以内的店面整块抄进实例数组
   const pick = cam => {
     const c = cam.position, R = U.uQ.value > 0.5 ? 78 : 46;
-    if (lq === R && Math.hypot(c.x - lx, c.z - lz) < 2.5) return;
-    lx = c.x; lz = c.z; lq = R; U.uKit.value = R - 6;
+    if (lq === R && !KIT.dirty && Math.hypot(c.x - lx, c.z - lz) < 2.5) return;
+    KIT.dirty = false; lx = c.x; lz = c.z; lq = R; U.uKit.value = R - 6;
     let n = 0, ns = 0, na = 0;
     for (const e of items) {
       const dx = e.x - c.x, dz = e.z - c.z;
       if (dx * dx + dz * dz > R * R || c.y > 90) continue;
       if (n + e.n > P.cap) break;
-      P.m.instanceMatrix.array.set(e.m, n * 16); P.m.instanceColor.array.set(e.c, n * 3); P.sa.array.set(e.s, n * 2); n += e.n;
+      P.m.instanceMatrix.array.set(e.m, n * 16); P.m.instanceColor.array.set(e.c, n * 3); P.sa.array.set(e.s, n * 2); n += KIT.open.has(e.f) ? e.n - 4 : e.n;
       if (e.sign && ns < S.cap) { S.m.instanceMatrix.array.set(e.sign.m, ns * 16); S.sa.array[ns * 2] = e.sign.d; S.sa.array[ns * 2 + 1] = e.sign.fid; ns++; }
       if (e.awn && na < A.cap) { A.m.instanceMatrix.array.set(e.awn.m, na * 16); A.sa.array[na * 2] = e.awn.d; na++; }
     }

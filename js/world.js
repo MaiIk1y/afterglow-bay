@@ -16,6 +16,7 @@ import { QUAY_D, QZ, QX, BEACH, beachH, seaY, overSea, waterAt } from './sea.js'
 import { buildSea } from './coast.js';
 import { layoutHills, buildHills } from './hills.js';
 import { layoutFreeway, buildFreeway, deckAt, deckRay } from './freeway.js';
+import { ROOMS, NRM, roomCircle, roomRay, roomSight, roomFloor } from './indoor.js';
 import { layoutChannel, buildChannel, channelGround, chanH, BRIDGES, ACCESS, MOUTH } from './channel.js';
 const T = window.THREE;
 
@@ -72,7 +73,7 @@ export function layout() {
     const b = { x, z, w, d, h, base, c, kind: curK };
     if (extra) Object.assign(b, extra);
     L.bld[kind].push(b);
-    if (solid) col(x - w / 2, z - d / 2, x + w / 2, z + d / 2, base + h);
+    if (solid) { col(x - w / 2, z - d / 2, x + w / 2, z + d / 2, base + h); b.box = L.boxes[L.boxes.length - 1]; }
     return b;
   };
   const tree = (x, z, s = 1, solid = true) => {
@@ -596,6 +597,11 @@ export function collideCircle(p, r, y = 0) {
   for (let i = 0; i < list.length; i++) {
     const b = list[i];
     if (y > b.h - 0.05 || y + 1.6 < b.y0 || (b.soft && (b.off || r > 0.6))) continue;      // soft：街道家具，只挡人；车撞上由 street.js 撞飞
+    // 楼里有开着门的店：在店里、门口按房间的墙和家具算
+    if (b.rooms && r < 0.6) {
+      const q = roomCircle(b, p, r, y);
+      if (q >= 0) { if (q > best) { best = q; HIT.nx = NRM.nx; HIT.nz = NRM.nz; HIT.pen = q; } continue; }
+    }
     let nx, nz, pen;
     if (b.seg) {
       // 墙段（防撞墙、隔离墩）：线段加厚度
@@ -640,6 +646,10 @@ export function pointBlocked(x, z, minH = 3) {
 }
 // 视线检测（警察能否看到玩家）
 export function losBlocked(x1, z1, x2, z2) {
+  const rs = roomSight(x1, z1, x2, z2);
+  if (rs === false) return true;
+  if (rs === true) return false;
+  if (rs) [x1, z1, x2, z2] = rs;
   const dx = x2 - x1, dz = z2 - z1, L = Math.hypot(dx, dz);
   const n = Math.ceil(L / 3);
   for (let i = 1; i < n; i++) if (pointBlocked(x1 + (dx * i) / n, z1 + (dz * i) / n)) return true;
@@ -673,6 +683,7 @@ export function rayHit(ox, oy, oz, dx, dy, dz, maxT) {
   let best = deckRay(ox, oy, oz, dx, dy, dz, maxT);
   for (const b of list) {
     if (b.seg || b.soft || (b.x1 - b.x0 < 1.2 && b.z1 - b.z0 < 1.2)) continue;
+    if (b.rooms) { const q = roomRay(b, ox, oy, oz, dx, dy, dz, best, true, null); if (q >= 0) { best = q; continue; } }
     let t0 = 0, t1 = best;
     const sl = (o, d, lo, hi) => {
       if (Math.abs(d) < 1e-9) return o >= lo && o <= hi;
@@ -689,10 +700,10 @@ export function rayHit(ox, oy, oz, dx, dy, dz, maxT) {
 
 // 子弹、火箭弹的射线：建筑、墙段、街道家具、地面和桥面、水面。沿着射线一段一段查，碰到就停。
 // 结果写进 out：t 距离、nx ny nz 法线、kind（'box' 'thin' 'soft' 'ground' 'water' ''）、box
-const near_ = [];
+const near_ = [], RR = { nx: 0, ny: 0, nz: 0, glass: -1 };
 export function rayWorld(ox, oy, oz, dx, dy, dz, maxT, out) {
   let best = maxT;
-  out.kind = ''; out.box = null; out.nx = -dx; out.ny = -dy; out.nz = -dz;
+  out.kind = ''; out.box = null; out.pane = -1; out.nx = -dx; out.ny = -dy; out.nz = -dz;
   const seen = new Set(), SEG = 30;
   for (let s0 = 0; s0 < best; s0 += SEG) {
     const s1 = Math.min(best, s0 + SEG), xa = ox + dx * s0, za = oz + dz * s0, xb = ox + dx * s1, zb = oz + dz * s1;
@@ -701,6 +712,10 @@ export function rayWorld(ox, oy, oz, dx, dy, dz, maxT, out) {
       const b = list[i];
       if ((b.soft && b.off) || seen.has(b)) continue;
       seen.add(b);
+      if (b.rooms) {
+        const q = roomRay(b, ox, oy, oz, dx, dy, dz, best, false, RR);
+        if (q >= 0) { if (q < best) { best = q; out.kind = 'box'; out.box = b; out.nx = RR.nx; out.ny = RR.ny; out.nz = RR.nz; } if (RR.glass >= 0 && RR.glass <= best) out.pane = RR.glass; RR.glass = -1; continue; }
+      }
       let t0 = 0, t1 = best, ax = -1, sg = 0;
       const sl = (o, d, lo, hi, k) => {
         if (Math.abs(d) < 1e-9) return o >= lo && o <= hi;
@@ -765,6 +780,7 @@ export function rampHeight(x, z) {
 // y 是查询者现在的高度：桥面只算不高于 y + 1.2 米的（在桥上就站在桥上，在桥下就是桥下的地面）
 let CB = null, OUTER = [];
 export function groundAt(x, z, ped, y = 0) {
+  if (ped && ROOMS.length) { const f = roomFloor(x, z, y); if (f) return f; }
   const g = baseAt(x, z, ped, y), d = deckAt(x, z, y);
   return d > g ? d : g;
 }

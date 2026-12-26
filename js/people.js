@@ -1,4 +1,5 @@
 // 人物：行人 AI、走路、车撞人。模型和渲染在 people/render.js，动作在 people/pose.js，外观搭配在 people/looks.js
+import { ROOMS, roomOf, roomRoute } from './indoor.js';
 import { NX, NZ, colAt, rowAt } from './city.js';
 import { clamp, damp, dampAngle, rand, pick, chance, d2 } from './util.js';
 import { collideCircle, groundAt, cellBlock } from './world.js';
@@ -101,6 +102,8 @@ function swimChar(ch, dx, dz, spd, dt, w) {
   ch.y = damp(ch.y, w - FLOAT, 4, dt);
   return null;
 }
+// 要去的地方在店里（或者自己在店里）：先奔着店门走
+export function toward(ch, x, z) { const r = roomRoute(ch.x, ch.z, x, z); return r ? [r[0] - ch.x, r[1] - ch.z] : [x - ch.x, z - ch.z]; }
 function moveChar(ch, dx, dz, spd, dt, turn = 10) {
   if (ch.swim) { const w = waterAt(ch.x, ch.z); if (w > -90) return swimChar(ch, dx, dz, spd, dt, w); ch.swim = false; }
   const L = Math.hypot(dx, dz);
@@ -136,7 +139,7 @@ export function updatePed(ch, dt, G) {
   switch (ch.state) {
     case 'fight': G.arms.brawl(ch, dt); break;
     case 'walk': {
-      const dx = ch.tx - ch.x, dz = ch.tz - ch.z;
+      const [dx, dz] = toward(ch, ch.tx, ch.tz);
       if (dx * dx + dz * dz < 0.5) nextTarget(ch, blocks);
       const hit = moveChar(ch, dx, dz, ch.cross ? ch.walkSpd * 1.25 : ch.walkSpd, dt, 6);
       if (hit) { ch.stuck += dt; if (ch.stuck > 1.2) { ch.dir = -ch.dir; ch.corner = (ch.corner + ch.dir + 4) % 4; const c = corner(ch.blk, ch.corner); ch.tx = c[0]; ch.tz = c[1]; ch.stuck = 0; } }
@@ -150,6 +153,8 @@ export function updatePed(ch, dt, G) {
       let dx = ch.x - ch.fx, dz = ch.z - ch.fz;
       const L = Math.hypot(dx, dz) || 1;
       dx = dx / L + Math.sin(ch.phase * 0.3) * 0.25; dz = dz / L + Math.cos(ch.phase * 0.27) * 0.25;
+      const rm = ROOMS.length ? roomOf(ch.x, ch.z) : null;
+      if (rm) [dx, dz] = toward(ch, rm.x - rm.nx * 6, rm.z - rm.nz * 6);      // 在店里：先跑出门
       const hit = moveChar(ch, dx, dz, 4.6, dt, 8);
       if (hit) { ch.fx = ch.x - hit.nz * 5 - dx; ch.fz = ch.z + hit.nx * 5 - dz; }
       if (ch.timer <= 0) resumeWalk(ch, blocks);
@@ -178,14 +183,16 @@ export function updatePed(ch, dt, G) {
       const dx = p.x - ch.x, dz = p.z - ch.z;
       const dd = Math.hypot(dx, dz);
       // 你在海里：警察站在岸边等着，不下水
-      moveChar(ch, dx, dz, dd < 1.1 ? 0 : 6.0, dt, 10);
+      const [gx, gz] = toward(ch, p.x, p.z);
+      moveChar(ch, gx, gz, dd < 1.1 ? 0 : 6.0, dt, 10);
       if (G.wanted < 1) { ch.kind = 'ped'; resumeWalk(ch, blocks); }
       break;
     }
     case 'goto': {
       const dx = ch.tx - ch.x, dz = ch.tz - ch.z;
       const dd = dx * dx + dz * dz;
-      moveChar(ch, dx, dz, dd < 0.1 ? 0 : ch.gotoSpd || 1.6, dt, 10);
+      const [gx, gz] = toward(ch, ch.tx, ch.tz);
+      moveChar(ch, gx, gz, dd < 0.1 ? 0 : ch.gotoSpd || 1.6, dt, 10);
       if (dd < 0.36 && ch.onArrive) { const f = ch.onArrive; ch.onArrive = null; f(ch); }
       break;
     }
