@@ -19,7 +19,7 @@ def job(a):
     import bpy      # bmesh、mathutils 要先有它
     name, lod = a; t = time.time(); mx, dmax, sc = BIG.get(name, (0.45, 1.6, 0.0005)); m = Model(lod); boats.BOATS[name](m); B = bake(m, mx, 36 if lod == 0 else 24, dmax); h, raw = pack(B, sc); L, W = boats.SIZE[name]
     meta = dict(m.meta, len=L, wid=W, s=sc, top=round(float(B[0][:, 1].max()), 2))
-    if m.hull: H = m.hull; zs = np.linspace(-H.L / 2, H.L / 2, 17); meta.update(L=H.L, b=[round(float(H.b(z)), 3) for z in zs], sh=[round(float(H.sh(z)), 2) for z in zs], dr=H.dr)
+    if m.hull: H = m.hull; zs = np.linspace(-H.L / 2, H.L / 2, 17); meta.update(L=H.L, b=[round(float(H.b(z)), 3) for z in zs], sh=[round(float(H.sh(z)), 2) for z in zs], w=[[round(H.hw(-H.dr + 2.5 * H.dr * j / 7, z, 0), 3) for z in zs] for j in range(8)], dr=H.dr)
     return name, lod, meta, h, raw, len(B[0]) // 3, time.time() - t
 
 

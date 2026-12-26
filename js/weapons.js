@@ -542,6 +542,13 @@ export class Arsenal {
       if (c === o.hit && !c.dead) { c.damage(c.t.hp * (c === G.playerCar ? 0.6 : 2), G); if (c.dead) c.fire = 0.12; }     // 火箭弹直接命中：当场炸掉
       if (c.ai && !c.ai.police && !c.ai.mode) this.scareCar(c, 10);
     }
+    if (G.boats) for (const c of G.boats) {
+      if (c === o.car || c.gone || c.t.fixed) continue;
+      const d = Math.max(0, hypot(c.x - x, c.y + 0.5 - y, c.z - z) - c.t.len * 0.3), RR = R + 1; if (d > RR) continue;
+      const k = 1 - d / RR, l = hypot(c.x - x, c.z - z) || 1;
+      c.wake(); c.vx += ((c.x - x) / l) * 9 * k / Math.max(0.5, c.t.mass); c.vz += ((c.z - z) / l) * 9 * k / Math.max(0.5, c.t.mass); if (o.by === 'player') c.hitByPlayer = G.clock;
+      c.damage((o.car ? 65 : (o.dmg || 150) * 0.9) * k, G);
+    }
     if (G.shark && G.shark.blast) G.shark.blast(x, z, R);
     this.scare(x, z, 75, 1);
     if (!o.car) for (let i = 0; i < 4; i++) this.shots.hole(x + rand(-1.5, 1.5), groundAt(x, z, false, y) + 0.01, z + rand(-1.5, 1.5), 0, 1, 0, 0, rand(0.2, 0.5));

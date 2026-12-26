@@ -1,5 +1,6 @@
 // 界面：金钱、通缉星、时间和天气、任务目标、提示、对话字幕、电台、速度表、小地图与大地图
 import { PIER, PLAT, RAMPS, WHEEL } from './const.js';
+import { DECKS, HARBORS } from './deck.js';
 import { CITY, CHANNEL } from './city.js';
 import { fmtMoney, fmtTime, clamp } from './util.js';
 import { WP_COLOR } from './nav.js';
@@ -62,6 +63,7 @@ function buildMap(W) {
   for (const k of ['tower', 'normal', 'house', 'rib']) for (const o of L.bld[k]) if (o.base < 1) R(o.x - o.w / 2, o.z - o.d / 2, o.x + o.w / 2, o.z + o.d / 2, k === 'rib' ? '#6a6458' : MAPC.bld);
   R(PIER.x0, PIER.z0, PIER.x1, PIER.z1, MAPC.pier);
   R(PLAT.x0, PLAT.z0, PLAT.x1, PLAT.z1, MAPC.pier);
+  for (const d of DECKS) R(d.x0, d.z0, d.x1, d.z1, d.k === 'timber' ? MAPC.pier : '#c4bba8');
   for (const r of RAMPS) R(r.x - r.wid / 2, Math.min(r.z, r.z + r.dz * r.len), r.x + r.wid / 2, Math.max(r.z, r.z + r.dz * r.len), '#f2b632');
   // 山上：别墅、露台、泳池、天文台和电视塔的广场
   const H = L.hill;
@@ -291,7 +293,8 @@ export class HUD {
     const car = G.playerCar;
     this.set('speedo', 'inCar', !!car, (e, v) => e.classList.toggle('show', v));
     if (car) {
-      this.set('spd', 'spd', Math.round(Math.abs(car.vf) * 3.6), (e, v) => (e.textContent = v));
+      this.set('spd', 'spd', Math.round(Math.abs(car.vf) * (car.isBoat ? 1.944 : 3.6)), (e, v) => (e.textContent = v));
+      this.set('spdu', 'spdu', car.isBoat ? '节' : 'km/h', (e, v) => (e.textContent = v));
       this.set('carName', 'cn', car.t.cn, (e, v) => (e.textContent = v));
       this.set('carHp', 'chp', Math.round((car.hp / car.t.hp) * 100), (e, v) => { e.firstElementChild.style.width = v + '%'; e.classList.toggle('low', v < 35); });
     }
@@ -359,7 +362,7 @@ export class HUD {
       g.beginPath(); g.arc(sx, sy, r * 0.5, 0, Math.PI * 2); g.moveTo(sx - r * 0.85, sy); g.lineTo(sx - r * 0.2, sy); g.moveTo(sx + r * 0.2, sy); g.lineTo(sx + r * 0.85, sy); g.moveTo(sx, sy - r * 0.85); g.lineTo(sx, sy - r * 0.2); g.moveTo(sx, sy + r * 0.2); g.lineTo(sx, sy + r * 0.85); g.stroke();
     }
     const blink = Math.floor(G.clock * 4) % 2;
-    for (const car of G.cars) if (car.kind === 'police' && car.active && !car.dead && car.ai) dot(car.x, car.z, 3.6 * s, G.wanted >= 1 ? (blink ? '#ff3b3b' : '#3b6bff') : '#7fa0ff', !!G.save.bag.gear.scan, '#10202b');
+    for (const car of G.cars.concat(G.fleet.cops)) if (car.kind === 'police' && car.active && !car.dead && car.ai) dot(car.x, car.z, 3.6 * s, G.wanted >= 1 ? (blink ? '#ff3b3b' : '#3b6bff') : '#7fa0ff', !!G.save.bag.gear.scan, '#10202b');
     for (const o of G.traffic.officers) dot(o.x, o.z, 2.6 * s, '#3b6bff');
     for (const t of M.targets()) dot(t.x, t.z, (t.small ? 4 : 6) * s, t.small ? rgba(t.color || 0xffcf4a, 0.55) : hex(t.color || 0xffcf4a), !t.small, '#10202b');
     if (nav && nav.waypoint) dot(nav.waypoint.x, nav.waypoint.z, 5.5 * s, WPC, true, '#10202b');
@@ -421,6 +424,7 @@ export class HUD {
     if (P.lockup) pin(P.lockup.x, P.lockup.z, own ? LOCKUP : 'rgba(143,179,201,0.6)', own ? '车库' : '车库（$3,000）', 't', 0.38);
     for (const r of RAMPS) pin(r.x, r.z + r.len / 2, '#f2b632', '特技跳台');
     pin(WHEEL.x, WHEEL.z, '#ff6a4d', '摩天轮');
+    for (const h of HARBORS) pin(h.px ?? h.x, h.pz ?? h.z, '#5fb0c9', h.name, h.at || 'l', 0.4);
     if (P.observatory) pin(P.observatory.x, P.observatory.z, '#c3d6e6', '云顶天文台', 't', 0.38);
     if (P.tvtower) pin(P.tvtower.x, P.tvtower.z, '#e8574a', '电视塔', 't', 0.38);
     if (P.viewpoint) pin(P.viewpoint.x, P.viewpoint.z, '#c9a46a', '望海台', 'r', 0.38);

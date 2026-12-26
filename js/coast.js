@@ -42,6 +42,7 @@ function seaGeometry() {
   return g;
 }
 
+const vec6 = () => Array.from({ length: 6 }, () => new T.Vector4());
 export function buildSea(scene, L, W, groundAt) {
   const gmat = groundMat();
   const plane = (x0, z0, x1, z1) => {
@@ -126,6 +127,7 @@ export function buildSea(scene, L, W, groundAt) {
   W.seaU = {
     uSwell: { value: 1 }, uRain: { value: 0 }, uCam: U.uCam, uDepth: { value: depthMap(groundAt) }, uDepthBox: { value: new T.Vector4(DEP.x0, DEP.z0, DEP.w, DEP.d) },
     uShark: { value: new T.Vector4(0, 0, 0, 0) }, uShark2: { value: new T.Vector4(0, 0, 0, 0) },
+    uHullA: { value: vec6() }, uHullB: { value: vec6() }, uHullC: { value: vec6() }, uHullT: { value: new T.DataTexture(new Uint8Array(4), 1, 1) }, uHullN: { value: 8 }, uLampMap: U.uLampMap, uLampBox: U.uLampBox,
   };
   const sea = new T.Mesh(seaGeometry(), waterMat(Object.assign({ uSky: u.uSky, uTop: u.uTop, uSun: u.uSun, uSunCol: u.uSunCol }, W.seaU)));
   sea.frustumCulled = false;
@@ -142,11 +144,11 @@ export function buildSea(scene, L, W, groundAt) {
 
 // 水面上的泡沫片：循环使用的一池子，emit 一片就不用管了
 export class Wake {
-  constructor(scene, mat, max = 480) {
+  constructor(scene, mat, max = 1300) {
     const base = new T.PlaneGeometry(1, 1, 4, 4).rotateX(-Math.PI / 2), g = new T.InstancedBufferGeometry();
     g.index = base.index; g.attributes.position = base.attributes.position;
     const at = (n, k) => { const a = new T.InstancedBufferAttribute(new Float32Array(max * k), k); a.setUsage(T.DynamicDrawUsage); g.setAttribute(n, a); return a; };
-    this.A = at('aA', 4); this.B = at('aB', 4); this.R = at('aR', 1);
+    this.A = at('aA', 4); this.B = at('aB', 4); this.R = at('aR', 1); this.V = at('aV', 2);
     for (let i = 0; i < max; i++) { this.A.array[i * 4 + 3] = -999; this.B.array[i * 4 + 2] = 1; }
     g.instanceCount = max;
     this.max = max; this.i = 0;
@@ -154,13 +156,13 @@ export class Wake {
     m.frustumCulled = false; m.renderOrder = 1;
     scene.add(m);
   }
-  // 半径从 s0 散开到 s1 米，持续 life 秒，浓淡 a；ring = 1 是往外扩的圈
-  emit(x, z, s0, s1, life, a, ring = 0) {
+  // 半径从 s0 散开到 s1 米，持续 life 秒，浓淡 a；ring = 1 是往外扩的圈；vx vz 慢慢往哪边漂
+  emit(x, z, s0, s1, life, a, ring = 0, vx = 0, vz = 0) {
     const i = this.i, k = i * 4, A = this.A.array, B = this.B.array;
     this.i = (i + 1) % this.max;
     A[k] = x; A[k + 1] = z; A[k + 2] = Math.random() * 6.283; A[k + 3] = U.uTime.value;
     B[k] = s0; B[k + 1] = s1; B[k + 2] = life; B[k + 3] = a;
-    this.R.array[i] = ring;
-    this.A.needsUpdate = this.B.needsUpdate = this.R.needsUpdate = true;
+    this.R.array[i] = ring; this.V.array[i * 2] = vx; this.V.array[i * 2 + 1] = vz;
+    this.A.needsUpdate = this.B.needsUpdate = this.R.needsUpdate = this.V.needsUpdate = true;
   }
 }

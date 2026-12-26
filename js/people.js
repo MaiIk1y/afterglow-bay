@@ -336,6 +336,12 @@ export class PedManager {
     G.chars.push(p);
     return true;
   }
+  // 给自己开来开去的船（boats.js）安排一个开船的人
+  driver(b, cop) {
+    const d = new Char(cop ? COP_LOOK : randomLook(), cop ? 'cop' : 'driver');
+    d.state = 'seated'; d.car = b; d.seatSide = 1; d.visible = !b.t.inside;
+    if (this.add(d)) b.driver = d;
+  }
   spawn(force = false) {
     const G = this.G, f = G.focus, blocks = G.W.blocks;
     for (let t = 0; t < 10; t++) {

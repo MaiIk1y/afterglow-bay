@@ -499,14 +499,19 @@ function sit(ch, A, t, s) {
     const o = sd > 0 ? BI.thighL : BI.thighR;
     hang(o, BI.pelvis);
     const driver = !!s.wheel, fz = driver ? (sd > 0 ? s.reach - 0.07 : s.reach) : s.reach - 0.12, pit = driver ? (sd > 0 ? -0.35 : -0.62) : -0.12;
-    const fy = s.floor + rig.ankle + (driver && sd < 0 ? 0.045 : 0.0) - 0.02;
+    const fy = s.floor + rig.ankle + (driver && sd < 0 && !s.ride ? 0.045 : 0.0) - 0.02;
+    if (s.ride) { legTo(sd, sd * 0.345, fy, 0.16, -0.02, -0.02, sd * 1.5, sd * 0.12); continue; }      // 骑在水上摩托上：两腿分开跨着坐
     legTo(sd, sd * (driver ? 0.12 : 0.105) - (driver ? 0.02 : 0), fy, fz, pit, pit, sd * (sd > 0 ? 0.22 : 0.12), sd * 0.08);
   }
+  arms(s, st);
+}
+// 两只手：握着方向盘；乘客放在腿上
+function arms(s, st) {
   for (const sd of [1, -1]) {
     const o = sd > 0 ? BI.clavL : BI.clavR;
     turn(o, BI.spine3, 0, 0, 0); hang(o + 1, o);
     if (s.wheel) {
-      const [wx, wy, wz, tl] = s.wheel, a0 = 0.32, a = (sd > 0 ? a0 : PI - a0) - clamp(st * 1.15, -0.85, 0.85), r = 0.185 / s.hs;
+      const [wx, wy, wz, tl] = s.wheel, a0 = s.ride ? 0 : 0.32, a = (sd > 0 ? a0 : PI - a0) - clamp(st * 1.15, -0.85, 0.85) * (s.ride ? 0.4 : 1), r = (s.r || 0.185) / s.hs;
       const cu = cos(tl), su = sin(tl), ca = cos(a) * r, sa = sin(a) * r;
       // 握的位置，再退到手腕
       const gx = wx + ca, gy = wy + sa * cu, gz = wz + sa * su;
@@ -560,7 +565,7 @@ function headroom(model, st, rake) {
   }
   return (model.headroom = best);
 }
-const seat_ = { hipY: 0, rake: 0, floor: 0, reach: 0, wheel: null, steer: 0, hs: 1 }, wheel_ = [0, 0, 0, 0];
+const seat_ = { hipY: 0, rake: 0, floor: 0, reach: 0, wheel: null, steer: 0, hs: 1, r: 0.185, ride: false }, wheel_ = [0, 0, 0, 0];
 
 // 两只脚踩在哪（接地阴影用）：每只脚 [x, y, z, 朝向 x, 朝向 z, 离地多高]
 export const FEET = new Float64Array(12);
@@ -602,11 +607,12 @@ export function poseChar(ch, body, data, off, t, dt) {
     const car = ch.car, cm = car.mesh;
     cm.updateMatrix();
     const e = cm.matrix.elements, st = (car.model && car.model.seat) || { x: 0.4, y: 0.57, z: -0.12 }, sd = ch.seatSide;
-    const D = DRIVE[car.t && car.t.style], x = st.x * sd, z = st.z, s = seat_;
+    const bt = car.isBoat ? car.t.helm : null, D = bt || DRIVE[car.t && car.t.style], x = st.x * sd, z = st.z, s = seat_;
+    s.r = (bt && bt.r) || 0.185; s.ride = !!(bt && bt.ride);
     s.rake = D ? D.rake : 0.26;
     s.hipY = 0.055 - 0.05 * s.rake;
     // 坐着从座椅到头顶约 0.90 米；头顶离车顶留 6 厘米：车顶低就先往下坐一点，再不够才把人缩小一点点
-    const room = car.model && car.t.style !== 'roadster' ? headroom(car.model, st, s.rake) - 0.065 : 9, need = (s.hipY + 0.845 * cos(s.rake * 0.8)) * hs, slump = clamp(need - room, 0, 0.1);
+    const room = car.model && !car.isBoat && car.t.style !== 'roadster' ? headroom(car.model, st, s.rake) - 0.065 : 9, need = (s.hipY + 0.845 * cos(s.rake * 0.8)) * hs, slump = clamp(need - room, 0, 0.1);
     if (need - slump > room) hs *= max(0.9, room / (need - slump));
     const y = st.y - slump;
     for (let k = 0; k < 3; k++) { m[k * 4] = e[k] * hs; m[k * 4 + 1] = e[4 + k] * hs; m[k * 4 + 2] = e[8 + k] * hs; m[k * 4 + 3] = e[k] * x + e[4 + k] * y + e[8 + k] * z + e[12 + k]; }
@@ -617,10 +623,14 @@ export function poseChar(ch, body, data, off, t, dt) {
     s.wheel = null;
     if (sd > 0) {
       const c = D ? D.c : [st.x, st.y + 0.38, st.z + 0.42];
-      wheel_[0] = 0; wheel_[1] = (c[1] - y) / hs; wheel_[2] = (c[2] - (D ? body0(car).z : st.z)) / hs; wheel_[3] = D ? D.tilt : 0.44;
+      wheel_[0] = 0; wheel_[1] = (c[1] - y) / hs; wheel_[2] = (c[2] - (D && !bt ? body0(car).z : st.z)) / hs; wheel_[3] = D ? D.tilt : 0.44;
       s.wheel = wheel_;
     }
-    solve(ch, A, t, s);
+    if (bt && bt.stand) {
+      // 站着掌舵（帆船）
+      const fl = bt.floor; for (let k = 0; k < 3; k++) m[k * 4 + 3] = e[k] * x + e[4 + k] * fl + e[8 + k] * z + e[12 + k];
+      wheel_[1] = (bt.c[1] - fl) / hs; solve(ch, A, t, null); arms(s, s.steer * 0.6);
+    } else solve(ch, A, t, s);
   } else {
     // 游泳：身体往前趴，绕着胯转，胯刚好在水面下一点
     const pr = A.swim * A.prone, sway = A.swim * (1 - A.prone) * 0.16;

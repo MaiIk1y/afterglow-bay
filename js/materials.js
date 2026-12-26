@@ -1062,6 +1062,8 @@ uniform float uTime, uNight, fogNear, fogFar; uniform vec3 uSky, uTop, uSun, uSu
 varying vec3 vW; varying float vD;
 #ifdef SEA
 uniform float uSwell, uRain; uniform vec3 uCam; uniform sampler2D uDepth; uniform vec4 uDepthBox, uShark, uShark2;
+// 镜头附近的船：A 位置和朝向，B 半长、速度、半宽、吃水，C 高度、俯仰、侧倾、第几种船；uHullT 是船壳在各个高度的宽度
+uniform vec4 uHullA[6], uHullB[6], uHullC[6]; uniform sampler2D uHullT, uLampMap; uniform float uHullN; uniform vec4 uLampBox;
 ${HASH}${SEA_GLSL}
 // 水底下的鲨鱼：一道前宽后窄、尾巴摆来摆去的影子
 float sharkShade(vec2 p, vec4 s, float t){
@@ -1080,6 +1082,17 @@ void main(){
   float chan = 0.0;
   // 海面网格是一整块，盖住了全岛：岛中间的在地面以下，本来就看不见；只有河道（渠底比海面低）要让开
   if (p.x > ${(CHANNEL.x0 - 4).toFixed(1)} && p.x < ${(CHANNEL.x1 + 4).toFixed(1)} && p.y > ${(CHANNEL.z0 - 10).toFixed(1)} && p.y < ${(CHANNEL.z1 + 10).toFixed(1)}) discard;
+  // 船壳里面不画水（敞篷的船舱里才不会有海水）；hd 离船壳多远，hs 那条船多快
+  float hd = 9.0, hs = 0.0;
+  for (int i = 0; i < 6; i++) {
+    vec4 B = uHullB[i]; if (B.x <= 0.0) continue;
+    vec4 A = uHullA[i], C = uHullC[i]; vec2 d = p - A.xy; float lx = d.x * A.w - d.y * A.z, lz = d.x * A.z + d.y * A.w;
+    if (abs(lz) > B.x + 2.0 || abs(lx) > B.z + 2.0) continue;
+    float hv = ((vW.y + C.x + lz * C.y - lx * C.z) / B.w + 1.0) / 2.5; if (hv < 0.0) continue;
+    float w = texture2D(uHullT, vec2((0.5 + clamp(lz / B.x * 0.5 + 0.5, 0.0, 1.0) * 16.0) / 17.0, (C.w * 8.0 + 0.5 + clamp(hv, 0.0, 1.0) * 7.0) / uHullN)).r * B.z, q = max(abs(lx) - w, abs(lz) - B.x);
+    if (q < -0.02) discard;
+    if (q < hd) { hd = q; hs = B.y; }
+  }
 #else
   // 清水河渠底那一道水：浅、带点泥色、往南流
   float chan = 1.0;
@@ -1158,6 +1171,17 @@ void main(){
   foam = max(foam, smoothstep(0.30, 0.52, wv.x + (fn - 0.5) * 0.5) * smoothstep(0.75, 1.7, amp) * smoothstep(0.42, 0.72, fn) * 0.85);
   // 雨点打在海面上的小圈
   if (uRain > 0.01 && vD < 45.0) { vec2 rc = floor(p * 2.2), rf = fract(p * 2.2) - 0.5; float rt = fract(t * 1.7 + h21(rc)), rr = length(rf - (vec2(h21(rc + 3.3), h21(rc + 8.1)) - 0.5) * 0.5); col += (1.0 - smoothstep(0.0, 0.05, abs(rr - rt * 0.4))) * (1.0 - rt) * uRain * 0.10 * (1.0 - vD / 45.0) * uSky; }
+  // 船边：贴着船壳的水暗一些；开起来的船身边一圈白沫
+  if (hd < 2.0) {
+    float hq = max(hd, 0.0), hk = clamp(hs / 7.0, 0.0, 1.0);
+    col *= 1.0 - 0.45 * exp(-hq * 2.2);
+    foam = max(foam, max(0.5 * smoothstep(0.12, 0.0, hq) * smoothstep(0.34, 0.5, lace), hk * exp(-hq * (3.4 - 2.0 * hk)) * smoothstep(0.62 - 0.42 * hk * exp(-hq * 2.0), 0.72, lace)));
+  }
+  // 灯光在水里的倒影：沿反射方向看灯光那张图，最亮的地方留下一道道亮条
+  if (uNight > 0.02) {
+    vec2 lq = p + r.xz / max(r.y, 0.10) * 3.6, lu = (lq - uLampBox.xy) / uLampBox.zw;
+    if (lu.x > 0.0 && lu.y > 0.0 && lu.x < 1.0 && lu.y < 1.0) { vec3 ll = texture2D(uLampMap, lu).rgb; col += ll * ll * ll * uNight * (0.25 + 1.4 * fr) * 1.5; }
+  }
   foam *= mix(0.55, 1.0, far);
   col = mix(col, (uSky * 0.55 + vec3(0.30) * (1.0 - uNight) + uSunCol * 0.22 * (1.0 - uNight)) , clamp(foam, 0.0, 1.0) * 0.86);
   alpha = clamp(max(1.0 - exp(-max(dm, 0.0) * 1.15), max(fr * smoothstep(0.0, 0.25, dm), foam * 0.9)), 0.0, 1.0);
@@ -1176,14 +1200,15 @@ export function wakeMat(water, sea) {
   return new T.ShaderMaterial({
     uniforms: { uTime: U.uTime, uNight: U.uNight, uSky: water.uSky, uSunCol: water.uSunCol, uSwell: sea.uSwell, uCam: U.uCam, uAir: { value: AIR }, fogNear: U.fogNear, fogFar: U.fogFar },
     transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6,
-    vertexShader: `attribute vec4 aA, aB; attribute float aR; uniform float uTime, uSwell; uniform vec3 uCam; varying vec3 vW; varying vec2 vQ; varying vec3 vT; varying float vD;
+    vertexShader: `attribute vec4 aA, aB; attribute float aR; attribute vec2 aV; uniform float uTime, uSwell; uniform vec3 uCam; varying vec3 vW; varying vec2 vQ; varying vec3 vT; varying float vD;
 ${SEA_GLSL}
 void main(){
   float t = (uTime - aA.w) / aB.z;
   if (t < 0.0 || t >= 1.0) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
   float s = mix(aB.x, aB.y, sqrt(t)), c = cos(aA.z), n = sin(aA.z);
   vec2 q = position.xz * 2.0; vQ = q; vT = vec3(t, aB.w, aR);
-  vec3 w = vec3(aA.x, 0.0, aA.y) + vec3(q.x * c + q.y * n, 0.0, q.y * c - q.x * n) * s;
+  vec2 dr = aV * (1.0 - exp(-0.6 * t * aB.z)) / 0.6;
+  vec3 w = vec3(aA.x + dr.x, 0.0, aA.y + dr.y) + vec3(q.x * c + q.y * n, 0.0, q.y * c - q.x * n) * s;
   w.y = ${SEA_Y.toFixed(2)} + seaTide(uTime) + 0.015 + seaWave(w.xz, uTime).x * seaAmp(w.xz, uSwell) * seaFade(w.xz, uCam.xz);
   vW = w; vec4 mv = viewMatrix * vec4(w, 1.0); vD = -mv.z; gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `uniform float uTime, uNight, fogNear, fogFar; uniform vec3 uSky, uSunCol;${AIR_DIST}${AIR_COLOR}

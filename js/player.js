@@ -3,10 +3,11 @@ import { Char, FLOAT, PLAYER_LOOK, knockDown, flee, updatePed, gaitStep } from '
 import { collideCircle, groundAt, rayHit } from './world.js';
 import { onTerrain, terrainSlope, terrainH } from './terrain.js';
 import { inChannel } from './channel.js';
-import { waterAt } from './sea.js';
+import { SEA_Y, waterAt } from './sea.js';
 import { clamp, damp, dampAngle, lerp, d2, rand } from './util.js';
 import { runnerOn } from './goods.js';
 import { ZL } from './city.js';
+import { AFLOAT, BF, boatCircle, boatFloor, boatRay, fromBoat, toBoat } from './deck.js';
 const T = window.THREE;
 
 const WALK = 3.9, RUN = 7.4, JUMP = 6.2, GRAV = 20, SWIM = 2.3, SPRINT_SWIM = 3.9;
@@ -48,12 +49,21 @@ export class Player {
     this.entering = null;
     this.stepPh = 0;
     this.climb = null;       // 正在往上爬：从水里上岸、上船
+    this.on = null; this.bx = this.bz = this.bh = 0;      // 站在哪条船上、在船上的什么位置
   }
   spawn(x, z, h = 0) {
     const ch = this.ch;
     ch.place(x, z, h);
     ch.state = 'player'; ch.car = null; ch.visible = true; ch.fall = 0; ch.grounded = true; ch.speed = 0;
-    this.entering = null; this.climb = null;
+    this.entering = null; this.climb = null; this.on = null;
+  }
+  // 站在船上：船走、船转、船晃，人和镜头都跟着（船的物理算完以后叫）
+  carry() {
+    const b = this.on, ch = this.ch; if (!b || this.G.playerCar) return;
+    if (b.gone || !AFLOAT.includes(b)) { this.on = null; return; }
+    const w = fromBoat(b, this.bx, this.bz), dh = wrapA(b.h - this.bh);
+    ch.x = w.x; ch.z = w.z; ch.h += dh; ch.aimH += dh; this.G.cam.yaw += dh; this.bh = b.h;
+    if (ch.grounded) { const f = boatFloor(ch.x, ch.z, ch.y + 0.25); if (BF.b === b) ch.y = f; }
   }
   update(dt, st) {
     const G = this.G, ch = this.ch;
@@ -79,7 +89,7 @@ export class Player {
   swim(dt, st) {
     const G = this.G, ch = this.ch, w = waterAt(ch.x, ch.z);
     if (w < -90) { ch.swim = false; return; }
-    this.entering = null;
+    this.entering = null; this.on = null;
     const yaw = G.cam.yaw, fx = Math.sin(yaw), fz = Math.cos(yaw);
     let dx = fx * st.my - fz * st.mx, dz = fz * st.my + fx * st.mx, L = Math.hypot(dx, dz);
     if (L > 1) { dx /= L; dz /= L; L = 1; }
@@ -96,6 +106,7 @@ export class Player {
     ch.x += ch.vx * dt; ch.z += ch.vz * dt;
     tmp.x = ch.x; tmp.z = ch.z;
     collideCircle(tmp, 0.36, ch.y);
+    if (AFLOAT.length) boatCircle(tmp, 0.36, ch.y);
     ch.x = tmp.x; ch.z = tmp.z;
     const g = groundAt(ch.x, ch.z, true, ch.y);
     if (g > ch.y + 0.5) { ch.x = ox; ch.z = oz; ch.vx *= 0.4; ch.vz *= 0.4; }
@@ -110,6 +121,7 @@ export class Player {
       if (G.sfx.stroke) G.sfx.stroke(0.4 + 0.15 * ch.speed);
       if (G.wake) { G.wake.emit(ch.x + c * 0.45 * sd + s * 0.6, ch.z - s * 0.45 * sd + c * 0.6, 0.35, 1.1, 1.6, 0.5); G.wake.emit(ch.x - s * 0.9, ch.z - c * 0.9, 0.5, 1.7, 2.4, 0.4); }
     }
+    this.nearBoat(st); if (G.playerCar || !ch.swim) return;
     // 往前够得着能站的地方：爬上去
     if (L > 0.3) {
       const e = this.ledge(dx / L, dz / L, w);
@@ -125,7 +137,7 @@ export class Player {
       const x1 = x + ux * 0.35, z1 = z + uz * 0.35, g1 = groundAt(x1, z1, true, w + 1.4);
       if (Math.abs(g1 - g) > 0.6) continue;
       tmp.x = x1; tmp.z = z1;
-      collideCircle(tmp, 0.3, g1 + 0.1);
+      collideCircle(tmp, 0.3, g1 + 0.1); if (AFLOAT.length) boatCircle(tmp, 0.3, g1 + 0.1);
       if (Math.hypot(tmp.x - x1, tmp.z - z1) > 0.3) continue;
       return { x1: tmp.x, y1: g1, z1: tmp.z };
     }
@@ -194,9 +206,10 @@ export class Player {
     ch.x += ch.vx * dt; ch.z += ch.vz * dt;
     tmp.x = ch.x; tmp.z = ch.z;
     collideCircle(tmp, 0.36, ch.y);
+    if (AFLOAT.length) { boatCircle(tmp, 0.36, ch.y); BF.b = null; }
     ch.x = tmp.x; ch.z = tmp.z;
     const g = groundAt(ch.x, ch.z, true, ch.y);
-    if (g - ch.y > 0.55) { ch.x = ox; ch.z = oz; ch.vx *= 0.3; ch.vz *= 0.3; }
+    if (g - ch.y > (AFLOAT.length && BF.b ? 0.8 : 0.55)) { ch.x = ox; ch.z = oz; ch.vx *= 0.3; ch.vz *= 0.3; }
     // 山上太陡的坡（超过约 45°）爬不上去（站在高架桥上的时候不管桥下的山坡）
     else if (ch.grounded && onTerrain(ch.x, ch.z) && ch.y - terrainH(ch.x, ch.z) < 0.5) {
       const sl = terrainSlope(ch.x, ch.z), sp = Math.hypot(ch.vx, ch.vz);
@@ -221,6 +234,7 @@ export class Player {
       ch.y += ch.vy * dt;
       if (ch.y <= g2) { ch.y = g2; ch.vy = 0; ch.grounded = true; G.sfx.step(); }
     }
+    if (AFLOAT.length) { boatFloor(ch.x, ch.z, ch.y + 0.3); const b = BF.b; if (b && (!ch.grounded || ch.y - boatFloor(ch.x, ch.z, ch.y + 0.3) < 0.35)) { const q = toBoat(b, ch.x, ch.z); this.on = b; this.bx = q.x; this.bz = q.z; this.bh = b.h; } else this.on = null; } else this.on = null;
     gaitStep(ch, dt, gait);
     if (ch.grounded && ch.speed > 1) {
       const n = Math.floor(ch.phase / Math.PI);
@@ -240,8 +254,19 @@ export class Player {
           if (d2(door.x, door.z, ch.x, ch.z) < 2.6) this.enterCar(car);
           else this.entering = { car, t: 0 };
         }
-      }
+      } else this.nearBoat(st);
     }
+  }
+  // 旁边的船：小船直接开走；大船先上甲板，站在甲板上再按一次去驾驶台
+  nearBoat(st) {
+    const G = this.G, ch = this.ch, b = AFLOAT.length ? G.fleet.reach(ch) : null; if (!b || G.prompt) return;
+    const up = b.t.len > 12.7 && this.on !== b;
+    G.prompt = `${G.touchHint('F')}${b.driver ? '抢船' : up ? '上船' : '开船'}：${b.t.cn}`;
+    if (!st.enter) return;
+    if (!up) return this.enterCar(b);
+    const s = G.fleet.board(ch, b); if (!s) return;
+    ch.x = s.x; ch.y = s.y; ch.z = s.z; ch.vx = ch.vz = ch.vy = 0; ch.swim = false; ch.grounded = true; ch.h = Math.atan2(b.x - s.x, b.z - s.z);
+    const q = toBoat(b, s.x, s.z); this.on = b; this.bx = q.x; this.bz = q.z; this.bh = b.h; G.cam.startBlend(); G.sfx.step();
   }
   nearCar() {
     const ch = this.ch;
@@ -261,7 +286,7 @@ export class Player {
 
   enterCar(car) {
     const G = this.G, ch = this.ch;
-    this.entering = null;
+    this.entering = null; this.on = null; ch.swim = false; this.climb = null;
     const drv = car.driver;
     let crime = null;
     if (drv && drv !== ch) {
@@ -270,7 +295,7 @@ export class Player {
     } else if (car.t.police && car.kind !== 'stolen') crime = 'stealcop';
     if (car.ai) car.ai = null;
     car.siren = false;
-    if (car.kind === 'traffic' || car.kind === 'police') car.kind = 'stolen';
+    if (car.kind === 'traffic' || car.kind === 'police' || car.kind === 'moored') car.kind = 'stolen';
     // 抢来的车发动机本来就在转；停着的车要先打火
     car.engineWarm = !!(drv && drv !== ch) || car.speed > 1;
     car.driver = ch;
@@ -278,8 +303,8 @@ export class Player {
     car.ctl.thr = 0; car.ctl.steer = 0; car.ctl.hb = false;
     ch.state = 'seated'; ch.car = car; ch.seatSide = 1;
     ch.vx = ch.vz = ch.vy = 0; ch.fall = 0; ch.grounded = true; ch.speed = 0;
-    G.playerCar = car;
-    G.sfx.door();
+    G.playerCar = car; ch.visible = !car.t.inside;
+    if (car.isBoat) { G.cam.startBlend(); G.sfx.stroke && G.sfx.stroke(1); } else G.sfx.door();
     if (crime) G.crime(crime, car);
   }
 
@@ -287,6 +312,8 @@ export class Player {
   exit(force = false) {
     const G = this.G, ch = this.ch, car = G.playerCar;
     if (!car) return;
+    ch.visible = true;
+    if (car.isBoat) return this.leave(car);
     const sp = car.speed;
     const s = Math.sin(car.h), c = Math.cos(car.h), hw = car.t.wid / 2 + 0.6, hl = car.t.len / 2 + 0.8;
     const cands = [[c * hw, -s * hw], [-c * hw, s * hw], [-s * hl, -c * hl], [s * hl, c * hl]];
@@ -317,6 +344,19 @@ export class Player {
     }
   }
 
+  // 下船：旁边有码头就站到码头上，大船留在驾驶台边上，都没有就下水
+  leave(car) {
+    const G = this.G, ch = this.ch, v = car.speed, s = G.fleet.spot(car);
+    car.driver = null; car.ctl.thr = 0; car.ctl.steer = 0; car.ctl.hb = false; G.playerCar = null; G.lastCar = car; ch.car = null; ch.state = 'player';
+    ch.place(s.x, s.z, car.h); ch.y = s.y; ch.grounded = true; ch.vy = 0; this.on = null;
+    if (s.on) { const q = toBoat(car, s.x, s.z); this.on = car; this.bx = q.x; this.bz = q.z; this.bh = car.h; }
+    else if (s.swim) {
+      const w = waterAt(s.x, s.z), g = groundAt(s.x, s.z, true, w - 1.4);
+      if (w - g > 1.2) { ch.swim = true; ch.y = w - 1.1; ch.vx = car.vx * 0.5; ch.vz = car.vz * 0.5; if (G.onSplash) G.onSplash(ch.x, w, ch.z, 0.6 + Math.min(0.9, v * 0.05)); } else ch.y = g;
+    } else G.sfx.step();
+    G.cam.startBlend();
+  }
+
   // ---------- 驾驶 ----------
   drive(dt, st) {
     const G = this.G, ch = this.ch, car = G.playerCar;
@@ -325,6 +365,13 @@ export class Player {
     car.ctl.thr = thr; car.ctl.steer = st.steer; car.ctl.hb = hb;
     car.wake();
     ch.x = car.x; ch.y = car.y; ch.z = car.z; ch.h = car.h;
+    if (car.isBoat) {
+      if (car.dead && !car.exploded) G.prompt = `船着火了！${G.touchHint('F')}跳船`;
+      else if (car.aground > 0 && car.speed < 1.2) G.prompt = '搁浅了，换个方向给油，退回深水里';
+      if (st.horn) { const big = car.t.len > 14; G.sfx.horn(1, 0, big ? 'ship' : 'boat'); }
+      if (st.enter || car.sunk) this.exit(false);
+      return;
+    }
     if (car.dead && !car.exploded) G.prompt = `车着火了！${G.touchHint('F')}下车`;
     if (car.wet > 0.3) {
       G.prompt = `车在往下沉！${G.touchHint('F')}游出来`;
@@ -401,6 +448,8 @@ export class CamRig {
     if (car) {
       tx = car.x; tz = car.z; ty = car.y + 1.45 + (car.t.style === 'van' ? 0.6 : 0);
       want = (4.4 + car.t.len * 0.55 + Math.min(car.speed, 45) * 0.04) * this.zoom;
+      // 船：越大离得越远；高度不跟着每一个浪头抖
+      if (car.isBoat) { const L = car.t.len, y0 = SEA_Y + 1.25 + L * 0.09; this.by = damp(Math.abs((this.by ?? 99) - car.y) > 5 ? car.y : this.by, car.y, 3.2, dt); ty = y0 + (this.by - SEA_Y) * 0.8; want = (4.0 + L * (car.t.sail ? 1.05 : 0.82) + Math.min(car.speed, 40) * 0.06) * this.zoom; }
       if (this.idle > 1.0 && car.speed > 3) {
         const target = car.vf > -1 ? Math.atan2(car.vx, car.vz) : car.h;
         this.yaw = dampAngle(this.yaw, target, 2.3, dt);
@@ -429,7 +478,8 @@ export class CamRig {
     const dx = -Math.sin(this.yaw) * cp, dy = sp, dz = -Math.cos(this.yaw) * cp;
     // 抬头瞄天上：镜头会低到地面，往前凑近一些，准星的方向不变
     if (ak > 0.3 && dy < -0.05) want = Math.min(want, Math.max(0.8, (ty - groundAt(tx + dx * want, tz + dz * want, false, ty) - 0.35) / -dy));
-    const hit = rayHit(tx, ty, tz, dx, dy, dz, want + 0.35);
+    let hit = rayHit(tx, ty, tz, dx, dy, dz, want + 0.35);
+    if (!car && AFLOAT.length) hit = Math.min(hit, boatRay(tx, ty, tz, dx, dy, dz, want + 0.35));
     const d = hit < want + 0.35 ? Math.max(0.9, hit - 0.35) : want;
     this.cur = d < this.cur ? (ak > 0.05 ? damp(this.cur, d, 16, dt) : d) : damp(this.cur, d, 3.5 + 6 * ak, dt);
     if (this.cur > d && hit < want + 0.35) this.cur = d;

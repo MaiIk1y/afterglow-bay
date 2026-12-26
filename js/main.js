@@ -23,6 +23,7 @@ import { AIR, airDensity } from './air.js';
 import { SEA, offshore, waterAt } from './sea.js';
 import { Wake } from './coast.js';
 import { Shark } from './shark.js';
+import { Fleet, boatsReady } from './boats.js';
 import { Shop } from './shop.js';
 import { Staff } from './staff.js';
 import { newBag, okBag } from './goods.js';
@@ -113,12 +114,13 @@ function loadSave() {
 }
 
 function start(hot) {
-  try { boot(hot || {}); }
-  catch (e) {
+  const fail = e => {
     console.error(e);
     const b = $('startBtn');
     if (b) { b.disabled = true; b.textContent = '启动失败：' + ((e && e.message) || e); }
-  }
+  };
+  // 船的模型要先载入，建场景的时候就用得上
+  boatsReady.then(() => boot(hot || {})).catch(fail);
 }
 
 function boot(hot) {
@@ -209,6 +211,7 @@ function boot(hot) {
   G.cam.sens = save.sens;
   G.pc = new Player(G);
   G.player = G.pc.ch;
+  G.fleet = new Fleet(G);
   const dress = () => { G.player.look = Object.assign({}, PLAYER_LOOK, G.save.bag.look || {}); G.people.paint(G.player); };
   dress();
 
@@ -312,6 +315,7 @@ function boot(hot) {
       const dd = d2(c.x, c.z, p.x, p.z);
       if (dd < R * R && (dd < 144 || !losBlocked(c.x, c.z, p.x, p.z))) return true;
     }
+    for (const c of G.fleet.cops) if (!c.dead && c.ai && d2(c.x, c.z, p.x, p.z) < (R + 40) ** 2) return true;      // 海上看得远
     for (const o of G.chars) {
       if (o.kind !== 'cop' || o.state === 'seated') continue;
       const dd = d2(o.x, o.z, p.x, p.z);
@@ -349,6 +353,7 @@ function boot(hot) {
       G.lastKnown.x = p.x; G.lastKnown.y = p.y; G.lastKnown.z = p.z; G.policeSeen = true; G.evade = 0;
     }
   };
+  const copBoat = (p, R) => G.fleet.cops.some(c => !c.dead && c.ai && c.speed < 6 && d2(c.x, c.z, p.x, p.z) < R * R);
   const updateWanted = dt => {
     const p = G.playerPos;
     if (G.wanted < 1) {
@@ -380,17 +385,19 @@ function boot(hot) {
     if (G.playerCar) {
       if (G.playerCar.speed < 1.5) {
         for (const c of G.cars) if (c.ai && c.ai.police && !c.dead && d2(c.x, c.z, p.x, p.z) < 36) { near = true; break; }
+        if (G.playerCar.isBoat) near = copBoat(p, G.playerCar.t.len * 0.5 + 9);
       }
       G.bustT = near ? G.bustT + dt : Math.max(0, G.bustT - dt * 2);
       if (G.bustT > 3.5) return busted();
     } else {
       for (const o of G.chars) if (o.kind === 'cop' && o.state === 'chase' && d2(o.x, o.z, p.x, p.z) < 1.8) { near = true; break; }
+      if (!near && G.player.swim && copBoat(p, 7.5)) { near = true; G.bustT -= dt * 0.45; }
       G.bustT = near ? G.bustT + dt : Math.max(0, G.bustT - dt * 2);
       if (G.bustT > 1.8) return busted();
       const R = G.wanted >= 2 ? 30 : 16;
       for (const c of G.cars) if (c.ai && c.ai.police && !c.dead && c.speed < 3 && d2(c.x, c.z, p.x, p.z) < R * R) G.traffic.dropOfficer(c);
     }
-    if (G.bustT > 0.15) G.prompt = G.playerCar ? '被警车堵住了！快开走！' : '警察要抓住你了！快跑！';
+    if (G.bustT > 0.15) G.prompt = G.playerCar ? (G.playerCar.isBoat ? '被巡逻艇堵住了！快开走！' : '被警车堵住了！快开走！') : G.player.swim ? '水警要把你捞起来了！快游开！' : '警察要抓住你了！快跑！';
   };
 
   // ---------- 受伤、死亡、被捕、重生 ----------
@@ -520,7 +527,7 @@ function boot(hot) {
   G.onWrecked = car => {
     const d = car.driver;
     if (d && d !== G.player) ejectChar(d, car, false);
-    if (car === G.playerCar) G.hud.toast('车着火了，快下车！', 'warn');
+    if (car === G.playerCar) G.hud.toast(car.isBoat ? '船着火了，快跳船！' : '车着火了，快下车！', 'warn');
   };
   G.onExplode = car => {
     const x = car.x, y = car.y, z = car.z;
@@ -688,8 +695,11 @@ function boot(hot) {
     for (let k = 0; k < n; k++) {
       for (const c of G.cars) c.update(sdt, G);
       collideCars(G.cars, G);
+      G.fleet.step(sdt);
     }
+    G.pc.carry();
     syncPlayer();
+    G.fleet.update(dt);
     for (const ch of G.chars) {
       if (ch === G.player || ch.state === 'seated') continue;
       if (ch.kind === 'giver') {
@@ -796,6 +806,7 @@ function boot(hot) {
     headlights.instanceMatrix.needsUpdate = true;
     flashPolice(G.clock, siren);
     G.wheels.update(G.cars, dt, camera);
+    G.fleet.vdt = dt; G.fleet.view(camera);
     G.people.render(G.chars, camera);
     G.arms.render(dt);
     G.rooms.view(dt, camera);
@@ -820,17 +831,23 @@ function boot(hot) {
       if (k > siren) { siren = k; sirenPan = panOf(c.x, c.z, d); sirenPitch = 343 / (343 - clamp(vrOf(c, d), -60, 60)); }
       if (d < 24) yelp = true;
     }
+    for (const c of G.fleet.cops) if (c.siren && !c.dead) { const d = dist(c.x, c.z, cp.x, cp.z), k = 1 - d / 220; if (k > siren) { siren = k; sirenPan = panOf(c.x, c.z, d); sirenPitch = 343 / (343 - clamp(vrOf(c, d), -60, 60)); } }
     let skid = 0, wind = 0, player = null;
     if (pc && !pc.dead && G.state !== 'title') {
-      if (pc.grounded) skid = clamp((Math.abs(pc.slip) - 2.5) / 6, 0, 1) + (pc.ctl.hb && pc.speed > 4 ? 0.5 : 0);
+      if (pc.grounded && !pc.isBoat) skid = clamp((Math.abs(pc.slip) - 2.5) / 6, 0, 1) + (pc.ctl.hb && pc.speed > 4 ? 0.5 : 0);
       wind = clamp(pc.speed / 55, 0, 1);
-      player = { id: pc.id, eng: pc.t.eng, vf: pc.vf, max: pc.t.max, thr: pc.ctl.thr, hb: pc.ctl.hb, grounded: pc.grounded, warm: !!pc.engineWarm };
+      player = { id: pc.id, eng: pc.t.eng, vf: pc.vf, max: pc.t.max, thr: pc.ctl.thr, hb: pc.ctl.hb, grounded: pc.grounded, warm: !!pc.engineWarm, boat: !!pc.isBoat };
     }
     // 附近有人开的车（最近三辆，70 米内）
     const near = [];
     for (const c of G.cars) {
       if (c === pc || c.dead || !c.driver || c.active === false) continue;
       const d = Math.hypot(c.x - cp.x, (c.y || 0) - cp.y, c.z - cp.z);
+      if (d < 70) near.push({ c, d });
+    }
+    for (const c of G.boats) {
+      if (c === pc || c.dead || !c.driver || c.far || !c.t.eng) continue;
+      const d = Math.hypot(c.x - cp.x, c.y - cp.y, c.z - cp.z) * (c.t.sail ? 1.6 : 0.8);
       if (d < 70) near.push({ c, d });
     }
     near.sort((a, b) => a.d - b.d);
@@ -1157,7 +1174,7 @@ function boot(hot) {
       const F = villaFrame(v), at = (a, b, c, d) => { const p = F.W(a, b), q = F.W(c, d); V.push([p[0], v.y + 4, p[1], q[0], v.y + 2, q[1]]); };
       at(-12, v.end + 6, 0, v.end - 12); at(8, -12, 0, 8);
     }
-    renderer.setViewport(0, 0, 64, 36); G.rooms.warm(true);
+    renderer.setViewport(0, 0, 64, 36); G.rooms.warm(true); G.fleet.warm(true);
     G.shark.mesh.visible = true; G.shark.mesh.position.set(-90, 1, 270);
     for (const [x, y, z, lx, ly, lz] of V) {
       camera.position.set(x, y, z); camera.lookAt(lx, ly, lz);
@@ -1168,7 +1185,7 @@ function boot(hot) {
       cullChunks(camera.position, scene.fog.far);
       renderer.render(scene, camera);
     }
-    renderer.setViewport(0, 0, innerWidth, innerHeight); G.rooms.warm(false);
+    renderer.setViewport(0, 0, innerWidth, innerHeight); G.rooms.warm(false); G.fleet.warm(false);
     camera.position.copy(p0); camera.quaternion.copy(q0);
     G.shark.reset();
     G.focus.x = f0.x; G.focus.z = f0.z; applySky();

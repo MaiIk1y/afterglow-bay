@@ -50,6 +50,19 @@ def('diesel', { fire: even(4), idle: 700, red: 4100, gears: [4.2, 2.4, 1.5, 1.05
   rise: 4, decay: 22, crackF: 2600, crack: 0.18, rasp: 0.1, hiss: 0.3, knock: 0.5, kF: 3100, lope: 0.04, turbo: 0.6,
   f1: 100, q1: 1.2, g1: 8, f2: 420, q2: 1.4, g2: 4, lpLo: 1400, lpHi: 3000, drive: 2, vol: 1.66 });
 
+// ---- 船用发动机：没有变速箱，螺旋桨在水里打滑，一给油转速先上去，船再慢慢跟上来（marine：转速主要跟着油门走） ----
+const marine = (k, base, o) => def(k, Object.assign({}, ENGINES[base], { gears: [1], marine: 1, popP: 0 }, o));
+marine('jet', 'i4s', { idle: 1300, red: 7600, hiss: 0.6, lpLo: 900, lpHi: 3600, f1: 190, vol: 1.3 });                 // 水上摩托：高转、喷水的"嘶"声
+marine('ob', 'i4', { idle: 760, red: 5800, lpLo: 700, lpHi: 2600, hiss: 0.34, f1: 120, vol: 1.25 });                   // 一台舷外机
+marine('ob3', 'v6', { idle: 640, red: 6000, lpLo: 700, lpHi: 2900, hiss: 0.36, bankDly: 9, lope: 0.12, vol: 1.6 });     // 三台大舷外机
+marine('mv6', 'v6', { idle: 650, red: 4900, lpLo: 700, lpHi: 2300, rasp: 0.2, lope: 0.14, hiss: 0.3, vol: 1.5 });       // 快艇：排气从水里冒出来，咕噜咕噜
+marine('mv8', 'v8m', { idle: 620, red: 4600, lpLo: 620, lpHi: 2100, lope: 0.34, miss: 0.03, hiss: 0.28, vol: 1.2 });
+marine('mv8r', 'v8m', { idle: 780, red: 6000, lpLo: 900, lpHi: 3600, lope: 0.36, rasp: 0.34, crack: 0.32, vol: 1.35 }); // 竞速艇：两台大 V8，直排
+marine('mds', 'diesel', { idle: 780, red: 3000, lpLo: 700, lpHi: 1500, vol: 0.7, turbo: 0 });                          // 帆船的小柴油机
+marine('mdl', 'diesel', { idle: 420, red: 1900, lpLo: 600, lpHi: 1500, knock: 0.6, f1: 70, f2: 240, lope: 0.1, vol: 1.7, turbo: 0 });   // 渔船：突突突突
+marine('mdt', 'diesel', { fire: even(6), bank: alt(6), idle: 600, red: 2400, lpLo: 600, lpHi: 1900, knock: 0.3, f1: 85, turbo: 0.8, vol: 1.4 });
+marine('mdx', 'diesel', { fire: even(8), bank: alt(8), idle: 420, red: 1500, lpLo: 420, lpHi: 1100, knock: 0.22, f1: 60, f2: 190, turbo: 0.5, vol: 1.5 });
+
 // 每个缸固定的小差别（点火时刻、力度），让每台发动机有自己的"嗓音"
 const hash = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 function workletCfg(p) {
@@ -205,6 +218,16 @@ export class Gearbox {
     const pedal = back ? Math.max(0, -s.thr) : Math.max(0, s.thr);
     const braking = !back && s.thr < -0.05 && s.vf > 0.5;
     let tgt, free = false;
+    if (p.marine) {
+      const q = Math.abs(s.thr);
+      tgt = idle + (red * 0.97 - idle) * Math.min(1, 0.62 * Math.pow(q, 0.8) + 0.4 * Math.min(1, v / this.maxV)) * (q > 0.03 ? 1 : 0.35);
+      if (!s.grounded && q > 0.05) { tgt = red * 1.03; free = true; }        // 船飞出水面，螺旋桨空转
+      this.gear = 1; this.wob += dt * (1.7 + Math.random()); tgt = Math.max(tgt, idle + 14 * Math.sin(this.wob));
+      this.rpm += (tgt - this.rpm) * ex(free ? 7 : tgt > this.rpm ? 2.6 : 2.2, dt);
+      if (this.cutT > 0) { this.cutT -= dt; this.rpm -= 2600 * dt; } else if (this.rpm >= red) { this.rpm = red; this.cutT = 0.065; }
+      this.load += ((this.cutT > 0 ? 0 : q) - this.load) * ex(q > this.load ? 9 : 7, dt); this.cut = this.cutT > 0 ? 1 : 0;
+      return this;
+    }
     if (back) {
       this.gear = -1;
       tgt = (red * v) / (this.vRed(1) * 0.85);

@@ -155,8 +155,8 @@ export class Sfx {
     this.kGain.gain.setTargetAtTime(live ? sk * sk * 0.32 : 0, t, 0.04);
     // 胎噪和溅水声（只在车里）
     const spd = pl ? Math.min(1, Math.abs(pl.vf) / 45) : 0;
-    this.roadG.gain.setTargetAtTime(live && pl && pl.grounded ? spd * 0.11 : 0, t, 0.15);
-    this.sprayG.gain.setTargetAtTime(live && pl && pl.grounded ? spd * (st.wet || 0) * 0.05 : 0, t, 0.2);
+    this.roadG.gain.setTargetAtTime(live && pl && pl.grounded && !pl.boat ? spd * 0.11 : 0, t, 0.15);
+    this.sprayG.gain.setTargetAtTime(live && pl && pl.grounded ? spd * (pl.boat ? 0.13 : (st.wet || 0) * 0.05) : 0, t, 0.2);
     this.aGain.gain.setTargetAtTime(0.015 + st.wind * 0.06, t, 0.3);
     const wv = 0.5 + 0.5 * Math.sin(t * 0.62) * Math.sin(t * 0.23 + 1.3);
     this.wvG.gain.setTargetAtTime(live ? (st.sea || 0) * (0.05 + 0.13 * wv * wv) : 0, t, 0.5);
@@ -230,9 +230,9 @@ export class Sfx {
   // 喇叭：两个音（大三度）的电喇叭，有点"破"；货车低沉、跑车尖一些；k 是远近音量，pan 左右
   horn(k = 1, pan = 0, kind = 'car') {
     if (!this.ready || k <= 0.01) return;
-    const ctx = this.ctx, t = ctx.currentTime, dur = 0.42;
-    const f0 = kind === 'truck' ? 300 : kind === 'sport' ? 480 : 415;
-    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1800; bp.Q.value = 0.7;
+    const ctx = this.ctx, t = ctx.currentTime, dur = kind === 'ship' ? 1.9 : kind === 'boat' ? 0.75 : 0.42;
+    const f0 = kind === 'ship' ? 98 : kind === 'boat' ? 248 : kind === 'truck' ? 300 : kind === 'sport' ? 480 : 415;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = kind === 'ship' ? 420 : 1800; bp.Q.value = 0.7;
     const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 4200 * (0.5 + 0.5 * k);
     const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16 * k, t + 0.012); g.gain.setValueAtTime(0.16 * k, t + dur - 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     const pn = ctx.createStereoPanner ? ctx.createStereoPanner() : null;

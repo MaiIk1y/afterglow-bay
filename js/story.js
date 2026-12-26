@@ -500,7 +500,7 @@ export class Story {
   }
   start(M, mk) {
     const G = this.G, C = CHAPTERS[mk.n - 1];
-    if (C.car && !G.playerCar) { G.hud.toast(`${WHO[C.at]}：开辆车来再说。`, 'warn'); M.cool = 2; return; }
+    if (C.car && (!G.playerCar || G.playerCar.isBoat)) { G.hud.toast(`${WHO[C.at]}：开辆车来再说。`, 'warn'); M.cool = 2; return; }
     M.giver = { id: 'story', name: C.title, color: GOLD, n: mk.n };
     M.active = new C.K(M, this);
     if (!M.active) return;

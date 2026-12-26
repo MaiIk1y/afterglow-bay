@@ -1,4 +1,6 @@
 // 城市生成：街区、建筑、海滩、港口、地标，以及碰撞与地面高度查询。道路网在 network.js 里搭，路面在 roadmesh.js 里画。
+import { AFLOAT, DOCK_LAMPS, DOCK_SIGNS, HARBORS, boatFloor, dockBoxes, dockFloor } from './deck.js';
+import { buildHarbor } from './harbor.js';
 import { PIER, PLAT, WHEEL, BOUNDS, RAMPS } from './const.js';
 import { XL, ZL, NX, NZ, CITY, RIVER_I, PORT_J, CORE, DNAME, CHANNEL, hasV, hasH, cellKind, colAt, rowAt } from './city.js';
 import { buildNet } from './network.js';
@@ -44,6 +46,7 @@ function cellRect(i, j) {
 const BIG_PARK = { i0: 1, j0: 8, i1: 2, j1: 9 };
 export function districtAt(x, z) {
   if (x < PIER.x1 && x > PLAT.x0 - 4 && z > PLAT.z0 - 4 && z < PLAT.z1 + 4 && x < -60) return '晚霞栈桥';
+  if (x < -44 || z > 990) for (const h of HARBORS) if (x > h.x0 && x < h.x1 && z > h.z0 && z < h.z1) return h.name;
   if (x < CITY.seaX - 14 || z > CITY.quayZ + 14 || z < -935 || x > 1880) return '晚霞湾海域';
   if (z < -700) return '北岸';
   if (x > 1640) return '东岸';
@@ -489,6 +492,14 @@ export function layout() {
   for (let x = PIER.x0; x < PIER.rampX; x += 8) for (const z of [PIER.z0 + 1, PIER.z1 - 1]) L.piles.push([x, z, 0.35]);
   for (let x = PLAT.x0 + 3; x < PLAT.x1; x += 10) for (let z = PLAT.z0 + 3; z < PLAT.z1; z += 12) L.piles.push([x, z, 0.4]);
   for (const [x, z, q] of L.piles) col(x - q, z - q, x + q, z + q, PIER.h - 0.1, -9);
+  // 游艇码头、渔船码头……（deck.js 里的数据）：码头口的沙滩先清出来，不留棕榈和遮阳伞
+  {
+    const way = (x, z) => HARBORS.some(h => h.clear && x < -40 && z > h.clear[0] && z < h.clear[1]);
+    L.palms = L.palms.filter(o => !way(o.x, o.z)); L.umbrellas = L.umbrellas.filter(o => !way(o.x, o.z));
+    L.boxes = L.boxes.filter(o => !(o.x1 - o.x0 < 1 && way((o.x0 + o.x1) / 2, (o.z0 + o.z1) / 2)));
+    dockBoxes((x0, z0, x1, z1, h, y0 = 0) => L.boxes.push({ x0, z0, x1, z1, h, y0 }));
+    for (const s of DOCK_SIGNS) L.signs.push(s);
+  }
 
   // ---- 东郊的树林（北边的山另外按地形种） ----
   const rampClear = (x, z) => !RAMPS.some(rp => Math.abs(x - rp.x) < 14 && z > rp.z - 8 && z < rp.z + 110);
@@ -593,12 +604,12 @@ const tmpList = [];
 const HIT = { nx: 0, nz: 0, pen: 0 };
 
 // 圆形与建筑 AABB 的碰撞，直接修改 p.x/p.z；返回最大穿透的法线
-export function collideCircle(p, r, y = 0) {
+export function collideCircle(p, r, y = 0, ht = 1.6) {
   const list = grid.query(p.x - r, p.z - r, p.x + r, p.z + r, tmpList);
   let best = 0;
   for (let i = 0; i < list.length; i++) {
     const b = list[i];
-    if (y > b.h - 0.05 || y + 1.6 < b.y0 || (b.soft && (b.off || r > 0.6))) continue;      // soft：街道家具，只挡人；车撞上由 street.js 撞飞
+    if (y > b.h - 0.05 || y + ht < b.y0 || (b.soft && (b.off || r > 0.6))) continue;      // soft：街道家具，只挡人；车撞上由 street.js 撞飞
     // 楼里有开着门的店：在店里、门口按房间的墙和家具算
     if (b.rooms && r < 0.6) {
       const q = roomCircle(b, p, r, y);
@@ -783,8 +794,14 @@ export function rampHeight(x, z) {
 let CB = null, OUTER = [];
 export function groundAt(x, z, ped, y = 0) {
   if (ped && ROOMS.length) { const f = roomFloor(x, z, y); if (f) return f; }
-  const g = baseAt(x, z, ped, y), d = deckAt(x, z, y);
-  return d > g ? d : g;
+  let g = baseAt(x, z, ped, y); const d = deckAt(x, z, y);
+  if (d > g) g = d;
+  // 码头；人还可以站在船上
+  if (x < -44 || z > 990) {
+    const k = dockFloor(x, z, y); if (k > g) g = k;
+    if (ped && AFLOAT.length) { const b = boatFloor(x, z, y); if (b > g) g = b; }
+  }
+  return g;
 }
 function baseAt(x, z, ped, y) {
   // 栈桥：站在桥面上算桥面；在桥底下（海里）算海底。靠岸那一头桥面离沙子太近，钻不进去
@@ -862,7 +879,7 @@ function signTexture(s) {
 // 路灯光照图：每盏灯按真实的照度衰减（离灯脚越远越暗，大约是 h / (h² + r²)^1.5），
 // 沿道路方向拉长一些（路灯的配光把光往路上打）。图里的数值是线性光强。
 function lampLightMap(lamps, fronts) {
-  const x0 = BOUNDS.x0 - 20, z0 = BOUNDS.z0 - 20, w = BOUNDS.x1 - BOUNDS.x0 + 40, d = BOUNDS.z1 - BOUNDS.z0 + 40, R = 2048;
+  const x0 = -236, z0 = BOUNDS.z0 - 20, w = BOUNDS.x1 + 20 - x0, d = 1140 - z0, R = 2048;
   const cv = document.createElement('canvas');
   cv.width = cv.height = R;
   const g = cv.getContext('2d');
@@ -888,6 +905,13 @@ function lampLightMap(lamps, fronts) {
     g.beginPath();
     g.arc(0, 0, rad * sz, 0, Math.PI * 2);
     g.fill();
+  }
+  // 码头上的矮灯柱
+  for (const [lx, lz] of DOCK_LAMPS) {
+    g.setTransform(1, 0, 0, 1, (lx - x0) * sx, (lz - z0) * sz); g.scale(11 * sx, 11 * sz);
+    const gr = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+    for (const [t, e] of [[0, 0.95], [0.1, 0.72], [0.28, 0.4], [0.6, 0.12], [1, 0]]) gr.addColorStop(t, `rgba(255,214,150,${e})`);
+    g.fillStyle = gr; g.fillRect(-1, -1, 2, 2);
   }
   // 店里的灯光透过橱窗洒在门前的人行道上：咖啡馆、面馆、书店……偏暖，便利店、药房……偏冷
   for (const f of fronts) {
@@ -919,6 +943,7 @@ export function buildWorld(scene, quality) {
 
   // 地面、沙滩、码头岸壁和海；北边、东边的山是地形网格（hills.js）
   buildSea(scene, L, W, groundAt);
+  buildHarbor(scene, W);
 
   // 道路：路面条带、路口铺面
   buildRoadMeshes(scene, L.net);

@@ -223,8 +223,8 @@ export class Missions {
   start(g) {
     const G = this.G;
     const K = { courier: Courier, ride: Ride, race: Race, heist: Heist, takedown: Takedown, food: Food }[g.id];
-    if (g.id === 'race' && !G.playerCar) { G.hud.toast('小雷：开着车来找我！', 'warn'); this.cool = 2; return; }
-    if (g.id === 'takedown' && !G.playerCar) { G.hud.toast('阿梅：你得开辆车来，才追得上他。', 'warn'); this.cool = 2; return; }
+    if (g.id === 'race' && (!G.playerCar || G.playerCar.isBoat)) { G.hud.toast('小雷：开着车来找我！', 'warn'); this.cool = 2; return; }
+    if (g.id === 'takedown' && (!G.playerCar || G.playerCar.isBoat)) { G.hud.toast('阿梅：你得开辆车来，才追得上他。', 'warn'); this.cool = 2; return; }
     this.giver = g;
     this.active = new K(this, g);
     if (this.active.bad) { this.active = null; G.hud.toast('现在附近没法开始，换个地方再试', 'warn'); this.cool = 2; return; }
