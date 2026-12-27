@@ -61,6 +61,9 @@ def make_mat(name, paint=None):
 
 
 def setup(res=(960, 540), samples=28):
+    import os
+    if os.environ.get('RENDER_FAST'):          # 快速预览：小图、少采样
+        res, samples = (720, 405), 12
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene
     sc.render.engine = 'CYCLES'

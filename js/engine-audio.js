@@ -45,6 +45,22 @@ def('v8f', { fire: even(8), bank: alt(8), bankAmp: 0.92, bankDly: 3, idle: 900, 
 def('v10', { fire: even(10), bank: alt(10), bankAmp: 0.9, bankDly: 4, idle: 1050, red: 8700, gears: [3.1, 2.2, 1.7, 1.38, 1.15, 0.98, 0.84], shift: 0.08, launch: 0.5, upHi: 0.97,
   rise: 6, decay: 20, crackF: 2500, crack: 0.34, rasp: 0.26, hiss: 0.35, lope: 0.05, popP: 0.08,
   f1: 220, q1: 1.1, g1: 6, f2: 950, q2: 1.2, g2: 6, lpLo: 1500, lpHi: 7000, drive: 2.6, vol: 1.36 });
+// 直列六缸（四座敞篷）：天生平衡，声音像拉绸子一样顺，高转才亮起来
+def('i6', { fire: even(6), idle: 680, red: 7000, gears: [3.6, 2.35, 1.68, 1.28, 1.02, 0.85, 0.7], shift: 0.16, launch: 0.36, upHi: 0.92,
+  rise: 8, decay: 26, crackF: 1700, crack: 0.2, rasp: 0.14, hiss: 0.2, lope: 0.03, popP: 0.02,
+  f1: 140, q1: 1.2, g1: 7, f2: 580, q2: 1.3, g2: 5, lpLo: 1100, lpHi: 4200, drive: 2.0, vol: 1.6 });
+// V12（行政轿车）：几乎听不出一下一下的点火，只有一层低沉的绒毛声，隔音做得很厚
+def('v12', { fire: even(12), bank: alt(12), bankAmp: 0.95, bankDly: 2, idle: 560, red: 6000, gears: [4.4, 2.8, 1.95, 1.45, 1.15, 0.92, 0.76, 0.64], shift: 0.3, launch: 0.3, upHi: 0.8,
+  rise: 11, decay: 32, crackF: 1200, crack: 0.08, rasp: 0.07, hiss: 0.14, lope: 0.02,
+  f1: 95, q1: 1.2, g1: 7, f2: 400, q2: 1.3, g2: 3, lpLo: 700, lpHi: 2300, drive: 1.5, vol: 1.3 });
+// 高转 V12 双涡轮（旗舰超跑）：十二缸叠在一起的长啸，断油很快
+def('v12s', { fire: even(12), bank: alt(12), bankAmp: 0.88, bankDly: 5, idle: 1000, red: 9400, gears: [3.0, 2.2, 1.72, 1.41, 1.19, 1.02, 0.89], shift: 0.06, launch: 0.5, upHi: 0.98,
+  rise: 6, decay: 19, crackF: 2700, crack: 0.32, rasp: 0.26, hiss: 0.35, lope: 0.05, popP: 0.09, turbo: 0.7,
+  f1: 240, q1: 1.1, g1: 6, f2: 1100, q2: 1.2, g2: 7, lpLo: 1600, lpHi: 7800, drive: 2.7, vol: 1.1 });
+// 大排量 V8（硬派越野）：低沉有力，比皮卡的更厚
+def('v8l', { fire: even(8), bank: [0, 1, 1, 0, 1, 0, 0, 1], bankAmp: 0.8, bankDly: 8, idle: 650, red: 5900, gears: [3.6, 2.3, 1.55, 1.15, 0.9, 0.72, 0.6], shift: 0.24, launch: 0.34, upHi: 0.86,
+  rise: 9, decay: 31, crackF: 1150, crack: 0.18, rasp: 0.16, hiss: 0.18, lope: 0.14, popP: 0.02,
+  f1: 82, q1: 1.1, g1: 9, f2: 310, q2: 1.2, g2: 5, lpLo: 780, lpHi: 2700, drive: 2.7, vol: 1.3 });
 // 柴油四缸（货车）：咔哒咔哒的燃烧敲击声、转速低、换挡慢
 def('diesel', { fire: even(4), idle: 700, red: 4100, gears: [4.2, 2.4, 1.5, 1.05, 0.8], shift: 0.4, launch: 0.38, upHi: 0.8, upLo: 0.42,
   rise: 4, decay: 22, crackF: 2600, crack: 0.18, rasp: 0.1, hiss: 0.3, knock: 0.5, kF: 3100, lope: 0.04, turbo: 0.6,

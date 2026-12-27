@@ -15,6 +15,10 @@ import SPORTS from './models/sports.js';
 import GT from './models/gt.js';
 import SUPER from './models/super.js';
 import ROADSTER from './models/roadster.js';
+import LIMO from './models/limo.js';
+import BOXY from './models/boxy.js';
+import HYPER from './models/hyper.js';
+import CABRIO from './models/cabrio.js';
 const T = window.THREE;
 
 const lin = h => new T.Color(h).convertSRGBToLinear();
@@ -74,6 +78,11 @@ function mono(pts) {
 // top 顶线（引擎盖、风挡、车顶、后窗、行李箱），belt 腰线（车窗下沿 / 引擎盖边）
 // gh = [后窗下沿, 车顶后沿, 车顶前沿, 风挡下沿]；sw 侧窗范围；pillars 侧窗中间的立柱；seams 门缝
 export const STYLES = {
+  // 豪车（只有 Blender 车身，没有代码拼的老车身）：wr 轮胎半径，rim 轮毂样式
+  limo: { wr: 0.385, rim: 'lux' },
+  boxy: { wr: 0.42, rim: 'block' },
+  hyper: { wr: 0.352, rim: 'aero' },
+  cabrio: { wr: 0.368, rim: 'lux' },
   hatch: {
     clr: 0.16, wr: 0.31, tw: 0.2, axles: [-0.31, 0.33], tumble: 0.78, rim: 'multi',
     top: [[-0.5, 0.84], [-0.485, 1.02], [-0.465, 1.28], [-0.44, 1.41], [-0.38, 1.48], [-0.1, 1.49], [0.02, 1.46], [0.08, 1.4], [0.22, 1.02], [0.32, 0.95], [0.44, 0.87], [0.49, 0.77], [0.5, 0.66]],
@@ -641,7 +650,7 @@ function buildPrebuilt(D, t) {
 }
 
 // 用 Blender 脚本建好的车型（没在表里的车型还用代码拼的老车身）
-const PREBUILT = { sedan: SEDAN, hatch: HATCH, suv: SUV, muscle: MUSCLE, pickup: PICKUP, van: VAN, sports: SPORTS, gt: GT, super: SUPER, roadster: ROADSTER };
+const PREBUILT = { sedan: SEDAN, hatch: HATCH, suv: SUV, muscle: MUSCLE, pickup: PICKUP, van: VAN, sports: SPORTS, gt: GT, super: SUPER, roadster: ROADSTER, limo: LIMO, boxy: BOXY, hyper: HYPER, cabrio: CABRIO };
 const cache = new Map();
 export function carModel(type, t) {
   if (!cache.has(type)) {
@@ -737,7 +746,7 @@ function wheelGeo(style) {
   // 轮胎：胎面、圆肩、胎侧
   lathe([[-0.45, 0.66], [-0.5, 0.74], [-0.5, 0.86], [-0.45, 0.955], [-0.36, 1.0], [0.36, 1.0], [0.45, 0.955], [0.5, 0.86], [0.5, 0.74], [0.45, 0.66]], 24,
     (x0, x1) => (Math.abs(x0) > 0.44 && Math.abs(x1) > 0.44 ? side : tire));
-  const rimC = style === 'sport' ? { c: rgb(0x3a3d42), m: [0.3, 1, 0, 0] } : style === 'steel' ? { c: rgb(0x1c1d1f), m: [0.5, 0.6, 0, 0] } : { c: rgb(0xc4c8cc), m: [0.22, 1, 0, 0] };
+  const rimC = style === 'sport' || style === 'aero' ? { c: rgb(style === 'aero' ? 0x1d1f22 : 0x3a3d42), m: [0.3, 1, 0, 0] } : style === 'steel' ? { c: rgb(0x1c1d1f), m: [0.5, 0.6, 0, 0] } : { c: rgb(0xc4c8cc), m: [0.22, 1, 0, 0] };
   const dark = { c: rgb(0x0d0d0e), m: [0.8, 0.2, 0, 0] };
   const disc = { c: rgb(0x55585c), m: [0.45, 1, 0, 0] };
   // 轮辋外圈（环形）和轮辋筒内壁、刹车盘、挡在最里面的暗盘
@@ -750,6 +759,37 @@ function wheelGeo(style) {
     for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; B.box(0.47, Math.cos(a) * 0.4, Math.sin(a) * 0.4, 0.02, 0.1, 0.07, dark, 0, a); }
     B.put(CYL, 0.44, 0, 0, 0.6, 0.06, 0.6, rimC, 0, 0, Math.PI / 2);
     B.put(CYL, 0.48, 0, 0, 0.24, 0.05, 0.24, { c: rgb(0xb8bcc0), m: [0.2, 1, 0, 0] }, 0, 0, Math.PI / 2);
+  } else if (style === 'lux') {
+    // 豪华轿车：九对细轮辐、抛光大轮毂盖
+    for (let k = 0; k < 18; k++) {
+      const a = ((k >> 1) / 9) * Math.PI * 2 + (k & 1 ? 0.115 : -0.115), b = a + (k & 1 ? 0.10 : -0.10);
+      B.box(0.42, Math.cos(a) * 0.4, Math.sin(a) * 0.4, 0.05, 0.46, 0.036, rimC, 0, b);
+    }
+    B.put(CYL, 0.43, 0, 0, 0.36, 0.07, 0.36, rimC, 0, 0, Math.PI / 2);
+    B.put(CYL, 0.468, 0, 0, 0.26, 0.02, 0.26, dark, 0, 0, Math.PI / 2);
+    B.put(CYL, 0.48, 0, 0, 0.16, 0.02, 0.16, rimC, 0, 0, Math.PI / 2);
+  } else if (style === 'aero') {
+    // 旗舰超跑：十二片斜叶片（像涡轮），外圈亮边，中心锁
+    const edge = { c: rgb(0xc9ccd0), m: [0.18, 1, 0, 0] };
+    lathe([[0.462, 0.675], [0.478, 0.655], [0.462, 0.632]], 28, () => edge);
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * Math.PI * 2;
+      B.box(0.41, Math.cos(a) * 0.385, Math.sin(a) * 0.385, 0.05, 0.50, 0.075, rimC, 0, a + 0.42);
+      B.box(0.437, Math.cos(a + 0.035) * 0.385, Math.sin(a + 0.035) * 0.385, 0.012, 0.50, 0.012, edge, 0, a + 0.42);
+    }
+    B.put(CYL, 0.44, 0, 0, 0.2, 0.07, 0.2, rimC, 0, 0, Math.PI / 2);
+    B.put(CYL, 0.485, 0, 0, 0.11, 0.05, 0.11, { c: rgb(0xb0151c), m: [0.3, 0.8, 0, 0] }, 0, 0, Math.PI / 2);
+  } else if (style === 'block') {
+    // 硬派越野：六根粗方辐，黑底亮面
+    const face = { c: rgb(0xb9bdc1), m: [0.28, 1, 0, 0] }, back = { c: rgb(0x17181a), m: [0.45, 0.6, 0, 0] };
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2, c = Math.cos(a), s_ = Math.sin(a);
+      B.box(0.40, c * 0.4, s_ * 0.4, 0.07, 0.46, 0.2, back, 0, a);
+      for (const q of [-1, 1]) B.box(0.44, c * 0.4 - q * s_ * 0.075, s_ * 0.4 + q * c * 0.075, 0.02, 0.46, 0.034, face, 0, a);
+      B.box(0.44, c * 0.57, s_ * 0.57, 0.02, 0.05, 0.15, face, 0, a);
+    }
+    B.put(CYL, 0.43, 0, 0, 0.3, 0.09, 0.3, back, 0, 0, Math.PI / 2);
+    B.put(CYL, 0.485, 0, 0, 0.17, 0.02, 0.17, face, 0, 0, Math.PI / 2);
   } else {
     const n = style === 'multi' ? 10 : style === 'sport' ? 5 : 6;
     for (let k = 0; k < n; k++) {
@@ -780,7 +820,7 @@ export function partMat() {
   m.customProgramCacheKey = () => 'carpart';
   return m;
 }
-export const RIMS = ['alloy', 'multi', 'sport', 'steel'];
+export const RIMS = ['alloy', 'multi', 'sport', 'steel', 'lux', 'aero', 'block'];
 export const wheelGeos = () => Object.fromEntries(RIMS.map(r => [r, wheelGeo(r)]));
 
 // 车底接触阴影：圆角矩形的柔和暗斑（让车"压"在地上）

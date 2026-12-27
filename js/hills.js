@@ -226,7 +226,7 @@ export function layoutHills(L, net, col) {
     }
     if (fr1(seed * 7.9) < 0.55) {
       const [px, pz] = W(v.da, v.gb - 3.3);
-      L.parking.push({ x: px, z: pz, h: Math.atan2(-v.ax[0], -v.ax[1]) + (fr1(seed * 3.3) < 0.5 ? Math.PI : 0), y: v.y });
+      L.parking.push({ x: px, z: pz, h: Math.atan2(-v.ax[0], -v.ax[1]) + (fr1(seed * 3.3) < 0.5 ? Math.PI : 0), y: v.y, rich: 1 });
     }
     // 背面、侧面往下是坡，就在平台边上装玻璃栏板
     const low = (a, b) => { const [x, z] = W(a, b); return naturalH(x, z) < v.y - 2; };

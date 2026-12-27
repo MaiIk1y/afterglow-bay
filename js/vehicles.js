@@ -10,29 +10,37 @@ const T = window.THREE;
 // 常见车漆：白、黑、银、灰最多，其次深蓝、红、米色等（跟真实街上的比例差不多）
 const PAINTS = [0xe9e9e6, 0xe9e9e6, 0xf3f2ee, 0x16171a, 0x16171a, 0x24262a, 0xa4a9ae, 0xa4a9ae, 0x5b6066, 0x6e737a, 0x1f3556, 0x9e1b1b, 0x2c5aa0, 0xb8a98c, 0x2f4f3f, 0x5a4030, 0x7a1f2b, 0xd8661c];
 const SPORT_PAINTS = [0xc8161d, 0xf2c014, 0xf06a10, 0x1d5fd0, 0x3aa856, 0x16171a, 0xf3f2ee, 0x8a8f96];
-// style 对应 carmodel.js 里的外形，eng 对应 engine-audio.js 里的发动机声音；len、wid 是车身尺寸（米），max 最高速（米/秒），wr 轮胎半径
+// style 对应 carmodel.js 里的外形，eng 对应 engine-audio.js 里的发动机声音；price 新车价（车行、手机网站、保险费都按它算）；
+// len、wid 是车身尺寸（米），max 最高速（米/秒），wr 轮胎半径
 export const VT = {
-  pebble: { eng: 'i4', cn: '小石子', style: 'hatch', len: 3.9, wid: 1.76, max: 36, acc: 9, grip: 8.0, turn: 2.35, mass: 0.9, hp: 90 },
-  lumen: { eng: 'i4', cn: '流明', style: 'sedan', len: 4.7, wid: 1.84, max: 43, acc: 10, grip: 7.6, turn: 2.15, mass: 1.2, hp: 110 },
-  kestrel: { eng: 'v6s', cn: '红隼 GT', style: 'sports', len: 4.45, wid: 1.95, max: 62, acc: 15.5, grip: 7.2, turn: 2.25, mass: 1.1, hp: 100, paints: [0xc8161d, 0xf2c014, 0x1f9aa0, 0x16171a, 0xf3f2ee] },
-  thunder: { eng: 'v8m', cn: '雷蹄', style: 'muscle', len: 4.9, wid: 1.98, max: 54, acc: 13.5, grip: 6.0, turn: 1.95, mass: 1.4, hp: 130, paints: [0x16171a, 0x9e1b1b, 0x1f3556, 0xd8661c, 0x2f4f3f, 0xf3f2ee] },
-  taxi: { eng: 'i4', cn: '出租车', style: 'sedan', len: 4.7, wid: 1.84, max: 43, acc: 10, grip: 7.6, turn: 2.15, mass: 1.2, hp: 110, taxi: true, paints: [0xf0b417] },
-  police: { eng: 'v8', cn: '巡逻警车', style: 'sedan', len: 4.8, wid: 1.88, max: 47, acc: 11.5, grip: 7.8, turn: 2.2, mass: 1.5, hp: 170, police: true, paints: [0xf3f2ee] },
-  mule: { eng: 'v8', cn: '骡子皮卡', style: 'pickup', len: 5.2, wid: 2.0, max: 39, acc: 8.5, grip: 6.6, turn: 1.85, mass: 1.7, hp: 150 },
-  hauler: { eng: 'diesel', cn: '货运厢车', style: 'van', len: 5.4, wid: 2.05, max: 33, acc: 7, grip: 6.2, turn: 1.75, mass: 2.2, hp: 180, paints: [0xf3f2ee, 0xe9e9e6, 0xa4a9ae, 0x1f3556, 0x9e1b1b] },
+  pebble: { eng: 'i4', cn: '小石子', price: 8500, style: 'hatch', len: 3.9, wid: 1.76, max: 36, acc: 9, grip: 8.0, turn: 2.35, mass: 0.9, hp: 90 },
+  lumen: { eng: 'i4', cn: '流明', price: 18000, style: 'sedan', len: 4.7, wid: 1.84, max: 43, acc: 10, grip: 7.6, turn: 2.15, mass: 1.2, hp: 110 },
+  kestrel: { eng: 'v6s', cn: '红隼 GT', price: 68000, style: 'sports', len: 4.45, wid: 1.95, max: 62, acc: 15.5, grip: 7.2, turn: 2.25, mass: 1.1, hp: 100, paints: [0xc8161d, 0xf2c014, 0x1f9aa0, 0x16171a, 0xf3f2ee] },
+  thunder: { eng: 'v8m', cn: '雷蹄', price: 46000, style: 'muscle', len: 4.9, wid: 1.98, max: 54, acc: 13.5, grip: 6.0, turn: 1.95, mass: 1.4, hp: 130, paints: [0x16171a, 0x9e1b1b, 0x1f3556, 0xd8661c, 0x2f4f3f, 0xf3f2ee] },
+  taxi: { eng: 'i4', cn: '出租车', price: 15000, style: 'sedan', len: 4.7, wid: 1.84, max: 43, acc: 10, grip: 7.6, turn: 2.15, mass: 1.2, hp: 110, taxi: true, paints: [0xf0b417] },
+  police: { eng: 'v8', cn: '巡逻警车', price: 60000, style: 'sedan', len: 4.8, wid: 1.88, max: 47, acc: 11.5, grip: 7.8, turn: 2.2, mass: 1.5, hp: 170, police: true, paints: [0xf3f2ee] },
+  mule: { eng: 'v8', cn: '骡子皮卡', price: 28000, style: 'pickup', len: 5.2, wid: 2.0, max: 39, acc: 8.5, grip: 6.6, turn: 1.85, mass: 1.7, hp: 150 },
+  hauler: { eng: 'diesel', cn: '货运厢车', price: 26000, style: 'van', len: 5.4, wid: 2.05, max: 33, acc: 7, grip: 6.2, turn: 1.75, mass: 2.2, hp: 180, paints: [0xf3f2ee, 0xe9e9e6, 0xa4a9ae, 0x1f3556, 0x9e1b1b] },
   // 新车：跑车和 SUV
-  jiying: { eng: 'v10', cn: '疾影 SR', style: 'super', len: 4.6, wid: 2.02, max: 78, acc: 19, grip: 8.4, turn: 2.3, mass: 1.15, hp: 95, paints: SPORT_PAINTS },
-  liuxing: { eng: 'v8f', cn: '流星 GT', style: 'gt', len: 4.75, wid: 1.96, max: 68, acc: 16.5, grip: 7.8, turn: 2.2, mass: 1.3, hp: 110, paints: [0x16171a, 0xa4a9ae, 0x1f3556, 0x9e1b1b, 0xf3f2ee, 0x2f4f3f] },
-  haiyan: { eng: 'i4s', cn: '海燕 RS', style: 'roadster', len: 4.2, wid: 1.82, max: 60, acc: 15, grip: 8.6, turn: 2.5, mass: 0.95, hp: 85, paints: [0xc8161d, 0xf3f2ee, 0x1d5fd0, 0xf2c014, 0x16171a] },
-  shanmao: { eng: 'v6', cn: '山猫', style: 'suv', len: 4.75, wid: 1.95, max: 46, acc: 10.5, grip: 7.0, turn: 1.95, mass: 1.8, hp: 150 },
+  jiying: { eng: 'v10', cn: '疾影 SR', price: 320000, style: 'super', len: 4.6, wid: 2.02, max: 78, acc: 19, grip: 8.4, turn: 2.3, mass: 1.15, hp: 95, paints: SPORT_PAINTS },
+  liuxing: { eng: 'v8f', cn: '流星 GT', price: 165000, style: 'gt', len: 4.75, wid: 1.96, max: 68, acc: 16.5, grip: 7.8, turn: 2.2, mass: 1.3, hp: 110, paints: [0x16171a, 0xa4a9ae, 0x1f3556, 0x9e1b1b, 0xf3f2ee, 0x2f4f3f] },
+  haiyan: { eng: 'i4s', cn: '海燕 RS', price: 74000, style: 'roadster', len: 4.2, wid: 1.82, max: 60, acc: 15, grip: 8.6, turn: 2.5, mass: 0.95, hp: 85, paints: [0xc8161d, 0xf3f2ee, 0x1d5fd0, 0xf2c014, 0x16171a] },
+  shanmao: { eng: 'v6', cn: '山猫', price: 42000, style: 'suv', len: 4.75, wid: 1.95, max: 46, acc: 10.5, grip: 7.0, turn: 1.95, mass: 1.8, hp: 150 },
+  // 豪车
+  yunhe: { eng: 'v12', cn: '云鹤', price: 280000, style: 'limo', len: 5.6, wid: 2.0, max: 60, acc: 12.5, grip: 7.2, turn: 1.9, mass: 2.0, hp: 190, paints: [0x0e0f12, 0x15233f, 0xf1efe9, 0x5a1420, 0x8c9095, 0x1f3a30] },
+  yanyang: { eng: 'v8l', cn: '岩羊', price: 195000, style: 'boxy', len: 4.9, wid: 2.0, max: 52, acc: 12, grip: 7.0, turn: 1.95, mass: 2.1, hp: 220, paints: [0x4a5340, 0x16171a, 0xe9e7df, 0xa58a5c, 0x7d8288, 0x274a63] },
+  baihong: { eng: 'v12s', cn: '白虹', price: 1650000, style: 'hyper', len: 4.68, wid: 2.06, max: 92, acc: 23, grip: 9.4, turn: 2.35, mass: 1.15, hp: 110, paints: [0xf4f4f2, 0x16171a, 0xe85f0c, 0x0f56b8, 0xc8161d, 0x9aa0a6] },
+  hupo: { eng: 'i6', cn: '琥珀', price: 210000, style: 'cabrio', len: 4.95, wid: 1.97, max: 63, acc: 14.5, grip: 7.6, turn: 2.1, mass: 1.35, hp: 120, paints: [0x9b1c22, 0xf1efe9, 0x14284d, 0x2c4a3e, 0x16171a, 0xb08a4e] },
 };
 for (const k in VT) {
   const t = VT[k], st = STYLES[t.style];
   t.wr = st.wr;
-  t.sporty = ['super', 'gt', 'roadster', 'sports', 'muscle'].includes(t.style);
+  t.sporty = ['super', 'gt', 'roadster', 'sports', 'muscle', 'hyper', 'cabrio'].includes(t.style);
 }
-export const TRAFFIC_MIX = ['pebble', 'pebble', 'lumen', 'lumen', 'lumen', 'lumen', 'taxi', 'taxi', 'shanmao', 'shanmao', 'thunder', 'kestrel', 'liuxing', 'haiyan', 'jiying', 'mule', 'mule', 'hauler'];
-export const PARK_MIX = ['pebble', 'pebble', 'lumen', 'lumen', 'lumen', 'shanmao', 'shanmao', 'thunder', 'kestrel', 'liuxing', 'haiyan', 'jiying', 'mule', 'mule', 'hauler', 'taxi'];
+export const TRAFFIC_MIX = ['pebble', 'pebble', 'lumen', 'lumen', 'lumen', 'lumen', 'taxi', 'taxi', 'shanmao', 'shanmao', 'thunder', 'kestrel', 'liuxing', 'haiyan', 'jiying', 'mule', 'mule', 'hauler', 'yunhe', 'yanyang', 'hupo'];
+export const PARK_MIX = ['pebble', 'pebble', 'lumen', 'lumen', 'lumen', 'shanmao', 'shanmao', 'thunder', 'kestrel', 'liuxing', 'haiyan', 'jiying', 'mule', 'mule', 'hauler', 'taxi', 'yunhe', 'yanyang', 'hupo'];
+// 山上别墅门口停的车
+export const RICH_MIX = ['yunhe', 'yunhe', 'yanyang', 'yanyang', 'yanyang', 'hupo', 'hupo', 'liuxing', 'liuxing', 'jiying', 'haiyan', 'shanmao', 'baihong'];
 export const randomPaint = type => pick(VT[type].paints || PAINTS);
 // 车行喷漆：换成别的颜色；出租车、警车这类固定涂装就从普通色里挑
 export const respray = (type, cur) => {

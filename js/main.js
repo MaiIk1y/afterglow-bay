@@ -2,7 +2,8 @@
 import { U, skyMat, glowMat } from './materials.js';
 import { buildWorld, districtAt, losBlocked, groundAt } from './world.js';
 import { onFreeway } from './freeway.js';
-import { Car, Wheels, collideCars, flashPolice, VT, respray, PARK_MIX, CAR_LIGHT } from './vehicles.js';
+import { carModel } from './carmodel.js';
+import { Car, Wheels, collideCars, flashPolice, VT, respray, PARK_MIX, RICH_MIX, CAR_LIGHT } from './vehicles.js';
 import { People, PedManager, updatePed, carCharCollisions, knockDown, flee, PLAYER_LOOK } from './people.js';
 import { Traffic } from './ai.js';
 import { FX } from './fx.js';
@@ -225,7 +226,7 @@ function boot(hot) {
   const startSpot = W.parking.find(p => p.start);
   for (const sp of W.parking) {
     if (!sp.start && startSpot && d2(sp.x, sp.z, startSpot.x, startSpot.z) < 49) continue;
-    const type = sp.police ? 'police' : sp.start ? 'thunder' : pick(PARK_MIX);
+    const type = sp.police ? 'police' : sp.start ? 'thunder' : pick(sp.rich ? RICH_MIX : PARK_MIX);
     const car = new Car(scene, type, sp.start ? 0xff6a4d : undefined);
     car.reset(sp.x, sp.z, sp.h);
     car.kind = 'parked';
@@ -1201,6 +1202,9 @@ function boot(hot) {
   };
   warmUp();
   G.rooms.load();      // 店铺的房间在后台载入
+  // 还没出现过的车型趁空闲先建好模型，免得路上第一次遇到时卡一下
+  const rest = Object.keys(VT), prep = () => { const k = rest.pop(); if (k) { carModel(k, VT[k]); setTimeout(prep, 250); } };
+  setTimeout(prep, 1200);
   last = performance.now();
   requestAnimationFrame(frame);
   // 测试用：不画画面，直接把模拟往前推 dt 秒（自动化测试检查车流、行人用）

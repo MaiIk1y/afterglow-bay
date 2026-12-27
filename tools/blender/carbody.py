@@ -472,7 +472,11 @@ class Car:
         (ax, ay, az), (hx, hy, hz) = Mp['arm']
 
         def fn(x, y, z):
-            house = smax(ck.ell_sdf(x, y, z, (cx, cy, cz), (ra, rb, rc)), (cz - 0.035) - z, 0.008)
+            if Mp.get('box'):                     # 方形外壳（越野车）：圆角半径
+                house = ck.box_sdf(x, y, z, (cx, cy, cz), (ra, rb, rc), Mp['box'])
+            else:
+                house = ck.ell_sdf(x, y, z, (cx, cy, cz), (ra, rb, rc))
+            house = smax(house, (cz - 0.035) - z, 0.008)
             arm = ck.box_sdf(x, y, z, (ax, ay, az), (hx, hy, hz), 0.012)
             return smin(house, arm, 0.02)
         lo, hi = (ax - hx - 0.05, cy - rb - 0.04, cz - rc - 0.03), (cx + ra + 0.03, cy + rb + 0.04, cz + rc + 0.03)
