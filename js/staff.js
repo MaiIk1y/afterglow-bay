@@ -13,9 +13,9 @@ const OLIVE = 0x4c5640, BLACK = 0x1a1a1c, WHITE = 0xf2f2ee, DARK = 0x26272b;
 const UNIFORM = {
   store: { m: 'm_tee', f: 'f_tee' }, cafe: { m: 'm_tee', f: 'f_tee' }, noodle: { m: 'm_tee', f: 'f_tee' }, bakery: { m: 'm_tee', f: 'f_blouse', c: WHITE }, laundry: { m: 'm_tee', f: 'f_tee' }, gadgets: { m: 'm_hoodie', f: 'f_tee' },
   boutique: { m: 'm_suit', f: 'f_blouse', c: BLACK }, books: { m: 'm_shirt', f: 'f_skirt', free: 1 }, salon: { m: 'm_tee', f: 'f_tee', c: BLACK }, pharmacy: { m: 'm_shirt', f: 'f_blouse', c: WHITE }, florist: { m: 'm_shirt', f: 'f_dress', free: 1 },
-  agency: { m: 'm_suit', f: 'f_blouse', free: 1 }, gunshop: { m: 'm_shirt', m2: 'm_jacket', c: OLIVE, pat: 'plaid', accent: BLACK },
+  agency: { m: 'm_suit', f: 'f_blouse', free: 1 }, dealer: { m: 'm_suit', f: 'f_blouse', c: BLACK }, gunshop: { m: 'm_shirt', m2: 'm_jacket', c: OLIVE, pat: 'plaid', accent: BLACK },
 };
-const TILL = { store: [120, 320], cafe: [80, 220], noodle: [90, 260], boutique: [260, 640], books: [60, 180], salon: [90, 240], laundry: [40, 130], pharmacy: [160, 380], gadgets: [220, 520], bakery: [70, 200], florist: [70, 190], agency: [60, 160], gunshop: [520, 1200] };
+const TILL = { store: [120, 320], cafe: [80, 220], noodle: [90, 260], boutique: [260, 640], books: [60, 180], salon: [90, 240], laundry: [40, 130], pharmacy: [160, 380], gadgets: [220, 520], bakery: [70, 200], florist: [70, 190], agency: [60, 160], gunshop: [520, 1200], dealer: [900, 2600] };
 const SCARED = ['别、别开枪！', '好好好，你别激动！', '我只是个看店的！', '有话好好说！'], GIVE = ['都给你，都给你！', '就这么多了，真的！', '拿了就走吧……'], EMPTY = ['已经被你拿空了……', '一分钱都没了，真的！'];
 const lum = c => (c >> 16 & 255) * 0.3 + (c >> 8 & 255) * 0.59 + (c & 255) * 0.11;
 
@@ -34,7 +34,7 @@ function clerkLook(o) {
 export class Staff {
   constructor(G) { this.G = G; this.alarms = []; }
   // 这家店的店员（没有、倒下了就返回 null）
-  of(o) { const c = o.slot && o.slot.staff.find(q => q.kind === 'clerk'); return c && !c.slain ? c : null; }
+  of(o) { return (o.slot && o.slot.staff.find(q => q.kind === 'clerk' && !q.slain)) || null; }
 
   enter(S) {
     const G = this.G, o = S.shop;
@@ -124,7 +124,7 @@ export class Staff {
     G.achieve('robber');
   }
   // 附近开枪、有人倒下：店员吓得举着手不敢动
-  panic(x, z, R) { for (const S of this.G.rooms.slots) for (const c of S.staff) { if (d2(c.x, c.z, x, z) > R * R) continue; if (c.kind === 'clerk') { if (!c.slain) c.fear = Math.max(c.fear, 7); } else if (c.state === 'browse') { c.state = 'walk'; flee(c, x, z, rand(7, 12)); } } }
+  panic(x, z, R) { const D = this.G.dealer; for (const S of D ? [...this.G.rooms.slots, D.slot] : this.G.rooms.slots) for (const c of S.staff) { if (d2(c.x, c.z, x, z) > R * R) continue; if (c.kind === 'clerk') { if (!c.slain) c.fear = Math.max(c.fear, 7); } else if (c.state === 'browse') { c.state = 'walk'; flee(c, x, z, rand(7, 12)); } } }
   hurt(ch) { ch.fear = 14; }
   killed(ch) { ch.shop.deadT = this.G.clock + 420; }
 }

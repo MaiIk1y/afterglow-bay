@@ -272,7 +272,7 @@ export class Player {
     const ch = this.ch;
     let best = null, bd = 5.2 * 5.2;
     for (const c of this.G.cars) {
-      if (!c.active || c.dead || c.drowned || Math.abs(c.y - ch.y) > 2.2) continue;
+      if (!c.active || c.dead || c.drowned || c.show || Math.abs(c.y - ch.y) > 2.2) continue;
       const d = d2(c.x, c.z, ch.x, ch.z);
       if (d < bd) { bd = d; best = c; }
     }

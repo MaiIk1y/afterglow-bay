@@ -77,7 +77,7 @@ def collect(k):
             Q.append(dict(P=P, n=n, c=c['c'], cls=16 if e else CLS.index(c['cls']), glow=float(c['cls'][1:]) if e else 0, uv=c['uv'][i] if c['uv'] else None, g=c['g']))
     return Q
 
-def visible(Q, eyes):
+def visible(Q, eyes, most=44):
     V, F, n = [], [], 0
     for q in Q: V.extend(map(tuple, q['P'])); F.append(tuple(range(n, n + len(q['P'])))); n += len(q['P'])
     T = BVHTree.FromPolygons(V, F); E = np.array(eyes); keep = []; rng = np.random.default_rng(1)
@@ -90,7 +90,7 @@ def visible(Q, eyes):
             d = E - p; s = d @ nn; idx = np.nonzero(s > 1e-3)[0]
             if not len(idx): continue
             o = Vector(p + nn * 0.0015)
-            for j in rng.permutation(idx)[:44]:
+            for j in rng.permutation(idx)[:most]:
                 v = Vector(E[j]) - o; l = v.length; h = T.ray_cast(o, v / l, l - 0.01)
                 if h[0] is None: ok = True; break
             if ok: break
@@ -136,11 +136,12 @@ def clean(t, n=4):
     return t
 DENOISE = calm
 
-def bake(Q, k, spp, world, seed=0):
+# extra(场景)：再放些只挡光、不导出的东西（展厅里的车）；dark：灯和发光面都关掉，只烘天光
+def bake(Q, k, spp, world, seed=0, extra=None, dark=False):
     B = [q for q in Q if q['vis'] and q['cls'] != 16]
     for q in B:
         frame(q); w, h = q['wh']; big = max(w, h) > 0.45 and min(w, h) > 0.012 and len(q['P']) == 4; q['big'] = big
-        s = 0.062
+        s = q.get('res', 0.062)      # 光照图一格多大（米）；天花板这类没有细影子的可以粗一些
         q['nm'] = (max(2 if w > 0.03 else 1, min(NMAX, math.ceil(w / s))), max(2 if h > 0.03 else 1, min(NMAX, math.ceil(h / s)))) if big else (1 if w < 0.045 else 2, 1 if h < 0.045 else 2)
     size = 512
     while pack(B, size) > size: size += 128
@@ -151,7 +152,7 @@ def bake(Q, k, spp, world, seed=0):
         m = len(q['P']); V.extend(q['P'].tolist()); F.append(list(range(n, n + m))); n += m; C.extend([(*q['c'], 1)] * m); U.extend(q['uv'] or [(0, 0)] * m)
         if q['vis'] and q['cls'] != 16: (x, y), (a, b), (w, h) = q['at'], q['nm'], q['wh']; lm.extend(((x + p[0] / w * a) / size, (y + p[1] / h * b) / size) for p in q['ab'])
         else: lm.extend([(-0.5, -0.5)] * m)
-        M.append(q['cls'] if q['cls'] != 16 else 'e%g' % q['glow'])
+        M.append(q['cls'] if q['cls'] != 16 else 'e0' if dark else 'e%g' % q['glow'])
     me = bpy.data.meshes.new('r'); me.from_pydata(V, [], F); me.update()
     a = me.color_attributes.new('Col', 'FLOAT_COLOR', 'CORNER'); a.data.foreach_set('color', np.array(C, np.float32).ravel())
     for nm, d in (('UV', U), ('LM', lm)): u = me.uv_layers.new(name=nm); u.data.foreach_set('uv', np.array(d, np.float32).ravel())
@@ -165,11 +166,12 @@ def bake(Q, k, spp, world, seed=0):
         if c in (2, 3): nt.nodes['Principled BSDF'].inputs['Metallic'].default_value = 0      # 金属没有漫反射，烘焙时先当普通材料
         t = nt.nodes.new('ShaderNodeTexImage'); t.image = img; nt.nodes.active = t; t.select = True
     me.polygons.foreach_set('material_index', np.array([idx[c] for c in M], np.int32)); me.update()
-    for i, (p, w, d, pw, c, rot) in enumerate(k.lights):
+    for i, (p, w, d, pw, c, rot) in enumerate([] if dark else k.lights):
         l = bpy.data.lights.new('L%d' % i, 'AREA'); l.shape = 'RECTANGLE'; l.size = max(w, 0.05); l.size_y = max(d, 0.05); l.energy = pw; l.color = c
         q = bpy.data.objects.new('L%d' % i, l); q.location = p; q.rotation_euler = rot; s.collection.objects.link(q)
     w = bpy.data.worlds.new('w'); w.use_nodes = True; w.node_tree.nodes['Background'].inputs[0].default_value = (*world[0], 1); w.node_tree.nodes['Background'].inputs[1].default_value = world[1]; s.world = w
     s.render.engine = 'CYCLES'; s.render.threads_mode = 'FIXED'; s.render.threads = int(os.environ.get('THREADS', 4)); y = s.cycles; y.device = 'CPU'; y.samples = spp; y.use_adaptive_sampling = False; y.max_bounces = 5; y.diffuse_bounces = 4; y.glossy_bounces = 2; y.caustics_reflective = False; y.caustics_refractive = False; y.seed = seed; y.sample_clamp_indirect = CLAMP
+    if extra: extra(s)
     bpy.context.view_layer.objects.active = o; o.select_set(True); me.uv_layers.active = me.uv_layers['LM']
     bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'}, margin=3, margin_type='EXTEND', use_clear=True, target='IMAGE_TEXTURES', save_mode='INTERNAL', uv_layer='LM')
     A = np.array(img.pixels[:], np.float32).reshape(size, size, -1)[..., :3]
@@ -214,11 +216,12 @@ def emit(Q, scale, x0):
             if q['cls'] == 16: L = np.full(3, min(1, q['glow'] * scale / EMAX))
             elif isbig: L = np.zeros(3)
             else: L = np.cbrt(np.clip(q['L'][j] * scale / LMAX, 0, 1))
-            l = tuple((L * 255 + 0.5).astype(int)); r = tuple(np.round(p * 1000).astype(int)); an = round(g.anc * 1000) if g.anc is not None else -32768
+            sk = min(254, int(np.cbrt(np.clip(q['S'][j].mean(), 0, 1)) * 255 + 0.5)) if 'S' in q and not isbig else 0
+            l = (*(L * 255 + 0.5).astype(int), 255 if isbig else sk); r = tuple(np.round(p * 1000).astype(int)); an = round(g.anc * 1000) if g.anc is not None else -32768
             if isbig: (x, y), (n, m), (w, h) = q['lat'], q['nm'], q['wh']; a = q['ab'][j]; e = (round(q['uv'][j][0] * 1000), round(q['uv'][j][1] * 1000)) if q['uv'] else (0, 0); lm = (round((x + 0.5 + a[0] / w * (n - 1)) * 32), round((y + 0.5 + a[1] / h * (m - 1)) * 32))
             else: e = lm = (0, 0)
             t = (r, an, *c, q['cls'], *l, e, lm); i = seen.get(t)
-            if i is None: i = seen[t] = nv; nv += 1; out['pos'].append(r); out['anc'].append(an); out['col'].append((*c, q['cls'])); out['lit'].append((*l, 255 if isbig else 0)); out['uv'].append(e); out['lm'].append(lm)
+            if i is None: i = seen[t] = nv; nv += 1; out['pos'].append(r); out['anc'].append(an); out['col'].append((*c, q['cls'])); out['lit'].append(l); out['uv'].append(e); out['lm'].append(lm)
             ids.append(i)
         for j in range(1, len(ids) - 1): out['idx'] += [ids[0], ids[j], ids[j + 1]]
         if g.anc is not None: out['grp'][-1][1] = len(out['idx'])

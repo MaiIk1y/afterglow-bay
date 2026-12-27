@@ -4,7 +4,7 @@
 // 轮胎和轮毂是另一套实例化网格（几种轮毂样式），车底有一块柔和的接触阴影。
 // 车漆用带清漆层的物理材质；每辆车一份材质实例（共用着色器），颜色、刹车灯、车灯、烧毁程度都是 uniform。
 // 轿车（流明、出租车、警车）用 Blender 脚本建好的车身（js/models/sedan.js，见 tools/blender/），近处精细、远处简化两级。
-import { U } from './materials.js';
+import { U, hallLit } from './materials.js';
 import SEDAN from './models/sedan.js';
 import HATCH from './models/hatch.js';
 import SUV from './models/suv.js';
@@ -704,6 +704,7 @@ material.clearcoat *= pm * (1.0 - uWreck);
   em += step(4.5, k) * step(k, 5.5) * vec3(1.0, 0.88, 0.55) * (0.25 + 2.5 * uLamp);
   totalEmissiveRadiance += em * (1.0 - uWreck);
 }`);
+    hallLit(sh);
   };
   m.customProgramCacheKey = () => 'carbody';
   return m;
@@ -722,6 +723,7 @@ export const GLASS_MAT = new T.MeshPhysicalMaterial({
   vertexColors: false, color: lin(0x0b0f13), roughness: 0.03, metalness: 0, transmission: 0.68,
   transparent: true, envMapIntensity: 1.25,
 });
+GLASS_MAT.onBeforeCompile = hallLit; GLASS_MAT.customProgramCacheKey = () => 'carglass';
 
 // ---------- 轮胎和轮毂 ----------
 // 单位尺寸：半径 1，宽 1，轴沿 x，外侧朝 +x
@@ -816,6 +818,7 @@ export function partMat() {
       .replace('#include <common>', '#include <common>\nvarying vec4 vM;')
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vM.x;')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vM.y;');
+    hallLit(sh);
   };
   m.customProgramCacheKey = () => 'carpart';
   return m;

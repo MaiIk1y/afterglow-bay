@@ -42,6 +42,9 @@ export const PARK_MIX = ['pebble', 'pebble', 'lumen', 'lumen', 'lumen', 'shanmao
 // 山上别墅门口停的车
 export const RICH_MIX = ['yunhe', 'yunhe', 'yanyang', 'yanyang', 'yanyang', 'hupo', 'hupo', 'liuxing', 'liuxing', 'jiying', 'haiyan', 'shanmao', 'baihong'];
 export const randomPaint = type => pick(VT[type].paints || PAINTS);
+// 新车能选哪些颜色（车行、手机网站）
+const STOCK = [0xf3f2ee, 0xa4a9ae, 0x5b6066, 0x16171a, 0x1f3556, 0x2c5aa0, 0x9e1b1b, 0x2f4f3f, 0xb8a98c, 0xd8661c];
+export const paintsOf = type => VT[type].paints || STOCK;
 // 车行喷漆：换成别的颜色；出租车、警车这类固定涂装就从普通色里挑
 export const respray = (type, cur) => {
   const own = (VT[type].paints || PAINTS).filter(p => p !== cur);
@@ -114,6 +117,13 @@ export class Car {
   // 街机式驾驶物理：前向/侧向速度分解，侧向按抓地力衰减，转向角速度随车速变化
   update(dt, G) {
     if (this.sleep || !this.active) return;
+    if (this.show) {
+      // 名车馆的展车：不会动，打着了照样会烧会炸
+      this.vx = this.vz = this.av = 0;
+      if (this.dead && !this.exploded && (this.fire -= dt) <= 0) { this.exploded = true; if (G && G.onExplode) G.onExplode(this); }
+      if (!this.dead || this.exploded) this.sleep = true;
+      return;
+    }
     const t = this.t, c = this.ctl;
     const s = Math.sin(this.h), co = Math.cos(this.h);
     let vf = this.vx * s + this.vz * co;
@@ -266,7 +276,8 @@ export class Car {
     const t = this.t;
     // 车身俯仰：按前后轮下方地面高度
     const s = Math.sin(this.h), co = Math.cos(this.h), hl = t.len * 0.4;
-    if (this.grounded) {
+    if (this.show) this.tpitch = this.troll = 0;
+    else if (this.grounded) {
       const gF = groundAt(this.x + s * hl, this.z + co * hl, false, this.y), gB = groundAt(this.x - s * hl, this.z - co * hl, false, this.y);
       this.tpitch = -Math.atan2(gF - gB, hl * 2);
       // 山坡、河道岸坡上横着走：车身跟着左右地面的高低差侧倾
@@ -286,7 +297,7 @@ export class Car {
     const u = this.mat.userData.u, c = this.ctl;
     const braking = !this.dead && (c.hb || (c.thr < -0.05 && this.vf > 0.5) || (c.thr > 0.05 && this.vf < -0.5));
     u.uBrake.value = damp(u.uBrake.value, braking ? 1 : 0, 18, 1 / 60);
-    u.uLamp.value = this.dead || this.drowned || (!this.driver && this.kind === 'parked') ? 0 : CAR_LIGHT.night;
+    u.uLamp.value = this.dead || this.drowned || (!this.driver && (this.kind === 'parked' || this.show)) ? 0 : CAR_LIGHT.night;
   }
 }
 

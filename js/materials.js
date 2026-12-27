@@ -38,8 +38,11 @@ export const U = {
   uRooms: { value: null }, uShop: { value: null }, uSign: { value: null }, uKit: { value: 0 },
   // 玩家待着的家占的那一块（窗墙一角 x z、沿墙方向；宽、深、地面高、层高；往窗外再让出几米）：房子模型落在里面的部分不画
   uHomeP: { value: new T.Vector4() }, uHomeQ: { value: new T.Vector4() }, uHomeE: { value: 0 },
-  // 打开着的店（js/rooms.js 填）：每间三个 vec4——原点 xz 和 1/宽、1/深；X 轴、往里的轴；地面高、灯多亮、空、开没开。uRoomP 是屋里各处的光
-  uRoom: { value: new Float32Array(48) }, uRoomP: { value: null },
+  // 打开着的店（js/rooms.js 填）：每间三个 vec4——原点 xz 和 1/宽、1/深；X 轴、往里的轴；地面高、灯多亮、是不是名车馆、开没开。uRoomP 是屋里各处的光
+  // 一共五间：街边的店四间，最后一间是名车馆（js/dealer.js 填）
+  uRoom: { value: new Float32Array(60) }, uRoomP: { value: null },
+  // 名车馆的大厅：原点 xz、地面高、灯多亮（0 = 离得远，不算）；uHallN：外面照进来多少天光
+  uHall: { value: new T.Vector4() },
 };
 
 const HASH = `
@@ -73,17 +76,102 @@ vec3 awnPal(float t){
 
 export const NOISE = HASH;
 
+// 名车馆的大厅（js/dealersite.js 的 HALL、tools/blender/rooms/dealer.py）：车漆、车窗、地板的倒影都按这个盒子算，灯带一条一条映得清楚。
+// 局部坐标：x 沿正面玻璃（往南）、y 往屋里（往东）、z 离地高。要先声明 uNight、uSkyH
+export const HALL_GLSL = `
+uniform vec4 uHall;
+vec3 hallPos(vec3 w){ return vec3(w.z - uHall.y, w.x - uHall.x, w.y - uHall.z); }
+bool inHall(vec3 q){ return uHall.w > 0.0 && q.x > -0.12 && q.x < 30.12 && q.y > -0.12 && q.y < 20.0 && q.z > -0.4 && q.z < 6.0; }
+// 从 p 往 d 走，碰到盒子的哪一点
+vec3 hallHit(vec3 p, inout vec3 d, out vec3 t3, out float t){
+  d = (step(vec3(0.0), d) * 2.0 - 1.0) * max(abs(d), 1e-4);
+  t3 = (step(vec3(0.0), d) * vec3(30.0, 20.0, 5.9) - p) / d; t = max(min(t3.x, min(t3.y, t3.z)), 0.0);
+  return p + d * t;
+}
+// 太阳照不照得到 p：往太阳那边走，得从玻璃出去才算
+float hallSun(vec3 p, vec3 s){
+  vec3 t3; float t; vec3 h = hallHit(p, s, t3, t);
+  return (t >= t3.y && s.y < 0.0) || (t >= t3.x && t3.x < t3.y && h.y < 12.5) ? 1.0 - smoothstep(5.7, 5.9, h.z) : 0.0;
+}
+// 外面：天空、地平线、门前的地
+vec3 hallOut(float up, float a){
+  float day = 1.0 - uNight; vec3 sky = uSkyH * day * 1.15 + vec3(0.010, 0.013, 0.022), gnd = uSkyH * day * 0.34 + vec3(0.035, 0.030, 0.024) * uNight;
+  return mix(gnd, sky, smoothstep(-0.02 - a, 0.05 + a, up));
+}
+// 从 p 朝 d 看到什么。a：模糊程度（粗糙度的平方）
+vec3 hallEnv(vec3 p, vec3 d, float a){
+  vec3 t3; float t; vec3 h = hallHit(p, d, t3, t);
+  float aa = min(fwidth(h.y), 0.6), b = a * t * 1.6, L = uHall.w, day = 1.0 - uNight;
+  if (t >= t3.z) {
+    if (d.z > 0.0) {
+      // 天花板：深色的，七条灯带
+      float w = 0.055 + b + aa * 0.8, k = clamp(floor((h.y - 1.3) / 1.9 + 0.5), 0.0, 6.0), q = abs(h.y - 1.3 - 1.9 * k);
+      float ex = smoothstep(1.2 - w, 1.2 + w, h.x) * (1.0 - smoothstep(28.8 - w, 28.8 + w, h.x)), s = (0.055 / w) * (1.0 - smoothstep(w * 0.55, w * 1.25, q)) * 1.1;
+      return vec3(0.016, 0.0165, 0.018) * L + uSkyH * day * 0.02 + vec3(1.0, 0.965, 0.90) * (s * ex * 7.5 * L);
+    }
+    float win = exp(-h.y * 0.28);
+    return vec3(0.40, 0.392, 0.37) * L * 0.85 + uSkyH * day * (0.05 + 0.22 * win);
+  }
+  if (t >= t3.y) {
+    if (d.y < 0.0) return hallOut(d.z, a);
+    // 最里面：胡桃木背景墙、两边的浅色墙
+    float wd = smoothstep(8.9 - b, 9.1 + b, h.x) * (1.0 - smoothstep(20.9 - b, 21.1 + b, h.x)), up = smoothstep(0.0, 5.8, h.z);
+    return mix(vec3(0.30, 0.285, 0.26) * (0.75 + 0.35 * up), vec3(0.125, 0.066, 0.034) * (0.7 + 1.1 * up), wd) * L;
+  }
+  float g = 1.0 - smoothstep(12.6 - b, 12.6 + b, h.y);
+  return mix(vec3(0.27, 0.258, 0.238) * L, hallOut(d.z, a), g);
+}
+// 漫反射：朝 n 的面在 p 这里受到多少光（白色的面看起来多亮）
+vec3 hallDif(vec3 p, vec3 n){
+  float win = exp(-max(p.y, 0.0) * 0.16), day = 1.0 - uNight;
+  vec3 e = mix(vec3(0.27, 0.262, 0.243), vec3(0.90, 0.865, 0.80), n.z * 0.5 + 0.5) * mix(1.0, 0.62, clamp(-n.z, 0.0, 1.0));
+  return e * uHall.w + uSkyH * day * (0.10 + 0.42 * win * clamp(-n.y * 0.6 + 0.4, 0.0, 1.0));
+}
+`;
+// 接在 lights_fragment_maps 后面（环境光已经取好、还没乘到材质上）
+const HALL_CAR = `#include <lights_fragment_maps>
+{
+  vec3 hq = hallPos(vHP);
+  if (inHall(hq)) {
+    vec3 hn = inverseTransformDirection(geometry.normal, viewMatrix), hr = inverseTransformDirection(reflect(-geometry.viewDir, geometry.normal), viewMatrix);
+    float ha = material.specularRoughness * material.specularRoughness;
+    irradiance = vec3(0.0); iblIrradiance = hallDif(hq, vec3(hn.z, hn.x, hn.y)) * PI;
+    radiance = hallEnv(hq, vec3(hr.z, hr.x, hr.y), ha);
+    #ifdef CLEARCOAT
+      vec3 hc = inverseTransformDirection(reflect(-geometry.viewDir, geometry.clearcoatNormal), viewMatrix);
+      clearcoatRadiance = hallEnv(hq, vec3(hc.z, hc.x, hc.y), 0.009);      // 灯带映在漆面上柔一点，曲面上的线条才顺
+    #endif
+    float hs = hallSun(hq, vec3(uSunDir.z, uSunDir.x, uSunDir.y));
+    reflectedLight.directDiffuse *= hs; reflectedLight.directSpecular *= hs;
+  }
+}`;
+// 给标准、物理材质加上大厅的光（车身、车窗、车轮共用）
+export function hallLit(sh) {
+  for (const k of ['uHall', 'uNight', 'uSkyH', 'uSunDir']) sh.uniforms[k] = U[k];
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vHP;')
+    .replace('#include <project_vertex>', `#include <project_vertex>
+{ vec4 h_ = vec4(transformed, 1.0);
+#ifdef USE_INSTANCING
+  h_ = instanceMatrix * h_;
+#endif
+  vHP = (modelMatrix * h_).xyz; }`);
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec3 vHP; uniform float uNight; uniform vec3 uSkyH; uniform vec3 uSunDir;
+${HALL_GLSL}`).replace('#include <lights_fragment_maps>', HALL_CAR);
+}
+
 // 走进店里的人、手里的枪：不吃太阳和天光，改用那间屋子里烘焙好的光（3×3 个点，六个方向）
 export function roomLit(sh) {
-  sh.uniforms.uRoom = U.uRoom; sh.uniforms.uRoomP = U.uRoomP;
-  sh.fragmentShader = sh.fragmentShader.replace('void main() {', `uniform vec4 uRoom[12]; uniform sampler2D uRoomP;
-vec3 roomTap(float s, vec2 q, float d){ vec3 t = texture2D(uRoomP, vec2(d * 3.0 + q.x, s * 3.0 + q.y) / vec2(18.0, 12.0)).rgb; return t * t * t * 16.0; }
+  sh.uniforms.uRoom = U.uRoom; sh.uniforms.uRoomP = U.uRoomP; sh.uniforms.uHall = U.uHall;
+  sh.fragmentShader = sh.fragmentShader.replace('void main() {', `uniform vec4 uRoom[15]; uniform sampler2D uRoomP;
+${HALL_GLSL}
+vec3 roomTap(float s, vec2 q, float d){ vec3 t = texture2D(uRoomP, vec2(d * 3.0 + q.x, s * 3.0 + q.y) / vec2(18.0, 15.0)).rgb; return t * t * t * 16.0; }
 vec3 roomProbe(float s, vec2 k, vec3 n){
   vec3 w = n * n; vec2 q = clamp(k * 3.0, 0.5, 2.5);
   return w.x * roomTap(s, q, n.x > 0.0 ? 0.0 : 1.0) + w.y * roomTap(s, q, n.y > 0.0 ? 2.0 : 3.0) + w.z * roomTap(s, q, n.z > 0.0 ? 4.0 : 5.0);
 }
 void main() {`).replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-for (int s_ = 0; s_ < 4; s_++) {
+for (int s_ = 0; s_ < 5; s_++) {
   vec4 A_ = uRoom[s_ * 3], B_ = uRoom[s_ * 3 + 1], C_ = uRoom[s_ * 3 + 2];
   if (C_.w < 0.5) continue;
   vec2 q_ = vWP.xz - A_.xy, k_ = vec2(dot(q_, B_.xy), dot(q_, B_.zw)) * A_.zw;
@@ -91,8 +179,10 @@ for (int s_ = 0; s_ < 4; s_++) {
   float e_ = smoothstep(-0.03, 0.12, k_.y);
   vec3 nw_ = inverseTransformDirection(normal, viewMatrix), rw_ = inverseTransformDirection(reflect(-geometry.viewDir, normal), viewMatrix);
   vec3 n_ = vec3(dot(nw_.xz, B_.xy), dot(nw_.xz, B_.zw), nw_.y), r_ = vec3(dot(rw_.xz, B_.xy), dot(rw_.xz, B_.zw), rw_.y);
-  vec3 K_ = (uSkyH * (1.0 - uNight) * 1.3 + 0.01) * mix(0.6, 0.12, clamp(k_.y, 0.0, 1.0)) + vec3(1.0, 0.97, 0.92) * C_.y;
-  reflectedLight.directDiffuse *= 1.0 - e_; reflectedLight.directSpecular *= 1.0 - e_; totalEmissiveRadiance *= 1.0 - e_;
+  vec3 K_ = C_.z > 0.5 ? vec3(1.0) : (uSkyH * (1.0 - uNight) * 1.3 + 0.01) * mix(0.6, 0.12, clamp(k_.y, 0.0, 1.0)) + vec3(1.0, 0.97, 0.92) * C_.y;
+  // 街边的店里照不到太阳；名车馆三面玻璃，照得到的地方留着
+  float sn_ = C_.z > 0.5 ? mix(1.0, hallSun(hallPos(vWP), vec3(uSunDir.z, uSunDir.x, uSunDir.y)), e_) : 1.0 - e_;
+  reflectedLight.directDiffuse *= sn_; reflectedLight.directSpecular *= sn_; totalEmissiveRadiance *= 1.0 - e_;
   reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, material.diffuseColor * roomProbe(float(s_), k_, n_) * K_, e_);
   reflectedLight.indirectSpecular = mix(reflectedLight.indirectSpecular, roomProbe(float(s_), k_, r_) * K_ * BRDF_Specular_GGX_Environment(geometry.viewDir, normal, material.specularColor, material.specularRoughness), e_);
   break;
@@ -713,13 +803,23 @@ lampK = 1.6;`, {}, { post: sh => {
 export function vcMat(key = 'vc', params = {}) {
   const m = new T.MeshStandardMaterial(Object.assign({ vertexColors: true, roughness: 0.75, metalness: 0 }, params));
   m.onBeforeCompile = sh => {
-    sh.uniforms.uL = U.uLights;
+    sh.uniforms.uL = U.uLights; for (const k of ['uLampMap', 'uLampBox', 'uNight']) sh.uniforms[k] = U[k];
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float emit;\nvarying float vEmit;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvEmit = emit;');
+      .replace('#include <common>', '#include <common>\nattribute float emit;\nvarying float vEmit; varying vec3 vPW;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+vEmit = emit;
+{ vec4 w_ = vec4(transformed, 1.0);
+#ifdef USE_INSTANCING
+  w_ = instanceMatrix * w_;
+#endif
+  vPW = (modelMatrix * w_).xyz; }`);
+    // 夜里路灯也照得到（跟 lampLight 一样）
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vEmit;\nuniform float uL;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor * vEmit * uL * 2.0;');
+      .replace('#include <common>', '#include <common>\nvarying float vEmit; varying vec3 vPW;\nuniform float uL; uniform sampler2D uLampMap; uniform vec4 uLampBox; uniform float uNight;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+totalEmissiveRadiance += vColor * vEmit * uL * 2.0;
+{ vec2 lu = (vPW.xz - uLampBox.xy) / uLampBox.zw;
+  if (lu.x > 0.0 && lu.y > 0.0 && lu.x < 1.0 && lu.y < 1.0) totalEmissiveRadiance += diffuseColor.rgb * texture2D(uLampMap, lu).rgb * (1.4 * uNight) * (1.0 - smoothstep(3.0, 13.0, vPW.y)); }`);
   };
   m.customProgramCacheKey = () => key;
   return m;
@@ -1262,7 +1362,7 @@ export function rainMat() {
       uCol: { value: new T.Color(0.75, 0.8, 0.86) }, uA: { value: 0.32 }, uRoom: U.uRoom,
     },
     vertexShader: `
-uniform vec3 uCam; uniform float uT, uRain; uniform vec2 uWind; uniform vec4 uRoom[12];
+uniform vec3 uCam; uniform float uT, uRain; uniform vec2 uWind; uniform vec4 uRoom[15];
 attribute vec2 aD;
 varying float vA;
 void main(){
@@ -1275,7 +1375,7 @@ void main(){
   float dc = distance(p, uCam);
   vA = step(aD.x, uRain) * (1.0 - smoothstep(12.0, 27.0, dc)) * smoothstep(0.8, 2.6, dc);
   // 店里不下雨
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < 5; i++) {
     vec4 A = uRoom[i * 3], C = uRoom[i * 3 + 1]; vec2 q = p.xz - A.xy, k = vec2(dot(q, C.xy), dot(q, C.zw)) * A.zw;
     if (uRoom[i * 3 + 2].w > 0.5 && k.x > 0.0 && k.x < 1.0 && k.y > -0.01 && k.y < 1.0) vA = 0.0;
   }

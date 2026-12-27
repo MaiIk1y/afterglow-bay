@@ -29,7 +29,7 @@ export class Shop {
   get item() { return this.rows[this.i]; }
 
   // ---------- 打开、关上 ----------
-  // src：title sub bg fg（招牌的颜色）、items() 货架、hi 开场白、me 看自己、room 在哪间屋里、clerk 店员、who 说话的人、cam(it, v) 自己摆镜头
+  // src：title sub bg fg（招牌的颜色）、items() 货架、at 一开始选中哪一件（id）、hi 开场白、me 看自己、room 在哪间屋里、clerk 店员、who 说话的人、cam(it, v) 自己摆镜头
   show(src) {
     const G = this.G;
     if (this.src) this.hide();
@@ -37,11 +37,11 @@ export class Shop {
     this.look0 = Object.assign({}, G.player.look);
     $('shName').textContent = src.title; $('shSub').textContent = src.sub || '';
     this.box.style.setProperty('--sb', hex(src.bg)); this.box.style.setProperty('--sf', hex(src.fg));
-    this.load(); this.tab = this.tabs[0] || ''; this.i = 0; this.v = 0;
+    this.load(); const at = src.at && this.all.find(q => q.id === src.at); this.tab = (at && at.tab) || this.tabs[0] || ''; this.i = 0; this.v = 0;
     this.box.classList.add('show'); document.body.classList.add('shopping');
     G.input.panel = true; G.input.unlock();
     this.say(src.hi || '');
-    this.select(0, true); $('shList').scrollTop = 0;
+    $('shList').scrollTop = 0; this.select(at ? max(0, this.all.filter(q => !at.tab || q.tab === at.tab).indexOf(at)) : 0, true);
   }
   hide() {
     const G = this.G, s = this.src;
@@ -128,7 +128,7 @@ export class Shop {
     const G = this.G, p = G.player;
     if (G.busy || G.state !== 'play' || G.playerCar || G.hud.talking || G.claimed || p.state !== 'player' || p.swim) return;
     const o = G.rooms.cur;
-    if (o && o.serve) {
+    if (o && o.serve && !o.hall) {
       const [X, Y] = toLocal(o, p.x, p.z);
       if (hypot(X - o.serve[0], Y - o.serve[1]) < 1.45) { this.counter(o, ctl); return; }
     }

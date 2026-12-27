@@ -160,6 +160,11 @@ function house(g, x, y, r, col) {
   g.beginPath(); g.moveTo(x, y - r * 1.15); g.lineTo(x + r * 1.2, y - r * 0.1); g.lineTo(x + r * 0.85, y - r * 0.1); g.lineTo(x + r * 0.85, y + r); g.lineTo(x - r * 0.85, y + r); g.lineTo(x - r * 0.85, y - r * 0.1); g.lineTo(x - r * 1.2, y - r * 0.1); g.closePath();
   g.fillStyle = col; g.fill(); g.lineWidth = r * 0.28; g.strokeStyle = '#10202b'; g.stroke();
 }
+// 名车馆：深色小方块里一台车
+function carMark(g, x, y, r) {
+  g.fillStyle = '#10202b'; g.fillRect(x - r, y - r, r * 2, r * 2); g.fillStyle = '#e9d3a2'; g.beginPath(); g.moveTo(x - r * 0.8, y + r * 0.35); g.lineTo(x - r * 0.8, y); g.lineTo(x - r * 0.42, y - r * 0.12); g.lineTo(x - r * 0.18, y - r * 0.52); g.lineTo(x + r * 0.3, y - r * 0.52); g.lineTo(x + r * 0.55, y - r * 0.08); g.lineTo(x + r * 0.8, y + r * 0.05); g.lineTo(x + r * 0.8, y + r * 0.35); g.closePath(); g.fill();
+  g.beginPath(); g.arc(x - r * 0.42, y + r * 0.38, r * 0.2, 0, 7); g.arc(x + r * 0.42, y + r * 0.38, r * 0.2, 0, 7); g.fill();
+}
 export class HUD {
   constructor(G) {
     this.G = G;
@@ -362,6 +367,7 @@ export class HUD {
     if (mk) dot(mk.x, mk.z, 5.5 * s, GOLD, true, '#10202b');
     // 自己的家：绿色小房子
     if (G.estate) for (const h of G.estate.homes) if (G.estate.owns(h.id)) { const [sx, sy] = to(h.out.x, h.out.z); if (Math.hypot(sx - c, sy - c) < c - 7 * s) house(g, sx, sy, 5 * s, HOMEC); }
+    if (G.W.places.dealer) { const q = G.W.places.dealer, [sx, sy] = to(q.x, q.z); if (Math.hypot(sx - c, sy - c) < c - 7 * s) carMark(g, sx, sy, 5.4 * s); }
     // 枪店：深色小方块里一个准星
     for (const o of G.rooms.marks) {
       const [sx, sy] = to(o.x, o.z); if (Math.hypot(sx - c, sy - c) > c - 7 * s) continue;
@@ -431,6 +437,7 @@ export class HUD {
     if (G.estate) for (const h of G.estate.homes) { const [sx, sy] = to(h.out.x, h.out.z), mine = G.estate.owns(h.id); house(g, sx, sy, fs * (mine ? 0.62 : 0.4), mine ? HOMEC : 'rgba(143,214,150,0.55)'); if (mine) text(h.n, sx, sy + fs * 1.35, fs * 0.82, '#d8ffdc'); }
     if (P.lockup) pin(P.lockup.x, P.lockup.z, own ? LOCKUP : 'rgba(143,179,201,0.6)', own ? '车库' : '车库（$3,000）', 't', 0.38);
     for (const r of RAMPS) pin(r.x, r.z + r.len / 2, '#f2b632', '特技跳台');
+    if (P.dealer) { pin(P.dealer.x, P.dealer.z, '#10202b', '霞光名车馆', 'r', 0.5); const [sx, sy] = to(P.dealer.x, P.dealer.z); carMark(g, sx, sy, fs * 0.42); }
     pin(WHEEL.x, WHEEL.z, '#ff6a4d', '摩天轮');
     for (const h of HARBORS) pin(h.px ?? h.x, h.pz ?? h.z, '#5fb0c9', h.name, h.at || 'l', 0.4);
     if (P.observatory) pin(P.observatory.x, P.observatory.z, '#c3d6e6', '云顶天文台', 't', 0.38);

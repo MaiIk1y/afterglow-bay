@@ -250,8 +250,8 @@ input[type=range]:focus-visible{outline:3px solid var(--sun);outline-offset:2px;
 #shop{position:fixed;left:var(--sl);top:50%;transform:translateY(-50%);z-index:24;width:min(410px,46vw);max-height:calc(100vh - 28px);display:none;flex-direction:column;background:var(--paper);color:var(--ink);border-radius:18px;overflow:hidden;box-shadow:0 24px 70px rgba(0,0,0,.5)}
 #shop.show{display:flex;animation:shin .22s}
 @keyframes shin{from{opacity:0;transform:translate(-24px,-50%)}}
-#shop header{background:var(--sb);color:var(--sf);padding:17px 20px 14px;display:flex;align-items:baseline;justify-content:space-between;gap:12px}
-#shName{font:400 34px/1 var(--disp);letter-spacing:.04em}
+#shop header{background:var(--sb);color:var(--sf);padding:17px 20px 14px;display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:7px 12px}
+#shName{font:400 34px/1 var(--disp);letter-spacing:.04em;white-space:nowrap}
 #shSub{font:700 13px/1 var(--num);letter-spacing:.2em;opacity:.85;white-space:nowrap}
 #shMsg{padding:10px 20px 0;font-size:14px;min-height:32px;color:#3c5560}
 #shMsg:not(:empty)::before{content:"“"}

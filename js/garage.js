@@ -24,6 +24,10 @@ export class Garage {
   free() { const s = this.data.slots, n = this.cap; for (let i = 0; i < n; i++) if (!s[i]) return i; return -1; }
   // 收一辆车：有空位进车库，没有就进拖车场
   keep(s, fee = 400) { this.fit(); const i = this.free(); if (i >= 0) { this.data.slots[i] = s; return true; } this.data.lot.push(Object.assign({ fee }, s)); if (this.data.lot.length > 20) this.data.lot.shift(); return false; }
+  // 同一款车一共有几台：车位里、拖车场、停在外面的
+  count(k) { const f = s => s && s.type === k; return this.data.slots.filter(f).length + this.data.lot.filter(f).length + this.G.cars.filter(c => c.kind === 'owned' && !c.dead && c.type === k).length; }
+  // 停在外面的自家车：存档时一起记下来，下次进游戏先放回车位里
+  outside() { return this.G.cars.filter(c => c.kind === 'owned').map(c => ({ type: c.type, paint: c.paint, hp: c.dead ? c.t.hp : Math.max(1, Math.round(c.hp)) })); }
   // 走到哪个车位了：快喷车行旁边的车库，或者自己房子门外
   spotAt(p) {
     const L = this.L; if (d2(p.x, p.z, L.x, L.z) < L.r * L.r) return L;
@@ -149,8 +153,10 @@ export class Garage {
     this.show(false);
   }
   // 在门口放出一辆车，直接坐进驾驶座
-  drive(s) {
-    const G = this.G, S = this.site.spawn, sx = Math.sin(S.h), sz = Math.cos(S.h);
+  drive(s) { this.G.pc.enterCar(this.put(s, this.site.spawn)); }
+  // 在 S 那里放出一辆自己的车
+  put(s, S) {
+    const G = this.G, sx = Math.sin(S.h), sz = Math.cos(S.h);
     let spot = null;
     for (const k of [0, 9, -9, 18]) {
       const x = S.x + sx * k, z = S.z + sz * k;
@@ -159,13 +165,13 @@ export class Garage {
       break;
     }
     if (!spot) spot = { x: S.x, z: S.z };
-    for (const c of G.cars.slice()) if (c !== G.playerCar && !c.mission && c.kind !== 'owned' && d2(c.x, c.z, spot.x, spot.z) < 36) G.removeCar(c);
+    for (const c of G.cars.slice()) if (c !== G.playerCar && !c.mission && !c.show && c.kind !== 'owned' && d2(c.x, c.z, spot.x, spot.z) < 36) G.removeCar(c);
     const car = new Car(G.scene, s.type, s.paint);
     car.reset(spot.x, spot.z, S.h, S.y || 0);
     car.hp = clamp(s.hp, 1, car.t.hp);
     car.kind = 'owned';
     G.cars.push(car);
-    G.pc.enterCar(car);
+    return car;
   }
   // 丢在很远处的自家车：有空位就拖回车库，没有就不管了
   tow() {

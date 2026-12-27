@@ -70,6 +70,21 @@ export function roomCircle(b, p, r, y) {
 const hole = (m, X, Z, cam) => cam ? X > m.d0 + 0.08 && X < m.d1 - 0.08 && Z < 2.12 && m.open > 0.5
   : X > m.w0 && X < m.w1 && Z < 3.0 && (Z > m.hr || (X > m.d0 && X < m.d1));
 
+// 名车馆（hall）：整栋楼就是一间屋，正面、两边前半截（Y < GY）都是玻璃，镜头和子弹都能过。返回从外面碰到玻璃的距离，碰到别处返回 −1
+function hallIn(m, X, Y, Z, u, v, w) {
+  let t = 0, k = -1;
+  for (const [o, d, hi, i] of [[X, u, m.sw, 0], [Y, v, m.D, 2], [Z, w, m.H, 1]]) {
+    if (o >= 0 && o <= hi) continue;
+    if (i === 1 && o < 0 && o > -1) continue;
+    if (Math.abs(d) < 1e-9) return -1;
+    const e = ((o < 0 ? 0 : hi) - o) / d; if (e < 0) return -1;
+    if (e > t) { t = e; k = i; }
+  }
+  const x = X + u * t, y = Y + v * t, z = Z + w * t;
+  return x < -1e-6 || x > m.sw + 1e-6 || y < -1e-6 || y > m.D + 1e-6 || z > m.H || !(k === 2 ? v > 0 : k === 0 && y < m.GY) ? -1 : t;
+}
+const doorway = (m, x, z) => x > m.d0 && x < m.d1 && z < (m.hall ? 2.8 : 2.2) && m.open > 0.5;
+
 // 射线碰到有房间的楼：返回碰到东西的距离；直直穿出去、什么也没碰到返回 maxT；跟房间没关系返回 −1（按整栋楼算）
 // out：nx ny nz 法线（可以不给）；out.glass 记下穿过玻璃的地方离起点多远
 export function roomRay(b, ox, oy, oz, dx, dy, dz, maxT, cam, out) {
@@ -78,24 +93,28 @@ export function roomRay(b, ox, oy, oz, dx, dy, dz, maxT, cam, out) {
     const u = dx * m.ax + dz * m.az, v = dx * m.nx + dz * m.nz;
     const inside = X > 0 && X < m.sw && Y > 0 && Y < m.D && Z > -0.3 && Z < m.H;
     let t0 = 0;
-    if (!inside) {
+    if (!inside && m.hall) {
+      t0 = hallIn(m, X, Y, Z, u, v, dy);
+      if (t0 < 0 || t0 > maxT) continue;
+      if (out && !(v > 0 && Y + v * t0 < 0.01 && doorway(m, X + u * t0, Z + dy * t0))) out.glass = t0;
+    } else if (!inside) {
       if (Y > 0 || v < 1e-6) continue;
       t0 = -Y / v;
       if (t0 > maxT) continue;
       const hx = X + u * t0, hz = Z + dy * t0;
       if (hx < 0 || hx > m.sw || !hole(m, hx, hz, cam)) continue;
-      if (out && !(hx > m.d0 && hx < m.d1 && hz < 2.2 && m.open > 0.5)) out.glass = t0;
+      if (out && !doorway(m, hx, hz)) out.glass = t0;
     }
     // 从里面碰到哪面墙
     const tx = u > 1e-9 ? (m.sw - X) / u : u < -1e-9 ? -X / u : 1e9, ty = v > 1e-9 ? (m.D - Y) / v : v < -1e-9 ? -Y / v : 1e9, tz = dy > 1e-9 ? (m.H - Z) / dy : dy < -1e-9 ? -Z / dy : 1e9;
     let te = Math.min(tx, ty, tz), k = te === tx ? 0 : te === ty ? 2 : 1, free = false, sg = k === 0 ? (u > 0 ? -1 : 1) : k === 2 ? (v > 0 ? -1 : 1) : dy > 0 ? -1 : 1;
-    if (k === 2 && v < 0) {
+    if (m.hall ? (k === 2 && v < 0) || (k === 0 && Y + v * te < m.GY) : k === 2 && v < 0) {
       const hx = X + u * te, hz = Z + dy * te;
-      if (hole(m, hx, hz, cam)) { free = true; if (out && te < maxT && !(hx > m.d0 && hx < m.d1 && hz < 2.2 && m.open > 0.5)) out.glass = te; }
+      if (m.hall || hole(m, hx, hz, cam)) { free = true; if (out && te < maxT && !(k === 2 && doorway(m, hx, hz))) out.glass = te; }
     }
     let best = Math.min(te, maxT), hit = !free && te <= maxT;
     for (const s of m.sol) {
-      if (cam ? s.Z1 < 1.3 : s.door) continue;
+      if (cam ? s.Z1 < 1.3 || s.glass : s.door) continue;
       let a = t0, c = best, ax = -1, g = 0;
       const sl = (o, d, lo, hi, i) => {
         if (Math.abs(d) < 1e-9) return o >= lo && o <= hi;
@@ -128,6 +147,11 @@ export function roomSight(x1, z1, x2, z2) {
   if (a === b) return true;
   const out = (m, x, z, tx, tz) => {
     const [X, Y] = toLocal(m, x, z), [U, V] = toLocal(m, tx, tz);
+    if (m.hall) {
+      // 从哪一面出去的：正面、两边前半截是玻璃
+      const u = U - X, v = V - Y, f = Math.min(u > 0 ? (m.sw - X) / u : u < 0 ? -X / u : 9, v > 0 ? (m.D - Y) / v : v < 0 ? -Y / v : 9), g = f + 0.4 / (Math.hypot(u, v) || 1);
+      return Y + v * f < m.GY ? toWorld(m, X + u * g, Y + v * g) : null;
+    }
     if (V >= -0.05) return null;
     const f = Y / (Y - V), c = X + (U - X) * f;
     return c > m.w0 && c < m.w1 ? toWorld(m, c + (U - X) * 0.02, -0.4) : null;
@@ -144,6 +168,12 @@ export function roomRoute(x, z, tx, tz) {
   const a = roomOf(x, z), b = roomOf(tx, tz);
   if (a === b || (a && a.home) || (b && b.home)) return null;
   const m = a || b, c = (m.d0 + m.d1) / 2, [X, Y] = toLocal(m, x, z), off = Math.abs(X - c);
+  if (m.hall) {
+    // 中间有转盘：从旁边绕
+    const s = c + (X > c ? 3.75 : -3.75);
+    if (a) return toWorld(m, Y > 6.6 ? s : c, Y > 11.9 ? 11.5 : Y > 6.6 ? 6.2 : Y > 1.35 || (Y > 0.75 && off > 0.25) ? 1.15 : -1.3);
+    return toWorld(m, c, Y < -1.6 || (Y < 0 && off > 0.3) ? -1.1 : 1.6);
+  }
   if (a) return toWorld(m, c, Y > 1.35 || (Y > 0.75 && off > 0.25) ? 1.15 : -1.2);
   return toWorld(m, c, Y < -1.5 || (Y < 0 && off > 0.3) ? -1.0 : 1.4);
 }

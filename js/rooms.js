@@ -14,6 +14,35 @@ const ON = 15, OFF = 21, SLOTS = 4, W0 = 6.6, LMAX = 16;
 const CELL = k => k === 26 ? [0, 3280] : [(k % 3) * 1024, Math.floor(k / 3) * 512];
 
 // ---------- 房间的着色器 ----------
+// 十几种表面：木板、砖、瓷砖、大理石……按米画花纹。名车馆的大厅也用这一套（q 平面坐标、a 一个像素多大、k 哪一种，改 c 和 rough）
+export const SURF_FN = `float grain(vec2 q){ return 0.5 * vn(q) + 0.3 * vn(q * 2.03 + 7.1) + 0.2 * vn(q * 4.1 + 3.7); }
+float ramp_(float f, float a, float b, float k){ return mix(1.0, mix(a, b, clamp((f - 0.3) / 0.4, 0.0, 1.0)), k); }
+// 砖缝、板缝：x 是缝（0..1），y 是这一块的随机数
+vec2 brick(vec2 q, vec2 s, float off, float mort, float a){
+  float r = floor(q.y / s.y); q.x += off * s.x * mod(r, 2.0);
+  vec2 c = vec2(floor(q.x / s.x), r), f = q - c * s, e = min(f, s - f);
+  float m = 1.0 - smoothstep(mort - a * 0.6, mort + a * 0.6, min(e.x, e.y));
+  return vec2(m * clamp(mort * 2.6 / max(a, 1e-4), 0.0, 1.0), h21(c * 0.37 + 3.1));
+}
+`;
+export const SURF = `  #define FADE(f) clamp(1.5 - a * (f) * 1.6, 0.0, 1.0)
+  if (k < 0.5) { }
+  else if (k < 1.5) rough = 0.18;
+  else if (k < 2.5) rough = 0.32;
+  else if (k < 3.5) rough = 0.03;
+  else if (k < 4.5) { c *= ramp_(grain(q * vec2(3.0, 40.0)), 0.7, 1.2, FADE(40.0)); rough = 0.4; }
+  else if (k < 5.5) { vec2 b = brick(q, vec2(1.4, 0.13), 0.37, 0.004, a); c = mix(c * mix(1.0, 0.72, b.y) * ramp_(grain(q * vec2(2.0, 34.0) + b.y * 9.0), 0.78, 1.18, FADE(34.0)), vec3(0.023, 0.010, 0.005), b.x); rough = 0.35; }
+  else if (k < 6.5) { vec2 b = brick(q, vec2(0.16, 9.0), 0.0, 0.004, a); c = mix(c * mix(1.0, 0.86, b.y) * ramp_(grain(q * vec2(30.0, 1.6) + b.y * 9.0), 0.78, 1.16, FADE(30.0)), vec3(0.023, 0.010, 0.005), b.x); rough = 0.5; }
+  else if (k < 7.5) { vec2 b = brick(q, vec2(0.24, 0.076), 0.5, 0.009, a); c = mix(c * mix(1.0, 0.7, b.y) * ramp_(grain(q * 5.0), 0.8, 1.15, 1.0), vec3(0.32, 0.29, 0.25), b.x); rough = 0.85; }
+  else if (k < 8.5) { vec2 b = brick(q, vec2(0.2, 0.1), 0.5, 0.004, a); c = mix(c * mix(1.0, 0.96, b.y), vec3(0.434, 0.434, 0.402), b.x); rough = 0.12; }
+  else if (k < 9.5) { vec2 b = brick(q, vec2(0.45), 0.0, 0.005, a); c = mix(c * mix(1.0, 0.95, b.y), vec3(0.254, 0.254, 0.238), b.x); rough = 0.2; }
+  else if (k < 10.5) { vec2 b = brick(q, vec2(0.9), 0.0, 0.004, a); c = mix(c * mix(1.0, 0.94, b.y), vec3(0.184, 0.178, 0.195), b.x) * ramp_(grain(q * 2.2), 0.88, 1.1, 1.0); rough = 0.12; }
+  else if (k < 11.5) { vec2 b = brick(q, vec2(0.6), 0.0, 0.012, a); c = mix(c * mix(1.0, 0.97, b.y), vec3(0.262, 0.262, 0.246), b.x); rough = 0.9; }
+  else if (k < 12.5) { vec2 f = q * 2.2, w = max(fwidth(f), 1e-4), e = 2.0 * (abs(fract((f - 0.5 * w) * 0.5) - 0.5) - abs(fract((f + 0.5 * w) * 0.5) - 0.5)) / w; c = mix(vec3(0.02, 0.02, 0.022), c, 0.5 + 0.5 * e.x * e.y); rough = 0.15; }
+  else if (k < 13.5) { c *= ramp_(grain(q * 60.0), 0.75, 1.2, FADE(60.0)); rough = 1.0; }
+  else if (k < 14.5) { c *= ramp_(grain(q * 1.3) * 0.7 + 0.3 * grain(q * 9.0), 0.72, 1.12, 1.0); rough = 0.12; }
+  else if (k < 15.5) { c *= ramp_(grain(q * 3.0), 0.9, 1.06, 1.0); rough = 0.9; }
+`;
 const VERT = `
 #define FLATV flat varying
 attribute float aAnc; attribute vec4 aCol; attribute vec4 aLit; attribute vec2 aLm;
@@ -35,16 +64,7 @@ uniform float uLit; uniform float uNight; uniform vec3 uSkyH; uniform vec3 uCam;
 varying vec3 vP; varying vec3 vW; varying vec3 vC; varying vec3 vL; varying vec2 vLm; FLATV vec2 vK;
 ${NOISE}
 vec3 amb_;
-float grain(vec2 q){ return 0.5 * vn(q) + 0.3 * vn(q * 2.03 + 7.1) + 0.2 * vn(q * 4.1 + 3.7); }
-float ramp_(float f, float a, float b, float k){ return mix(1.0, mix(a, b, clamp((f - 0.3) / 0.4, 0.0, 1.0)), k); }
-// 砖缝、板缝：x 是缝（0..1），y 是这一块的随机数
-vec2 brick(vec2 q, vec2 s, float off, float mort, float a){
-  float r = floor(q.y / s.y); q.x += off * s.x * mod(r, 2.0);
-  vec2 c = vec2(floor(q.x / s.x), r), f = q - c * s, e = min(f, s - f);
-  float m = 1.0 - smoothstep(mort - a * 0.6, mort + a * 0.6, min(e.x, e.y));
-  return vec2(m * clamp(mort * 2.6 / max(a, 1e-4), 0.0, 1.0), h21(c * 0.37 + 3.1));
-}
-// 内景图里 c 的亮度换成画面上的亮度：和墙面着色器 interior() 最后一行一样
+${SURF_FN}// 内景图里 c 的亮度换成画面上的亮度：和墙面着色器 interior() 最后一行一样
 vec3 shade(vec3 c, float depth){
   return c * amb_ * mix(0.6, 0.12, depth / uSz.z) + c * vec3(1.0, 0.97, 0.92) * uLit * (1.0 + 1.5 * smoothstep(0.8, 1.0, min(c.r, min(c.g, c.b))));
 }
@@ -71,24 +91,7 @@ void main(){
   vec3 vw = normalize(vW - uCam), v = vec3(dot(vw.xz, uAx.xy), dot(vw.xz, uAx.zw), vw.y);
   vec2 q = an.z > 0.6 ? vP.xy : an.y > an.x ? vP.xz : vP.yz;
   float a = max(length(dFdx(q)), length(dFdy(q))), k = vK.x, rough = 0.65; vec3 c = vC;
-  #define FADE(f) clamp(1.5 - a * (f) * 1.6, 0.0, 1.0)
-  if (k < 0.5) { }
-  else if (k < 1.5) rough = 0.18;
-  else if (k < 2.5) rough = 0.32;
-  else if (k < 3.5) rough = 0.03;
-  else if (k < 4.5) { c *= ramp_(grain(q * vec2(3.0, 40.0)), 0.7, 1.2, FADE(40.0)); rough = 0.4; }
-  else if (k < 5.5) { vec2 b = brick(q, vec2(1.4, 0.13), 0.37, 0.004, a); c = mix(c * mix(1.0, 0.72, b.y) * ramp_(grain(q * vec2(2.0, 34.0) + b.y * 9.0), 0.78, 1.18, FADE(34.0)), vec3(0.023, 0.010, 0.005), b.x); rough = 0.35; }
-  else if (k < 6.5) { vec2 b = brick(q, vec2(0.16, 9.0), 0.0, 0.004, a); c = mix(c * mix(1.0, 0.86, b.y) * ramp_(grain(q * vec2(30.0, 1.6) + b.y * 9.0), 0.78, 1.16, FADE(30.0)), vec3(0.023, 0.010, 0.005), b.x); rough = 0.5; }
-  else if (k < 7.5) { vec2 b = brick(q, vec2(0.24, 0.076), 0.5, 0.009, a); c = mix(c * mix(1.0, 0.7, b.y) * ramp_(grain(q * 5.0), 0.8, 1.15, 1.0), vec3(0.32, 0.29, 0.25), b.x); rough = 0.85; }
-  else if (k < 8.5) { vec2 b = brick(q, vec2(0.2, 0.1), 0.5, 0.004, a); c = mix(c * mix(1.0, 0.96, b.y), vec3(0.434, 0.434, 0.402), b.x); rough = 0.12; }
-  else if (k < 9.5) { vec2 b = brick(q, vec2(0.45), 0.0, 0.005, a); c = mix(c * mix(1.0, 0.95, b.y), vec3(0.254, 0.254, 0.238), b.x); rough = 0.2; }
-  else if (k < 10.5) { vec2 b = brick(q, vec2(0.9), 0.0, 0.004, a); c = mix(c * mix(1.0, 0.94, b.y), vec3(0.184, 0.178, 0.195), b.x) * ramp_(grain(q * 2.2), 0.88, 1.1, 1.0); rough = 0.12; }
-  else if (k < 11.5) { vec2 b = brick(q, vec2(0.6), 0.0, 0.012, a); c = mix(c * mix(1.0, 0.97, b.y), vec3(0.262, 0.262, 0.246), b.x); rough = 0.9; }
-  else if (k < 12.5) { vec2 f = q * 2.2, w = max(fwidth(f), 1e-4), e = 2.0 * (abs(fract((f - 0.5 * w) * 0.5) - 0.5) - abs(fract((f + 0.5 * w) * 0.5) - 0.5)) / w; c = mix(vec3(0.02, 0.02, 0.022), c, 0.5 + 0.5 * e.x * e.y); rough = 0.15; }
-  else if (k < 13.5) { c *= ramp_(grain(q * 60.0), 0.75, 1.2, FADE(60.0)); rough = 1.0; }
-  else if (k < 14.5) { c *= ramp_(grain(q * 1.3) * 0.7 + 0.3 * grain(q * 9.0), 0.72, 1.12, 1.0); rough = 0.12; }
-  else if (k < 15.5) { c *= ramp_(grain(q * 3.0), 0.9, 1.06, 1.0); rough = 0.9; }
-  vec3 L = vK.y > 0.5 ? texture2D(uLm, vLm / uLmS).rgb : vL, col;
+${SURF}  vec3 L = vK.y > 0.5 ? texture2D(uLm, vLm / uLmS).rgb : vL, col;
   if (k > 15.5) { c = c * L.r * 12.0; c = mix(c, 0.6 + 0.4 * (1.0 - exp(-(c - 0.6) / 0.4)), step(0.6, c)); col = shade(c, vP.y); }
   else {
     L = L * L * L * ${LMAX.toFixed(1)};
@@ -126,7 +129,7 @@ const wipeMat = () => new T.ShaderMaterial({
   fragmentShader: 'void main(){ gl_FragColor = vec4(1.0); gl_FragDepth = 1.0; }',
 });
 // 橱窗玻璃：几乎看不见，斜着看时映出天空和街道
-const paneMat = () => {
+export const paneMat = () => {
   const m = patched('pane', `
 diffuseColor.rgb = vec3(0.004); rough_ = 0.05; metal_ = 0.1; lampK = 0.0;
 vec3 V_ = normalize(vWP - uCam);
@@ -222,7 +225,7 @@ export class Rooms {
     lm.instanceColor = new T.InstancedBufferAttribute(new Float32Array(SLOTS * 12), 3); lm.count = 0; lm.frustumCulled = false; lm.matrixAutoUpdate = false; lm.renderOrder = 2; lm.receiveShadow = true;
     scene.add(lm);
     // 屋里的人受到的光：每间 3×3 个点、六个方向
-    this.pd = new Uint8Array(18 * 12 * 4); this.pt = new T.DataTexture(this.pd, 18, 12, T.RGBAFormat); this.pt.minFilter = this.pt.magFilter = T.LinearFilter; this.pt.needsUpdate = true;
+    this.pd = new Uint8Array(18 * 15 * 4); this.pt = new T.DataTexture(this.pd, 18, 15, T.RGBAFormat); this.pt.minFilter = this.pt.magFilter = T.LinearFilter; this.pt.needsUpdate = true;
     U.uRoomP.value = this.pt;
     this.M = new T.Matrix4(); this.M2 = new T.Matrix4(); this.vA = new T.Vector3(); this.vB = new T.Vector3(); this.vC = new T.Vector3();
   }
@@ -376,7 +379,7 @@ export class Rooms {
     const was = this.cur, q = foot && ROOMS.length ? roomOf(p.x, p.z) : null;
     this.cur = q && p.y < q.base + 2.5 ? q : null;
     if (this.cur && this.cur !== was) { for (const L of [ROOMS, this.cur.b.rooms]) { L.splice(L.indexOf(this.cur), 1); L.unshift(this.cur); } }
-    this.in = damp(this.in, this.cur ? 1 : 0, this.cur ? 5 : 4, dt);
+    { const sm = this.cur && !this.cur.hall; this.in = damp(this.in, sm ? 1 : 0, sm ? 5 : 4, dt); }      // 小屋子里镜头拉近；名车馆够大，不用
     // 门：有人走近就开
     for (const S of this.slots) {
       const o = S.shop; if (!o) continue;

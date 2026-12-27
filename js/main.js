@@ -29,6 +29,7 @@ import { Shark } from './shark.js';
 import { Fleet, boatsReady } from './boats.js';
 import { Shop } from './shop.js';
 import { Staff } from './staff.js';
+import { Dealer } from './dealer.js';
 import { newBag, okBag } from './goods.js';
 import { Rooms } from './rooms.js';
 import { Arsenal, WEAPONS, newWeapons } from './weapons.js';
@@ -55,6 +56,7 @@ const ACH = {
   homeowner: '有家了：买下第一套房子', skyhigh: '云端：买下全城最高的那一层',
   florist: '移动花店：给路人送出十束花',
   robber: '不劳而获：打劫一家店',
+  owner: '提车：在名车馆买下一台车', hyper: '四十分之一：买下白虹',
 };
 const NEUTRAL = {
   mx: 0, my: 0, thr: 0, steer: 0, sprint: false, jump: false, hb: false, lookX: 0, lookY: 0,
@@ -106,6 +108,8 @@ function loadSave() {
         s.garage.owned = !!raw.garage.owned;
         if (Array.isArray(raw.garage.slots)) s.garage.slots = [...Array(clamp(raw.garage.slots.length, 3, 40)).keys()].map(i => okSlot(raw.garage.slots[i]));
         if (Array.isArray(raw.garage.lot)) s.garage.lot = raw.garage.lot.slice(0, 20).map(q => { const c = okSlot(q); return c && Object.assign(c, { fee: Number.isFinite(q.fee) ? q.fee : 400 }); }).filter(Boolean);
+        // 上次退出时停在外面的：有空车位就停进去，没有就放在拖车场，不收钱
+        if (Array.isArray(raw.garage.out)) s.garage.back = raw.garage.out.slice(0, 20).map(okSlot).filter(Boolean);
       }
       if (raw.prop) s.prop = okProp(raw.prop);
       if (raw.weapons && raw.weapons.own) {
@@ -168,7 +172,7 @@ function boot(hot) {
   scene.add(sun, sun.target);
   const skyM = skyMat();
   const sky = new T.Mesh(new T.SphereGeometry(1500, 32, 16), skyM);
-  sky.frustumCulled = false; sky.renderOrder = -10;
+  sky.frustumCulled = false; sky.renderOrder = -10; sky.name = 'sky';
   scene.add(sky);
   // 环境反射：把当前天空渲染成预滤波的环境贴图，车漆、玻璃、湿路面都反射它；天色变了就重新生成
   const pmrem = new T.PMREMGenerator(renderer);
@@ -275,6 +279,7 @@ function boot(hot) {
     try {
       const o = {};
       for (const k of SAVE_KEYS) o[k] = G.save[k];
+      o.garage = Object.assign({}, G.save.garage, { out: G.garage.outside() });      // 停在外面的自家车也记下来
       localStorage.setItem(KEY, JSON.stringify(o));
     } catch (e) { /* 存储不可用时不保存 */ }
   };
@@ -728,6 +733,7 @@ function boot(hot) {
       G.garage.update(dt, ctl);
       G.shop.update(dt, ctl, st);
       G.estate.update(dt, ctl);
+      G.dealer.update(dt, ctl);
       // 快喷车行：喷漆、修车、清通缉（接任务的提示优先）
       const gz = W.places.garage, p = G.playerPos;
       if (G.playerCar && !G.claimed && !G.hud.talking && d2(p.x, p.z, gz.x, gz.z) < gz.r * gz.r) {
@@ -819,6 +825,7 @@ function boot(hot) {
     G.people.render(G.chars, camera);
     G.arms.render(dt);
     G.rooms.view(dt, camera);
+    G.dealer.view(dt, camera);
     G.fx.update(dt);
     W.animate(dt, G.clock);
     sky.position.copy(cp);
@@ -1085,7 +1092,10 @@ function boot(hot) {
   G.rooms = new Rooms(G, scene, W);
   G.rooms.staff = new Staff(G);
   G.estate = new Estate(G); G.garage.fit();
+  for (const s of G.save.garage.back || []) G.garage.keep(s, 0);
+  delete G.save.garage.back;
   G.shop = new Shop(G);
+  G.dealer = new Dealer(G, scene, W, q.shadows);
 
   const isTouchUI = () => document.body.classList.contains('touch');
   // 标题画面：用镜头平移把起点放到面板以外的可见区域中央，开始游戏后慢慢回正
@@ -1169,6 +1179,7 @@ function boot(hot) {
       ftAcc = 0; ftN = 0;
     }
     cullChunks(camera.position, scene.fog.far);
+    G.dealer.mirror(renderer, scene, camera);
     renderer.render(scene, camera);
   };
   // 预热：第一次画到某种材质、模型、贴图时，显卡要现编译、现上传，画面会顿一下。
@@ -1184,7 +1195,8 @@ function boot(hot) {
       const F = villaFrame(v), at = (a, b, c, d) => { const p = F.W(a, b), q = F.W(c, d); V.push([p[0], v.y + 4, p[1], q[0], v.y + 2, q[1]]); };
       at(-12, v.end + 6, 0, v.end - 12); at(8, -12, 0, 8);
     }
-    renderer.setViewport(0, 0, 64, 36); G.rooms.warm(true); G.fleet.warm(true);
+    V.push([24, 3, 238, 42, 3, 218]);      // 名车馆门口
+    renderer.setViewport(0, 0, 64, 36); G.rooms.warm(true); G.fleet.warm(true); G.dealer.warm(true);
     G.shark.mesh.visible = true; G.shark.mesh.position.set(-90, 1, 270);
     for (const [x, y, z, lx, ly, lz] of V) {
       camera.position.set(x, y, z); camera.lookAt(lx, ly, lz);
@@ -1195,13 +1207,13 @@ function boot(hot) {
       cullChunks(camera.position, scene.fog.far);
       renderer.render(scene, camera);
     }
-    renderer.setViewport(0, 0, innerWidth, innerHeight); G.rooms.warm(false); G.fleet.warm(false);
+    renderer.setViewport(0, 0, innerWidth, innerHeight); G.rooms.warm(false); G.fleet.warm(false); G.dealer.warm(false);
     camera.position.copy(p0); camera.quaternion.copy(q0);
     G.shark.reset();
     G.focus.x = f0.x; G.focus.z = f0.z; applySky();
   };
   warmUp();
-  G.rooms.load();      // 店铺的房间在后台载入
+  G.rooms.load(); G.dealer.load();      // 店铺的房间、名车馆在后台载入
   // 还没出现过的车型趁空闲先建好模型，免得路上第一次遇到时卡一下
   const rest = Object.keys(VT), prep = () => { const k = rest.pop(); if (k) { carModel(k, VT[k]); setTimeout(prep, 250); } };
   setTimeout(prep, 1200);

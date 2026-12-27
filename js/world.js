@@ -19,6 +19,7 @@ import { buildSea } from './coast.js';
 import { layoutHills, buildHills } from './hills.js';
 import { layoutFreeway, buildFreeway, deckAt, deckRay } from './freeway.js';
 import { ROOMS, HOME, NRM, inHome, roomCircle, roomRay, roomSight, roomFloor } from './indoor.js';
+import { siteDealer } from './dealersite.js';
 import { siteHomes } from './homesite.js';
 import { layoutChannel, buildChannel, channelGround, chanH, BRIDGES, ACCESS, MOUTH } from './channel.js';
 const T = window.THREE;
@@ -547,6 +548,7 @@ export function layout() {
   B('rib', gx, gz, 16, 12, 6, 0x6f7f8c);
   L.signs.push({ text: '车库', sub: '存车 · 3 个车位', x: bg.x1 + 0.06, y: 5.1, z: gz, w: 6.4, h: 1.6, ry: Math.PI / 2, bg: '#10202b', fg: '#ffcf4a' });
   siteHomes(L, col);
+  siteDealer(L, col, palm);
   L.places.lockup = { x: bg.bx1 + 0.5, z: gz, r: 5.5, door: { x: bg.x1, z: gz }, spawn: { x: bg.bx1 + 1.5, z: gz, h: 0 } };
   // 车库门口、车行门口不停别的车
   L.parking = L.parking.filter(sp => !(Math.abs(sp.x - (bg.bx1 + 1.5)) < 6 && Math.abs(sp.z - gz) < 9));
@@ -891,7 +893,7 @@ function signTexture(s) {
 
 // 路灯光照图：每盏灯按真实的照度衰减（离灯脚越远越暗，大约是 h / (h² + r²)^1.5），
 // 沿道路方向拉长一些（路灯的配光把光往路上打）。图里的数值是线性光强。
-function lampLightMap(lamps, fronts) {
+function lampLightMap(lamps, fronts, glows) {
   const x0 = -236, z0 = BOUNDS.z0 - 20, w = BOUNDS.x1 + 20 - x0, d = 1140 - z0, R = 2048;
   const cv = document.createElement('canvas');
   cv.width = cv.height = R;
@@ -924,6 +926,12 @@ function lampLightMap(lamps, fronts) {
     g.setTransform(1, 0, 0, 1, (lx - x0) * sx, (lz - z0) * sz); g.scale(11 * sx, 11 * sz);
     const gr = g.createRadialGradient(0, 0, 0, 0, 0, 1);
     for (const [t, e] of [[0, 0.95], [0.1, 0.72], [0.28, 0.4], [0.6, 0.12], [1, 0]]) gr.addColorStop(t, `rgba(255,214,150,${e})`);
+    g.fillStyle = gr; g.fillRect(-1, -1, 2, 2);
+  }
+  for (const o of glows) {
+    g.setTransform(1, 0, 0, 1, (o.x - x0) * sx, (o.z - z0) * sz); g.scale(o.rx * sx, o.rz * sz);
+    const gr = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+    for (const [t, e] of [[0, 1], [0.35, 0.86], [0.7, 0.36], [1, 0]]) gr.addColorStop(t, `rgba(${o.c},${(e * o.k).toFixed(3)})`);
     g.fillStyle = gr; g.fillRect(-1, -1, 2, 2);
   }
   // 店里的灯光透过橱窗洒在门前的人行道上：咖啡馆、面馆、书店……偏暖，便利店、药房……偏冷
@@ -999,7 +1007,7 @@ export function buildWorld(scene, quality) {
   // 灯头的光晕（夜里才看得见，正对镜头）
   inst(scene, new T.PlaneGeometry(1, 1), haloMat(), L.lamps.map(l => ({ x: l.x + l.dx * 1.6, y: l.y || 0, z: l.z + l.dz * 1.6, c: 0xffd9a8 })), (o, l) => { o.position.set(l.x, l.y + 6.2, l.z); o.scale.set(4.2, 4.2, 4.2); }, false, false);
   // 路灯照到地面、墙脚的光：画在一张俯视图上，地面和墙的着色器去查
-  lampLightMap(L.lamps, det.fronts);
+  lampLightMap(L.lamps, det.fronts, L.glows);
 
   // 遮阳伞
   inst(scene, new T.CylinderGeometry(0.05, 0.05, 2.4, 5).translate(0, 1.2, 0), std(0xeeeeee, 0.6), L.umbrellas.map(u => ({ x: u.x, y: u.y, z: u.z })), (o, u) => o.position.set(u.x, u.y, u.z), false, false);
@@ -1164,7 +1172,7 @@ export function buildWorld(scene, quality) {
     S.box(t.x, t.top + 0.4, t.z, Math.min(t.w * 0.9, 22), 0.4, 0.6, 0x2b2f36);
   }
   // 住宅楼的门头、车位牌
-  for (const p of L.porch) S.box(p.x, p.y + p.h / 2, p.z, p.w, p.h, p.d, p.c);
+  for (const p of L.porch) S.box(p.x, p.y + p.h / 2, p.z, p.w, p.h, p.d, p.c, p.e || 0);
   const statics = new T.Mesh(S.build(), vcMat('static'));
   statics.castShadow = true; statics.receiveShadow = true;
   scene.add(statics);
