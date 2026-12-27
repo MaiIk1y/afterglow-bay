@@ -80,12 +80,13 @@ export function layoutHills(L, net, col) {
   {
     const n = node('WV'), y = n.y;
     const x1 = n.bulb.x - n.bulb.r + 1, cz = n.bulb.z;
-    const dk = { x0: x1 - 16, z0: cz - 6, x1, z1: cz + 6, y: y + 0.35, wood: true };
-    H.decks.push(dk);
+    const dk = { x0: x1 - 16, z0: cz - 6, x1, z1: cz + 6, y: y + 0.10, wood: true };
+    H.decks.push(dk); H.pads.push({ x0: dk.x0, z0: dk.z0, x1: dk.x1, z1: dk.z1, y: dk.y + 0.06 });
     H.view = { x: (dk.x0 + dk.x1) / 2, z: cz, y };
     plats.push({ x0: dk.x0 - 2, z0: dk.z0 - 2, x1: dk.x1 + 2, z1: dk.z1 + 2, y: y - 0.05, blend: 10 });
     reserve(dk, 4);
-    col(dk.x0, dk.z0, dk.x1, dk.z1, y + 0.4, y - 1);
+    // 口上一排木桩：人走得过去，车开不上来
+    for (let q = -4.8; q < 5; q += 2.4) { L.props.push({ x: dk.x1 - 0.2, y, z: cz + q, w: 0.24, h: 0.85, d: 0.24, c: 0x6a5138 }); col(dk.x1 - 0.32, cz + q - 0.12, dk.x1 - 0.08, cz + q + 0.12, y + 0.85, y - 1); }
     // 三面栏杆
     for (let x = dk.x0 + 1; x < dk.x1 - 0.5; x += 2) { H.rails.push({ x, z: dk.z0 + 0.1, y: dk.y, ry: 0, len: 2 }); H.rails.push({ x, z: dk.z1 - 0.1, y: dk.y, ry: 0, len: 2 }); }
     for (let z = dk.z0 + 1; z < dk.z1 - 0.5; z += 2) H.rails.push({ x: dk.x0 + 0.1, z, y: dk.y, ry: Math.PI / 2, len: 2 });
@@ -96,7 +97,7 @@ export function layoutHills(L, net, col) {
     H.benches.push({ x: dk.x0 + 6, z: cz, y: dk.y, ry: Math.PI / 2 });
     L.signs.push({ text: '望海台', sub: 'SEA VIEW POINT', x: dk.x1 - 0.5, y: dk.y + 2.2, z: dk.z0 - 0.9, w: 3.2, h: 1.1, ry: 0, bg: '#3a2a1c', fg: '#f4e9d0' });
     L.places.viewpoint = { x: H.view.x, z: cz, y };
-    L.places.lookout = { x: dk.x0 + 9, z: cz + 2, y: dk.y + 0.05, h: -Math.PI / 2 };      // 专车下客：站在平台上，面朝大海
+    L.places.lookout = { x: dk.x0 + 9, z: cz + 2, y: dk.y + 0.07, h: -Math.PI / 2 };      // 专车下客：站在平台上，面朝大海
     L.lamps.push({ x: dk.x1 + 1, z: dk.z0 - 1, y, dx: 0, dz: 1 }, { x: dk.x1 + 1, z: dk.z1 + 1, y, dx: 0, dz: -1 });
   }
 

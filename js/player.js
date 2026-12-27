@@ -479,7 +479,7 @@ export class CamRig {
     // 抬头瞄天上：镜头会低到地面，往前凑近一些，准星的方向不变
     if (ak > 0.3 && dy < -0.05) want = Math.min(want, Math.max(0.8, (ty - groundAt(tx + dx * want, tz + dz * want, false, ty) - 0.35) / -dy));
     let hit = rayHit(tx, ty, tz, dx, dy, dz, want + 0.35);
-    if (!car && AFLOAT.length) hit = Math.min(hit, boatRay(tx, ty, tz, dx, dy, dz, want + 0.35));
+    if (AFLOAT.length && (!car || car.isBoat)) hit = Math.min(hit, boatRay(tx, ty, tz, dx, dy, dz, want + 0.35, car));
     const d = hit < want + 0.35 ? Math.max(0.9, hit - 0.35) : want;
     this.cur = d < this.cur ? (ak > 0.05 ? damp(this.cur, d, 16, dt) : d) : damp(this.cur, d, 3.5 + 6 * ak, dt);
     if (this.cur > d && hit < want + 0.35) this.cur = d;

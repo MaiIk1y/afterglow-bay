@@ -161,7 +161,7 @@ export function dockBoxes(col) {
 const ROPES_ = [];
 export const RAIL = (() => {
   const P = DOCK_PILES.filter(p => p[4]), L = [];
-  for (const a of P) for (const b of P) { const dx = b[0] - a[0], dz = b[1] - a[1]; if (Math.abs(dz) < 0.05 && dx > 0.5 && dx < 7 && !P.some(c => Math.abs(c[1] - a[1]) < 0.05 && c[0] > a[0] + 0.1 && c[0] < b[0] - 0.1)) { L.push([a[0], a[1], b[0], b[1]]); ROPES_.push([a[0], a[1] - 0.04, b[0], a[1] + 0.04]); } else if (Math.abs(dx) < 0.05 && dz > 0.5 && dz < 7.2 && a[0] < -63) { L.push([a[0], a[1], b[0], b[1]]); ROPES_.push([a[0] - 0.04, a[1], a[0] + 0.04, b[1]]); } }
+  for (const a of P) for (const b of P) { const dx = b[0] - a[0], dz = b[1] - a[1]; if (Math.abs(dz) < 0.05 && dx > 0.5 && dx < 7 && !P.some(c => Math.abs(c[1] - a[1]) < 0.05 && c[0] > a[0] + 0.1 && c[0] < b[0] - 0.1)) { L.push([a[0], a[1], b[0], b[1]]); ROPES_.push([a[0], a[1] - 0.04, b[0], a[1] + 0.04]); } else if (Math.abs(dx) < 0.05 && dz > 0.5 && dz < 7.2 && Math.abs(a[0] + 63.8) < 0.05) { L.push([a[0], a[1], b[0], b[1]]); ROPES_.push([a[0] - 0.04, a[1], a[0] + 0.04, b[1]]); } }
   return L;
 })();
 
@@ -244,9 +244,10 @@ export function boatCircle(p, r, y, height = 1.6) {
   return hit;
 }
 // 镜头射线碰到船（舱室、头顶的甲板、船壳）：返回能走多远
-export function boatRay(x, y, z, dx, dy, dz, lim) {
+export function boatRay(x, y, z, dx, dy, dz, lim, own) {
   let best = lim;
   for (const b of AFLOAT) {
+    if (b === own) continue;
     const t = b.t, R = t.len / 2 + 3, rx = b.x - x, rz = b.z - z, al = rx * dx + rz * dz;
     if (!t.b || al < -R || al - R > best) continue;
     const s = Math.sin(b.h), c = Math.cos(b.h), q = toBoat(b, x, z), ox = q.x, oz = q.z, oy = y - b.y, ux = dx * c - dz * s, uz = dx * s + dz * c;

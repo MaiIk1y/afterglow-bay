@@ -13,7 +13,7 @@ import numpy as np
 
 # 材质：胶衣（亮）、哑光塑料、柚木甲板、深色玻璃、不锈钢、橡胶、灯、船壳（按高度分成防污漆、腰线、主色）、
 # 主色、副色、布（副色）、上清漆的木头、普通布料、仪表屏幕、碳纤维 / 黑亮漆、集装箱（波纹铁皮）、池水
-GEL, MATT, TEAK, GLASS, CHROME, RUB, LIGHT, HULL, PA, PB, CLOTH, WOOD, FAB, SCREEN, CARB, CONT, WATER = range(17)
+GEL, MATT, TEAK, GLASS, CHROME, RUB, LIGHT, HULL, PA, PB, CLOTH, WOOD, FAB, SCREEN, CARB, CONT, WATER, CLEAR = range(18)
 WHITE, OFF, GREY, DARK, BLACK, TAN = 0xf4f4f0, 0xe6e4dc, 0x9aa0a4, 0x3a3e44, 0x17181a, 0xc9b088
 
 
@@ -378,7 +378,37 @@ def tris(V, F):
     return T
 
 
-def bake(m, mx=0.6, rays=36, dmax=2.4, sea=True):
+def orient(m, k=26, rays=14, far=60.0, log=None):
+    """游戏里只画朝外的一面。每个部件抽一些点，往正反两面各打一把射线，看哪一面露在外头（射线能飞出去）：
+    反了就整个翻过来，两面都露着的薄片（挡风玻璃、帆、旗子）两面都画。"""
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+    AV, AF = [], []
+    for V, F, *_ in m.parts: o = len(AV); AV += [tuple(v) for v in V]; AF += [tuple(q + o for q in f) for f in F]
+    ray = BVHTree.FromPolygons(AV, AF).ray_cast; rng = np.random.default_rng(5); i = np.arange(rays) + 0.5; r = np.sqrt(i / rays); ph = i * 2.399963; H = np.stack([r * np.cos(ph), r * np.sin(ph), np.sqrt(1 - r * r)], 1); out = []
+    for V, F, c, mt, sm in m.parts:
+        T = np.array([(V[f[a]], V[f[b]], V[f[d]]) for f, (a, b, d) in tris(V, F)]) if len(F) else np.zeros((0, 3, 3))
+        if not len(T): continue
+        g = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); ar = np.linalg.norm(g, axis=1); ok = ar > 1e-10
+        # 三角形的朝向按面自己的绕向算（和 bake 里一样）
+        fn = np.array([sum((np.cross(V[f[q]] - V[f[0]], V[f[q + 1]] - V[f[0]]) for q in range(1, len(f) - 1)), np.zeros(3)) for f, _ in tris(V, F)]); s = np.sign((g * fn).sum(1)); s[s == 0] = 1; g = g * s[:, None]
+        if not ok.any(): continue
+        pick = rng.choice(len(T), k, p=ar * ok / (ar * ok).sum()); op = [0, 0]
+        for t in pick:
+            u, v = rng.random(2); u, v = (1 - u, 1 - v) if u + v > 1 else (u, v); p = T[t, 0] + u * (T[t, 1] - T[t, 0]) + v * (T[t, 2] - T[t, 0]); n = g[t] / ar[t]
+            h = np.array([1.0, 0, 0]) if abs(n[0]) < 0.7 else np.array([0, 1.0, 0]); a = np.cross(h, n); a /= np.linalg.norm(a); b = np.cross(n, a)
+            for sd, e in ((1, 0), (-1, 1)):
+                o = Vector(p + n * sd * 0.004)
+                for w in H @ np.stack([a, b, n * sd]): op[e] += ray(o, Vector(w), far)[3] is None
+        A, B = op[0] / (k * rays), op[1] / (k * rays); rev = [f[::-1] for f in F]; sheet = min(A, B) > 0.03 and min(A, B) > 0.10 * max(A, B)
+        if sheet: out += [(V, F, c, mt, sm), (V, rev, c, mt, sm)]
+        else: out.append((V, rev if B > A else F, c, mt, sm))
+        if log is not None and (sheet or B > A): log.append((mt, round(A, 2), round(B, 2), 'both' if sheet else 'flip', len(F), tuple(np.round(V.mean(0), 2))))
+    m.parts = out
+    return m
+
+
+def bake(m, mx=0.6, rays=36, dmax=2.4, sea=True, lift=0.012):
     """展开成三角形顶点：位置、法线（按夹角平滑）、颜色、材质、遮蔽。返回一组数组。"""
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
@@ -410,7 +440,7 @@ def bake(m, mx=0.6, rays=36, dmax=2.4, sea=True):
     P, N, C, M = map(np.array, (P, N, C, M)); ray = BVHTree.FromPolygons(AV, AF).ray_cast
     i = np.arange(rays) + 0.5; r = np.sqrt(i / rays); ph = i * 2.399963; H = np.stack([r * np.cos(ph), r * np.sin(ph), np.sqrt(1 - r * r)], 1); cache, ao = {}, np.ones(len(P)); cen = P.reshape(-1, 3, 3).mean(1)
     for k in range(len(P)):
-        n = N[k]; e = cen[k // 3] - P[k]; o = P[k] + e * min(0.25, 0.03 / (np.linalg.norm(e) + 1e-6)) + n * 0.012; q = (tuple(np.round(o * 60).astype(int)), tuple(np.round(n * 6).astype(int)))
+        n = N[k]; e = cen[k // 3] - P[k]; o = P[k] + e * min(0.25, 0.03 / (np.linalg.norm(e) + 1e-6)) + n * lift; q = (tuple(np.round(o * 60).astype(int)), tuple(np.round(n * 6).astype(int)))
         if q not in cache:
             h = np.array([1.0, 0, 0]) if abs(n[0]) < 0.7 else np.array([0, 1.0, 0]); t = np.cross(h, n); t /= np.linalg.norm(t); W = H @ np.stack([t, np.cross(n, t), n]); occ, ov = 0.0, Vector(o)
             for w in W:

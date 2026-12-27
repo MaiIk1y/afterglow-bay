@@ -12,7 +12,7 @@ import boats
 from boatkit import *
 
 PAINT = {HULL: 0x16324a, PA: 0xe8502a, PB: 0xe8502a, CLOTH: 0x1f3a5a}
-ROUGH = {GEL: 0.15, MATT: 0.7, TEAK: 0.75, GLASS: 0.03, CHROME: 0.12, RUB: 0.8, HULL: 0.15, PA: 0.12, PB: 0.2, CLOTH: 0.95, WOOD: 0.15, FAB: 0.85, CARB: 0.12}
+ROUGH = {GEL: 0.15, MATT: 0.7, TEAK: 0.75, GLASS: 0.03, CLEAR: 0.03, CHROME: 0.12, RUB: 0.8, HULL: 0.15, PA: 0.12, PB: 0.2, CLOTH: 0.95, WOOD: 0.15, FAB: 0.85, CARB: 0.12}
 
 
 def scene(name, view, lod=0, w=800, h=450, spp=14):
@@ -25,6 +25,7 @@ def scene(name, view, lod=0, w=800, h=450, spp=14):
             if mt == CHROME: b.inputs['Metallic'].default_value = 1
             if mt in (LIGHT, SCREEN): b.inputs['Emission Color'].default_value = col; b.inputs['Emission Strength'].default_value = 2
             if mt in (GEL, HULL, PA): b.inputs['Coat Weight'].default_value = 0.6
+            if mt == CLEAR: b.inputs['Alpha'].default_value = 0.35
             mats[k] = q
         me = bpy.data.meshes.new('x'); me.from_pydata([(x, -z, y) for x, y, z in V], [], F); me.materials.append(mats[k]); me.validate(); me.update()
         for p in me.polygons: p.use_smooth = True

@@ -492,7 +492,7 @@ function sit(ch, A, t, s) {
   eul(L, p0, 0, 0); for (let q = 0; q < 9; q++) R[q] = L[q];
   chest.p = -rk + 0.03 + 0.008 * br; chest.y = 0; chest.r = 0;
   spineTo(p0, 0, 0, chest);
-  const st = s.steer || 0, look = s.wheel ? clamp(st * 0.35, -0.4, 0.4) : 0.35 * sm(0.4, 0.9, abs(sin(t * 0.13 + A.seed * 9))) * Math.sign(sin(t * 0.13 + A.seed * 9));
+  const st = s.steer || 0, look = s.wheel ? clamp(-st * 0.35, -0.4, 0.4) : 0.35 * sm(0.4, 0.9, abs(sin(t * 0.13 + A.seed * 9))) * Math.sign(sin(t * 0.13 + A.seed * 9));
   face(BI.neck, BI.spine3, chest.p * 0.45, look * 0.4, 0);
   face(BI.head, BI.neck, 0.03, look, 0);
   for (const sd of [1, -1]) {
@@ -511,7 +511,7 @@ function arms(s, st) {
     const o = sd > 0 ? BI.clavL : BI.clavR;
     turn(o, BI.spine3, 0, 0, 0); hang(o + 1, o);
     if (s.wheel) {
-      const [wx, wy, wz, tl] = s.wheel, a0 = s.ride ? 0 : 0.32, a = (sd > 0 ? a0 : PI - a0) - clamp(st * 1.15, -0.85, 0.85) * (s.ride ? 0.4 : 1), r = (s.r || 0.185) / s.hs;
+      const [wx, wy, wz, tl] = s.wheel, a0 = s.ride ? 0 : 0.32, a = (sd > 0 ? a0 : PI - a0) + (s.ride ? 0 : clamp(st * 1.15, -0.85, 0.85)), r = (s.r || 0.185) / s.hs;
       const cu = cos(tl), su = sin(tl), ca = cos(a) * r, sa = sin(a) * r;
       // 握的位置，再退到手腕
       const gx = wx + ca, gy = wy + sa * cu, gz = wz + sa * su;
@@ -623,7 +623,7 @@ export function poseChar(ch, body, data, off, t, dt) {
     s.wheel = null;
     if (sd > 0) {
       const c = D ? D.c : [st.x, st.y + 0.38, st.z + 0.42];
-      wheel_[0] = 0; wheel_[1] = (c[1] - y) / hs; wheel_[2] = (c[2] - (D && !bt ? body0(car).z : st.z)) / hs; wheel_[3] = D ? D.tilt : 0.44;
+      wheel_[0] = bt ? (c[0] - x) / hs : 0; wheel_[1] = (c[1] - y) / hs; wheel_[2] = (c[2] - (D && !bt ? body0(car).z : st.z)) / hs; wheel_[3] = D ? D.tilt : 0.44;
       s.wheel = wheel_;
     }
     if (bt && bt.stand) {

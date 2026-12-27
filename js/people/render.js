@@ -347,6 +347,8 @@ export class People {
       let d = 5;
       if (cam) {
         bs.center.set(o.x, (o.y || 0) + 1, o.z); bs.radius = 5;
+        // 大船的驾驶台离船的中心很远：按人坐的地方算
+        if (seated && o.isBoat && o.t.seat) { const st = o.t.seat, s = Math.sin(o.h), c = Math.cos(o.h); bs.center.set(o.x + st.x * c + st.z * s, o.y + st.y + 0.4, o.z - st.x * s + st.z * c); bs.radius = 2.2; }
         d = cam.position.distanceTo(bs.center);
         if (d > 170 || !fr.intersectsSphere(bs)) continue;
         d *= zoom;
