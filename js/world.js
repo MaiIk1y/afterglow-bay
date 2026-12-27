@@ -18,7 +18,8 @@ import { QUAY_D, QZ, QX, BEACH, beachH, seaY, overSea, waterAt } from './sea.js'
 import { buildSea } from './coast.js';
 import { layoutHills, buildHills } from './hills.js';
 import { layoutFreeway, buildFreeway, deckAt, deckRay } from './freeway.js';
-import { ROOMS, NRM, roomCircle, roomRay, roomSight, roomFloor } from './indoor.js';
+import { ROOMS, HOME, NRM, inHome, roomCircle, roomRay, roomSight, roomFloor } from './indoor.js';
+import { siteHomes } from './homesite.js';
 import { layoutChannel, buildChannel, channelGround, chanH, BRIDGES, ACCESS, MOUTH } from './channel.js';
 const T = window.THREE;
 
@@ -545,6 +546,7 @@ export function layout() {
   const gx = bg.x1 - 8, gz = bg.z0 + 7;
   B('rib', gx, gz, 16, 12, 6, 0x6f7f8c);
   L.signs.push({ text: '车库', sub: '存车 · 3 个车位', x: bg.x1 + 0.06, y: 5.1, z: gz, w: 6.4, h: 1.6, ry: Math.PI / 2, bg: '#10202b', fg: '#ffcf4a' });
+  siteHomes(L, col);
   L.places.lockup = { x: bg.bx1 + 0.5, z: gz, r: 5.5, door: { x: bg.x1, z: gz }, spawn: { x: bg.bx1 + 1.5, z: gz, h: 0 } };
   // 车库门口、车行门口不停别的车
   L.parking = L.parking.filter(sp => !(Math.abs(sp.x - (bg.bx1 + 1.5)) < 6 && Math.abs(sp.z - gz) < 9));
@@ -605,6 +607,10 @@ const HIT = { nx: 0, nz: 0, pen: 0 };
 
 // 圆形与建筑 AABB 的碰撞，直接修改 p.x/p.z；返回最大穿透的法线
 export function collideCircle(p, r, y = 0, ht = 1.6) {
+  if (HOME.o && inHome(p.x, p.z, y, 0.5)) {
+    const q = roomCircle(HOME, p, r, y);
+    if (q >= 0) { if (q > 0) { HIT.nx = NRM.nx; HIT.nz = NRM.nz; HIT.pen = q; return HIT; } return null; }
+  }
   const list = grid.query(p.x - r, p.z - r, p.x + r, p.z + r, tmpList);
   let best = 0;
   for (let i = 0; i < list.length; i++) {
@@ -690,6 +696,7 @@ export function wallBetween(x1, z1, x2, z2, y) {
 }
 // 相机射线：返回最近命中距离
 export function rayHit(ox, oy, oz, dx, dy, dz, maxT) {
+  if (HOME.o && inHome(ox, oz, oy)) { const q = roomRay(HOME, ox, oy, oz, dx, dy, dz, maxT, true, null); if (q >= 0) return q; }
   const ex = ox + dx * maxT, ez = oz + dz * maxT;
   const list = grid.query(Math.min(ox, ex), Math.min(oz, ez), Math.max(ox, ex), Math.max(oz, ez), tmpList);
   // 高架桥的桥面板（相机在桥下时不要穿到桥面上去）
@@ -717,6 +724,12 @@ const near_ = [], RR = { nx: 0, ny: 0, nz: 0, glass: -1 };
 export function rayWorld(ox, oy, oz, dx, dy, dz, maxT, out) {
   let best = maxT;
   out.kind = ''; out.box = null; out.pane = -1; out.nx = -dx; out.ny = -dy; out.nz = -dz;
+  if (HOME.o && inHome(ox, oz, oy)) {
+    RR.glass = -1; const q = roomRay(HOME, ox, oy, oz, dx, dy, dz, maxT, false, RR);
+    if (RR.glass >= 0) out.pane = RR.glass;
+    RR.glass = -1;
+    if (q >= 0 && q < maxT) { out.kind = 'box'; out.box = HOME; out.nx = RR.nx; out.ny = RR.ny; out.nz = RR.nz; return q; }
+  }
   const seen = new Set(), SEG = 30;
   for (let s0 = 0; s0 < best; s0 += SEG) {
     const s1 = Math.min(best, s0 + SEG), xa = ox + dx * s0, za = oz + dz * s0, xb = ox + dx * s1, zb = oz + dz * s1;
@@ -964,6 +977,7 @@ export function buildWorld(scene, quality) {
     inst(scene, g, buildingMat(kind), list, (o, b) => { o.position.set(b.x, b.base, b.z); o.scale.set(b.w, b.h, b.d); }, true, true);
   }
   // 近处的立体店面、公寓大门
+  L.doors = det.doors;
   buildShops(scene, det.fronts, det.doors, hi);
   // 街道家具：垃圾桶、消防栓、长椅、计时器、信箱、报箱、候车亭
   W.street = buildStreet(scene, L, hi, b => grid.add(b));
@@ -1149,6 +1163,8 @@ export function buildWorld(scene, quality) {
     for (const sx of [-1, 1]) S.box(t.x + sx * Math.min(t.w * 0.35, 8), t.top + 0.6, t.z, 0.5, 1.2, 0.5, 0x2b2f36);
     S.box(t.x, t.top + 0.4, t.z, Math.min(t.w * 0.9, 22), 0.4, 0.6, 0x2b2f36);
   }
+  // 住宅楼的门头、车位牌
+  for (const p of L.porch) S.box(p.x, p.y + p.h / 2, p.z, p.w, p.h, p.d, p.c);
   const statics = new T.Mesh(S.build(), vcMat('static'));
   statics.castShadow = true; statics.receiveShadow = true;
   scene.add(statics);

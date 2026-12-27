@@ -5,7 +5,7 @@
 import { U, NOISE, shopMat, patched } from './materials.js';
 import { rayHit } from './world.js';
 import { SHOPS, ROOM_KEY, DIM, KIT, frontPt, doorAt, leafParts } from './shops.js';
-import { ROOMS, FLOOR, roomOf, toLocal, toWorld } from './indoor.js';
+import { ROOMS, HOME, FLOOR, roomOf, toLocal, toWorld } from './indoor.js';
 import { BOX0 } from './geo.js';
 import { clamp, damp, d2 } from './util.js';
 const T = window.THREE;
@@ -31,7 +31,7 @@ void main(){
 const FRAG = `
 #define FLATV flat varying
 uniform sampler2D uLm; uniform vec2 uLmS; uniform sampler2D uRooms; uniform vec2 uCell; uniform vec3 uSz; uniform vec4 uAx;
-uniform float uLit; uniform float uNight; uniform vec3 uSkyH; uniform vec3 uCam; uniform vec4 uCut; uniform vec4 uWin; uniform vec3 uSunL; uniform vec3 uSunC; uniform float uAwn;
+uniform float uLit; uniform float uNight; uniform vec3 uSkyH; uniform vec3 uCam; uniform vec4 uCut; uniform vec4 uWin; uniform vec4 uWinB; uniform vec4 uWinC; uniform vec3 uSunL; uniform vec3 uSunC; uniform float uAwn;
 varying vec3 vP; varying vec3 vW; varying vec3 vC; varying vec3 vL; varying vec2 vLm; FLATV vec2 vK;
 ${NOISE}
 vec3 amb_;
@@ -98,6 +98,8 @@ void main(){
     if (uSunL.y < -0.02) {
       float t = vP.y / -uSunL.y, x = vP.x + uSunL.x * t, z = vP.z + uSunL.z * t, w = 0.012 + 0.012 * t, nd = max(dot(n, uSunL), 0.0);
       float s = smoothstep(uWin.x - w, uWin.x + w, x) * (1.0 - smoothstep(uWin.y - w, uWin.y + w, x)) * smoothstep(uWin.z - w, uWin.z + w, z) * (1.0 - smoothstep(uWin.w - w, uWin.w + w, z + uAwn * uSunL.z / -uSunL.y));
+      #define PANE(W_) smoothstep(W_.x - w, W_.x + w, x) * (1.0 - smoothstep(W_.y - w, W_.y + w, x)) * smoothstep(W_.z - w, W_.z + w, z) * (1.0 - smoothstep(W_.w - w, W_.w + w, z))
+      if (uWinB.y > 0.0) s = max(s, max(PANE(uWinB), PANE(uWinC)));
       col += c * uSunC * (s * nd * 0.8);
     }
     if (rough < 0.55 || (k > 1.5 && k < 3.5)) {
@@ -200,7 +202,7 @@ export class Rooms {
       return o;
     });
     this.marks = this.shops.filter(o => o.key === 'gunshop'); this.marks.forEach((o, i) => { o.named = !this.marks.some((q, k) => k < i && q.named && d2(q.x, q.z, o.x, o.z) < 130 * 130); });      // 地图上标出来的：枪店
-    const rm = new T.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, side: T.BackSide, uniforms: { uS: { value: 1 }, uLm: { value: null }, uLmS: { value: new T.Vector2(1, 1) }, uRooms: U.uRooms, uCell: { value: new T.Vector2() }, uSz: { value: new T.Vector3(6.6, 3.4, 5.5) }, uAx: { value: new T.Vector4(1, 0, 0, 1) }, uLit: { value: 1 }, uNight: U.uNight, uSkyH: U.uSkyH, uCam: U.uCam, uCut: { value: new T.Vector4() }, uWin: { value: new T.Vector4() }, uSunL: { value: new T.Vector3(0, 1, 0) }, uSunC: U.uSunC, uAwn: { value: 0 } } });
+    const rm = new T.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, side: T.BackSide, uniforms: { uS: { value: 1 }, uLm: { value: null }, uLmS: { value: new T.Vector2(1, 1) }, uRooms: U.uRooms, uCell: { value: new T.Vector2() }, uSz: { value: new T.Vector3(6.6, 3.4, 5.5) }, uAx: { value: new T.Vector4(1, 0, 0, 1) }, uLit: { value: 1 }, uNight: U.uNight, uSkyH: U.uSkyH, uCam: U.uCam, uCut: { value: new T.Vector4() }, uWin: { value: new T.Vector4() }, uWinB: { value: new T.Vector4(-9, -9, 0, 0) }, uWinC: { value: new T.Vector4(-9, -9, 0, 0) }, uSunL: { value: new T.Vector3(0, 1, 0) }, uSunC: U.uSunC, uAwn: { value: 0 } } });
     const blank = new T.BufferGeometry();
     for (const [n, c, A] of [['position', 3, Int16Array], ['aAnc', 1, Int16Array], ['aCol', 4, Uint8Array], ['aLit', 4, Uint8Array], ['aLm', 2, Uint16Array]]) blank.setAttribute(n, new T.BufferAttribute(new A(c * 3), c, c === 4));
     this.blank = blank; this.quad = new T.PlaneGeometry(1, 1).translate(0.5, 0.5, 0);
@@ -288,12 +290,7 @@ export class Rooms {
     const sp = m.spot, near = (x, y) => { let b = null, bd = 1.3; for (const q of m.solid) if (q[6] !== null && q[5] > 0.6) { const dx = Math.max(q[0] - x, 0, x - q[1]), dy = Math.max(q[2] - y, 0, y - q[3]), d = Math.hypot(dx, dy); if (d < bd) { bd = d; b = q; } } return b ? b[6] : null; };
     const a = near(sp[0][0], sp[0][1]);
     o.clerk = [X(sp[0][0], a), sp[0][1], sp[0][2], sp[0][3]]; o.serve = [X(sp[1][0], a), sp[1][1]]; o.stand = sp[2].map(q => [X(q[0], null), q[1], q[2], q[3]]);
-    // 照在人身上的光
-    let av = 0; m.probe.forEach((v, i) => { if (i % 6 < 4) av += (v[0] + v[1] + v[2]) / 3 / 36; });
-    const pk = clamp(0.74 / av, 0.16, 1.15);
-    m.probe.forEach((v, i) => { const p = Math.floor(i / 6), d = i % 6, x = d * 3 + p % 3, y = S.i * 3 + Math.floor(p / 3), k = (y * 18 + x) * 4; for (let c = 0; c < 3; c++) this.pd[k + c] = Math.round(Math.cbrt(Math.min(1, v[c] * pk / LMAX)) * 255); this.pd[k + 3] = 255; });
-    this.pt.needsUpdate = true;
-    const R = U.uRoom.value, q = S.i * 12; R[q] = o.ox; R[q + 1] = o.oz; R[q + 2] = 1 / o.sw; R[q + 3] = 1 / o.D; R[q + 4] = o.ax; R[q + 5] = o.az; R[q + 6] = o.nx; R[q + 7] = o.nz; R[q + 8] = o.base; R[q + 9] = 1; R[q + 10] = 0; R[q + 11] = 1;
+    this.light(S, o, m);
     // 门扇：画的时候从街面那批里拿走
     S.leaf = leafParts(o.s, o.sw); KIT.open.add(o.f); KIT.dirty = true;
     const C = this.leaf.instanceColor.array, L = this.leafS.array;
@@ -301,6 +298,46 @@ export class Rooms {
     this.leaf.instanceColor.needsUpdate = this.leafS.needsUpdate = true; this.leaf.count = SLOTS * 4;
     ROOMS.push(o); (o.b.rooms || (o.b.rooms = [])).push(o);
     if (this.staff) this.staff.enter(S);
+  }
+  // 照在人身上的光
+  light(S, o, m) {
+    let av = 0; m.probe.forEach((v, i) => { if (i % 6 < 4) av += (v[0] + v[1] + v[2]) / 3 / 36; });
+    const pk = clamp(0.74 / av, 0.16, 1.15);
+    m.probe.forEach((v, i) => { const p = Math.floor(i / 6), d = i % 6, x = d * 3 + p % 3, y = S.i * 3 + Math.floor(p / 3), k = (y * 18 + x) * 4; for (let c = 0; c < 3; c++) this.pd[k + c] = Math.round(Math.cbrt(Math.min(1, v[c] * pk / LMAX)) * 255); this.pd[k + 3] = 255; });
+    this.pt.needsUpdate = true;
+    const R = U.uRoom.value, q = S.i * 12; R[q] = o.ox; R[q + 1] = o.oz; R[q + 2] = 1 / o.sw; R[q + 3] = 1 / o.D; R[q + 4] = o.ax; R[q + 5] = o.az; R[q + 6] = o.nx; R[q + 7] = o.nz; R[q + 8] = o.base; R[q + 9] = 1; R[q + 10] = 0; R[q + 11] = 1;
+  }
+
+  // ---------- 自己的家 ----------
+  async fetch(key) { if (!KINDS[key]) await loadKind(key); return KINDS[key]; }
+  // o：homes.js 里的一处房子（窗户那面墙的中点、朝向、楼层高）。整间屋子当普通模型画，窗外就是真的城市
+  goHome(o) {
+    for (const S of this.slots) if (S.shop) this.close(S);
+    const K = KINDS[o.key], m = K.m, S = this.slots[0], u = S.mat.uniforms;
+    Object.assign(o, { b: HOME, sw: m.W, D: m.D, H: m.H, d0: -9, d1: -9, w0: 0.05, w1: m.W - 0.05, hr: 0, open: 0, spot: m.spot, ox: o.cx - o.ax * m.W / 2, oz: o.cz - o.az * m.W / 2 });
+    S.shop = o; S.fade = 1; S.sunT = 0; o.slot = S;
+    const g = new T.BufferGeometry(); for (const k in K.room.g) g.setAttribute(k, K.room.g[k]); g.setIndex(new T.BufferAttribute(K.room.idx, 1));
+    S.geos = [g, null, null]; [S.room, S.disp, S.front].forEach((q, i) => { q.has = !i; }); S.room.geometry = g;
+    const B = this.M.makeBasis(this.vA.set(o.ax, 0, o.az), this.vB.set(0, 1, 0), this.vC.set(o.nx, 0, o.nz)); B.setPosition(o.ox, o.base + FLOOR, o.oz);
+    S.room.matrix.copy(B); S.room.matrixWorldNeedsUpdate = true;
+    S.panes.forEach((q, i) => { q.on = i === 0; }); const q0 = S.panes[0]; q0.matrix.copy(B).multiply(this.M2.set(m.W, 0, 0, 0, 0, m.H, 0, 0, 0, 0, -1, 0.05, 0, 0, 0, 1)); q0.matrixWorldNeedsUpdate = true;
+    const [cx, cy] = CELL(o.key === 'h_loft' ? 25 : 18), w = m.win;
+    u.uS.value = 1; u.uLm.value = K.lm; u.uLmS.value.set(m.lm[0], m.lm[1]); u.uCell.value.set(cx, cy); u.uSz.value.set(m.W, m.H, m.D); u.uAx.value.set(o.ax, o.az, o.nx, o.nz);
+    u.uCut.value.set(-9, -9, 0, 0); u.uAwn.value = 0; [u.uWin, u.uWinB, u.uWinC].forEach((v, i) => { if (w[i]) v.value.fromArray(w[i]); else v.value.set(-9, -9, 0, 0); });
+    const box = q => ({ X0: q[0], X1: q[1], Y0: q[2], Y1: q[3], Z0: q[4], Z1: q[5] });
+    o.sol = m.solid.map(box); o.sol.push({ X0: -0.5, X1: m.W + 0.5, Y0: -0.4, Y1: 0.17, Z0: 0, Z1: m.H, door: true });
+    this.light(S, o, m); ROOMS.push(o); this.homeOn = o; HOME.rooms[0] = o;
+    if (o.cut) { U.uHomeP.value.set(o.ox, o.oz, o.ax, o.az); U.uHomeQ.value.set(m.W, m.D, o.base, m.H); U.uHomeE.value = o.cut; }
+    const c = [toWorld(o, 0, 0), toWorld(o, m.W, m.D)]; Object.assign(HOME, { x0: Math.min(c[0][0], c[1][0]), x1: Math.max(c[0][0], c[1][0]), z0: Math.min(c[0][1], c[1][1]), z1: Math.max(c[0][1], c[1][1]), y0: o.base, h: o.base + m.H });
+  }
+  leaveHome() {
+    const o = this.homeOn; if (!o) return;
+    U.uHomeQ.value.x = 0;
+    const S = o.slot; ROOMS.splice(ROOMS.indexOf(o), 1); o.slot = null; S.shop = null; this.homeOn = null; this.cur = null; this.in = 0; U.uRoom.value[S.i * 12 + 11] = 0;
+    for (const q of [S.room, S.panes[0]]) q.visible = false;
+    S.room.geometry = this.blank; const g = S.geos[0]; for (const k of Object.keys(g.attributes)) g.deleteAttribute(k); g.dispose();
+    for (const k of ['uWinB', 'uWinC']) S.mat.uniforms[k].value.set(-9, -9, 0, 0);
+    const K = KINDS[o.key]; if (K) { K.lm.dispose(); delete KINDS[o.key]; }
   }
   close(S) {
     const o = S.shop;
@@ -318,6 +355,7 @@ export class Rooms {
 
   update(dt) {
     const G = this.G, p = G.playerPos, foot = !G.playerCar;
+    if (this.homeOn) { this.cur = roomOf(p.x, p.z) === this.homeOn ? this.homeOn : null; this.in = damp(this.in, 1, 5, dt); return; }
     this.t -= dt;
     if (this.t <= 0) {
       this.t = 0.2;
@@ -369,19 +407,20 @@ export class Rooms {
       S.mat.stencilWrite = !solid;
       for (const q of S.panes) q.visible = q.on && (solid || (front && S.fade >= 1));
       // 白天屋里没有外面亮；人进去以后眼睛适应了，看着就亮起来
-      const lit = (0.42 + 0.58 * night) * (1 - li) + li * (0.42 + 0.58 * night + 0.55 * day), m = S.mat.uniforms;
+      const lit = ((0.42 + 0.58 * night) * (1 - li) + li * (0.42 + 0.58 * night + 0.55 * day)) * (o.home ? 0.78 : 1), m = S.mat.uniforms;
       m.uLit.value = lit; u.uRoom.value[S.i * 12 + 9] = lit;
       // 太阳：换到局部坐标；对面楼挡没挡着，隔一会儿查一次
       const s = u.uSunDir.value;
       m.uSunL.value.set(s.x * o.ax + s.z * o.az, s.x * o.nx + s.z * o.nz, s.y);
-      if ((S.sunT = (S.sunT || 0) - dt) <= 0) { S.sunT = 1.5 + Math.random(); S.sun = m.uSunL.value.y < -0.02 && s.y > 0.02 && rayHit(o.ox + o.ax * o.sw / 2 - o.nx * 0.6, o.base + 1.6, o.oz + o.az * o.sw / 2 - o.nz * 0.6, s.x, s.y, s.z, 220) >= 219 ? 1 : 0; }
+      if ((S.sunT = (S.sunT || 0) - dt) <= 0) { S.sunT = 1.5 + Math.random(); S.sun = m.uSunL.value.y < -0.02 && s.y > 0.02 && rayHit(o.ox + o.ax * o.sw / 2 - o.nx * (o.home ? 1.6 : 0.6), o.base + 1.6, o.oz + o.az * o.sw / 2 - o.nz * 0.6, s.x, s.y, s.z, 220) >= 219 ? 1 : 0; }
       if (!S.sun) m.uSunL.value.y = 1;
+      if (o.home) continue;
       // 门扇转到的角度
       const e = o.open * o.open * (3 - 2 * o.open);
       if (S.ang !== e || S.angO !== o) { S.ang = e; S.angO = o; this.swing(S, o, e * 1.5); dirty = true; }
     }
     if (dirty) this.leaf.instanceMatrix.needsUpdate = true;
-    this.leaf.visible = this.slots.some(S => S.shop);
+    this.leaf.visible = !this.homeOn && this.slots.some(S => S.shop);
   }
   swing(S, o, th) {
     // 沿墙方向 A（along 增大）、朝外 N；合页在 along 小的那一边，往屋里开

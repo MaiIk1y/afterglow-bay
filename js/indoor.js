@@ -4,6 +4,13 @@
 //   d0 d1 门洞，w0 w1 hr 橱窗的左右和下沿；sol 家具 [{X0,X1,Y0,Y1,Z0,Z1}]；b 所在的那栋楼的碰撞盒（盒子的 rooms 里列着它）
 
 export const ROOMS = [];
+// 玩家正待着的家：不在街面上，摆在楼里真实的那一层。人在里面时，碰撞、镜头、子弹都只按这间屋子算
+export const HOME = { o: null, rooms: [null], x0: 0, x1: 0, z0: 0, z1: 0, h: 0, y0: 0 };
+export function inHome(x, z, y, pad = 0) {
+  const m = HOME.o; if (!m || y < m.base - 1 || y > m.base + m.H + 0.2) return false;
+  const dx = x - m.ox, dz = z - m.oz, X = dx * m.ax + dz * m.az, Y = dx * m.nx + dz * m.nz;
+  return X > -pad && X < m.sw + pad && Y > -pad && Y < m.D + pad;
+}
 export const FLOOR = 0.02;       // 屋里的地板比人行道高这么多
 const N = { nx: 0, nz: 0 };
 export const NRM = N;
@@ -117,6 +124,7 @@ export function roomSight(x1, z1, x2, z2) {
   if (!ROOMS.length) return null;
   const a = roomOf(x1, z1), b = roomOf(x2, z2);
   if (!a && !b) return null;
+  if ((a && a.home) || (b && b.home)) return a === b;      // 自己家里，外面的人看不见
   if (a === b) return true;
   const out = (m, x, z, tx, tz) => {
     const [X, Y] = toLocal(m, x, z), [U, V] = toLocal(m, tx, tz);
@@ -134,7 +142,7 @@ export function roomSight(x1, z1, x2, z2) {
 export function roomRoute(x, z, tx, tz) {
   if (!ROOMS.length) return null;
   const a = roomOf(x, z), b = roomOf(tx, tz);
-  if (a === b) return null;
+  if (a === b || (a && a.home) || (b && b.home)) return null;
   const m = a || b, c = (m.d0 + m.d1) / 2, [X, Y] = toLocal(m, x, z), off = Math.abs(X - c);
   if (a) return toWorld(m, c, Y > 1.35 || (Y > 0.75 && off > 0.25) ? 1.15 : -1.2);
   return toWorld(m, c, Y < -1.5 || (Y < 0 && off > 0.3) ? -1.0 : 1.4);

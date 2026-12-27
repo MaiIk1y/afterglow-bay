@@ -181,7 +181,7 @@ export function buildDetails(scene, L, hi) {
       if (!occOf.has(b)) occOf.set(b, []);
       occOf.get(b).push([p.x - p.w / 2 - 0.3, p.z - p.d / 2 - 0.3, p.x + p.w / 2 + 0.3, p.z + p.d / 2 + 0.3]);
     }
-    if (p.w < 0.7) {
+    if (p.w < 0.7 && p.h > 4) {
       K.mast.push({ x: p.x, z: p.z, y: p.y, h: p.h });
       K.red.push({ x: p.x, y: p.y + p.h + 0.2, z: p.z });
     } else K.pent.push(p);

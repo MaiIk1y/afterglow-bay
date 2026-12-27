@@ -462,7 +462,12 @@ export class CamRig {
       tx = p.x; ty = p.y + 1.5 + 0.25 * this.sw; tz = p.z;
       want = lerp(4.4 * this.zoom, ac ? ac.dist : 2, ak);
       const ik = G.rooms ? G.rooms.in : 0;      // 在店里：镜头凑近一些，不然总贴着墙
-      if (ik > 0.001) { want = lerp(want, Math.min(want, 2.7), ik); ty += 0.12 * ik; }
+      if (ik > 0.001) {
+        want = lerp(want, Math.min(want, 2.7), ik); ty += 0.12 * ik;
+        // 背后就是墙：镜头挪到右肩外面，人不挡着屋里
+        const q = (this.sq = damp(this.sq || 0, ak > 0.05 ? 0 : ik * clamp((2.1 - this.cur) / 1.1, 0, 1), 4, dt));
+        if (q > 0.01) { const rx = -Math.cos(this.yaw), rz = Math.sin(this.yaw), rh = rayHit(tx, ty, tz, rx, 0, rz, 0.75), s = Math.max(0, Math.min(0.42 * q, rh - 0.3)); tx += rx * s; tz += rz * s; ty += 0.1 * q; }
+      }
       if (ak > 0.001) {
         // 往右让开一点，人不挡准星；右边是墙就少让一些
         const rx = -Math.cos(this.yaw), rz = Math.sin(this.yaw), sd = ac.side * ak, rh = rayHit(tx, ty, tz, rx, 0, rz, sd + 0.3), s = Math.max(0, Math.min(sd, rh - 0.3));
@@ -503,7 +508,7 @@ export class CamRig {
       const e = this.blend * this.blend * (3 - 2 * this.blend);
       cam.position.set(lerp(this.from.x, cx, e), lerp(this.from.y, cy, e), lerp(this.from.z, cz, e));
     } else cam.position.set(cx, cy, cz);
-    cam.lookAt(tx, ty + 0.4 * (1 - ak), tz);
+    cam.lookAt(tx, ty + 0.4 * (1 - ak) * Math.min(1, this.cur / 2.6), tz);      // 贴着墙、镜头凑得很近时不往上看
     this.setFov(fov, 1 - Math.exp(-(4 + 9 * ak) * dt));
   }
   // 狙击镜：从眼睛的位置看出去，倍率由滚轮调；呼吸时准星轻轻晃，站稳了晃得小

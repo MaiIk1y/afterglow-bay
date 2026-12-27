@@ -166,12 +166,12 @@ class Kit:
         for i in range(4): a = 0.785 + i * 1.571; s.rod((x + r * 0.7 * math.cos(a), y + r * 0.7 * math.sin(a), h - 0.03), (x + r * math.cos(a), y + r * math.sin(a), 0), 0.014, 0x2a2a2c)
     def sofa(s, x, y, w=1.9, rz=0, c=0x6a6f76, d=0.85):
         with s.at(x, y, 0, rz):
-            s.box(-w / 2, w / 2, -d / 2, d / 2, 0.08, 0.3, mul(c, 0.8)); n = 2 if w < 1.7 else 3
+            s.box(-w / 2 + 0.012, w / 2 - 0.012, -d / 2 + 0.012, d / 2 - 0.012, 0.085, 0.3, mul(c, 0.8)); n = 2 if w < 1.7 else 3
             for i in range(n):
                 a, b = -w / 2 + 0.16 + (w - 0.32) * i / n, -w / 2 + 0.16 + (w - 0.32) * (i + 1) / n
                 s.box(a + 0.01, b - 0.01, -d / 2, d / 2 - 0.2, 0.3, 0.44, c); s.box(a + 0.01, b - 0.01, d / 2 - 0.28, d / 2 - 0.05, 0.42, 0.82, mul(c, 1.05))
             s.box(-w / 2, w / 2, d / 2 - 0.12, d / 2, 0.08, 0.76, mul(c, 0.9))
-            for q in (-1, 1): s.box(min(q * w / 2, q * (w / 2 - 0.15)), max(q * w / 2, q * (w / 2 - 0.15)), -d / 2, d / 2, 0.08, 0.6, mul(c, 0.95))
+            for q in (-1, 1): s.box(min(q * (w / 2 + 0.008), q * (w / 2 - 0.15)), max(q * (w / 2 + 0.008), q * (w / 2 - 0.15)), -d / 2 - 0.008, d / 2 + 0.008, 0.075, 0.6, mul(c, 0.95))
     def plant(s, x, y, h=1.4, pot=0xb8b0a4, c=0x2f5a2a, r=0.4):
         R = s.R; s.cyl(x, y, 0, 0.34 * min(1, h), 0.13, pot, 'm', 16, 0.17); s.rod((x, y, 0.3), (x, y, h * 0.6), 0.015, 0x5a4430)
         for i in range(34):

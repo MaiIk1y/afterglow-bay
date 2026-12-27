@@ -5,6 +5,7 @@ import { mulberry32, clamp } from './util.js';
 import { airDensity } from './air.js';
 import { CHUNKS } from './geo.js';
 import { terrainH, naturalH } from './terrain.js';
+import { HOMES } from './homesite.js';
 import { U, houseMat, houseDepthMat, plantMat, yardMeshMat, yardDepthMat, yardBand, poolMat, railGlassMat } from './materials.js';
 import bungalow from './models/house-bungalow.js';
 import spanish from './models/house-spanish.js';
@@ -446,7 +447,9 @@ function planVillaYards(L) {
     const kindS = R(), side = kindS < 0.6 ? ['hedge', { h: r(1.35, 1.8) }] : kindS < 0.82 ? ['board', wood] : ['stonewall', stone];
     const rearDrop = v.drop, bEnd = rearDrop ? v.te + 1.2 : v.end - 0.3;
     for (const g of [-1, 1]) row(side[0], g * (hw - 0.45), g * (hw - 0.45), 5.2, bEnd, side[1]);
-    if (!rearDrop) row('hedge', -hw + 0.45, hw - 0.45, v.end - 0.35, v.end - 0.35, { h: 1.7 });
+    // 能买的那两栋：后院的绿篱修矮，坐在屋里就看得见海和城
+    const seen = HOMES.some(q => q.villa && Math.hypot(P.at(0, 0)[0] - q.villa[0], P.at(0, 0)[1] - q.villa[1]) < 12);
+    if (!rearDrop) row('hedge', -hw + 0.45, hw - 0.45, v.end - 0.35, v.end - 0.35, { h: seen ? 0.6 : 1.7 });
     // 门前：石矮墙或矮绿篱，车道和步道两边留口
     const cuts = [[v.da - 3.3, v.da + 3.3], [v.ea[0] - 1.15, v.ea[0] + 1.15]].sort((p, q) => p[0] - q[0]), fk = R(), fb = 4.6;
     let p = -hw + 0.45;

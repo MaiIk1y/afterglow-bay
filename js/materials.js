@@ -36,6 +36,8 @@ export const U = {
   uPlaza: { value: new T.Vector2(0, 0) },
   // 街面（js/shops.js 填）：内景图集、店面设计表、招牌的字、立体店面摆到多远（米）
   uRooms: { value: null }, uShop: { value: null }, uSign: { value: null }, uKit: { value: 0 },
+  // 玩家待着的家占的那一块（窗墙一角 x z、沿墙方向；宽、深、地面高、层高；往窗外再让出几米）：房子模型落在里面的部分不画
+  uHomeP: { value: new T.Vector4() }, uHomeQ: { value: new T.Vector4() }, uHomeE: { value: 0 },
   // 打开着的店（js/rooms.js 填）：每间三个 vec4——原点 xz 和 1/宽、1/深；X 轴、往里的轴；地面高、灯多亮、空、开没开。uRoomP 是屋里各处的光
   uRoom: { value: new Float32Array(48) }, uRoomP: { value: null },
 };
@@ -103,7 +105,7 @@ function injectWorld(sh, extraFrag, opt = {}) {
   Object.assign(sh.uniforms, {
     uNight: U.uNight, uTime: U.uTime, uCam: U.uCam, uWet: U.uWet, uSkyH: U.uSkyH,
     uLampMap: U.uLampMap, uLampBox: U.uLampBox, uSunDir: U.uSunDir, uSunC: U.uSunC, uQ: U.uQ,
-    uRooms: U.uRooms, uShop: U.uShop, uSign: U.uSign, uKit: U.uKit,
+    uRooms: U.uRooms, uShop: U.uShop, uSign: U.uSign, uKit: U.uKit, uHomeP: U.uHomeP, uHomeQ: U.uHomeQ, uHomeE: U.uHomeE,
   });
   sh.vertexShader = sh.vertexShader
     .replace('#include <common>', `#include <common>
@@ -1346,7 +1348,13 @@ const KIT_MAIN = `{
   vMt = vec4(m > 31.5 ? 32.0 : id, m - 32.0, iC.z, vil);
   vK = m > 31.5 ? vec4(aM.y * gu, (aM.z - 128.0) * gu, aM.w * gu, 1.0) : vec4(aM.y, aM.z, aM.w, 255.0) / 255.0;
 }`;
-const KIT_FRAG = `
+const HOME_CUT = `
+if (uHomeQ.x > 0.0) {
+  vec2 hq_ = vWP.xz - uHomeP.xy; float hx_ = dot(hq_, uHomeP.zw), hy_ = dot(hq_, vec2(uHomeP.w, -uHomeP.z));
+  if (hx_ > -0.35 && hx_ < uHomeQ.x + 0.35 && hy_ > -uHomeE && hy_ < uHomeQ.y + 0.35 && vWP.y > uHomeQ.z - 0.35 && vWP.y < uHomeQ.z + uHomeQ.w + 0.6) discard;
+}
+`;
+const KIT_FRAG = HOME_CUT + `
 float mt = floor(vMt.x + 0.5), seed = vMt.z;
 bool isGl = mt > 31.5 && mt < 32.5;
 float ao = isGl ? 1.0 : vK.x, lampB = isGl ? 0.0 : vK.y * vK.y;
@@ -1695,7 +1703,7 @@ const kitPost = sh => {
     .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= kAO; reflectedLight.indirectSpecular *= kAO;');
 };
 export function houseMat() {
-  return patched('house-kit', KIT_FRAG, {}, { vert: KIT_WARP, post: kitPost, pre: INTERIOR });
+  return patched('house-kit', KIT_FRAG, {}, { vert: KIT_WARP, post: kitPost, pre: 'uniform vec4 uHomeP; uniform vec4 uHomeQ; uniform float uHomeE;\n' + INTERIOR });
 }
 // 阴影贴图也要按同样的办法伸缩
 export function houseDepthMat() {

@@ -17,6 +17,8 @@ from mathutils.bvhtree import BVHTree
 from mathutils import Vector
 
 CLS = ['m', 'g', 's', 'mirror', 'w', 'plank', 'panelw', 'brick', 'subway', 'tile', 'bigtile', 'ceil', 'check', 'carpet', 'marble', 'plaster']      # 顺序和 js/rooms.js 一致；16 是发光面
+CLAMP = 0       # 间接光的亮点压到多少以下（0 不压）
+NMAX = 128      # 一个大面最多分多少格（家比店大，homes.py 里调大）
 LMAX, EMAX = 16.0, 12.0      # 光照按立方根存成 8 位：lit = (L / LMAX) ^ (1/3)
 W, H, D = 6.6, 3.4, 5.5
 
@@ -119,12 +121,27 @@ def calm(t, n=3):
         t = S / w0[..., None]
     return t
 
+# 家里用的更狠的去噪：先把比周围 3×3 的中位数亮很多、暗很多的孤点换掉，再用 5×5 的窗口抹匀（影子的边差得多，不会糊）
+def clean(t, n=4):
+    if min(t.shape[:2]) < 3: return calm(t)
+    H, W_ = t.shape[:2]
+    def near(a, r): p = np.pad(a, ((r, r), (r, r)) + ((0, 0),) * (a.ndim - 2), 'edge'); return [(dy - r, dx - r, p[dy:dy + H, dx:dx + W_]) for dy in range(2 * r + 1) for dx in range(2 * r + 1)]
+    for _ in range(2):
+        l = np.log(t.mean(2) + 1e-3); L = np.stack([q for _, _, q in near(l, 1)]); med = np.median(L, 0); bad = np.abs(l - med) > 0.13; w = (np.abs(L - med) < 0.2)[..., None]; C = np.stack([q for _, _, q in near(t, 1)])
+        t = np.where(bad[..., None], (C * w).sum(0) / np.maximum(1, w.sum(0)), t)
+    for _ in range(n):
+        l = np.log(t.mean(2) + 1e-3); S = np.zeros_like(t); w0 = np.zeros(t.shape[:2])
+        for (dy, dx, a), (_, _, b) in zip(near(t, 2), near(l, 2)): w = 0.72 ** (dy * dy + dx * dx) * np.exp(-((b - l) / 0.2) ** 2); S += a * w[..., None]; w0 += w
+        t = S / w0[..., None]
+    return t
+DENOISE = calm
+
 def bake(Q, k, spp, world, seed=0):
     B = [q for q in Q if q['vis'] and q['cls'] != 16]
     for q in B:
         frame(q); w, h = q['wh']; big = max(w, h) > 0.45 and min(w, h) > 0.012 and len(q['P']) == 4; q['big'] = big
         s = 0.062
-        q['nm'] = (max(2 if w > 0.03 else 1, min(128, math.ceil(w / s))), max(2 if h > 0.03 else 1, min(128, math.ceil(h / s)))) if big else (1 if w < 0.045 else 2, 1 if h < 0.045 else 2)
+        q['nm'] = (max(2 if w > 0.03 else 1, min(NMAX, math.ceil(w / s))), max(2 if h > 0.03 else 1, min(NMAX, math.ceil(h / s)))) if big else (1 if w < 0.045 else 2, 1 if h < 0.045 else 2)
     size = 512
     while pack(B, size) > size: size += 128
     bpy.ops.wm.read_factory_settings(use_empty=True); s = bpy.context.scene
@@ -152,11 +169,11 @@ def bake(Q, k, spp, world, seed=0):
         l = bpy.data.lights.new('L%d' % i, 'AREA'); l.shape = 'RECTANGLE'; l.size = max(w, 0.05); l.size_y = max(d, 0.05); l.energy = pw; l.color = c
         q = bpy.data.objects.new('L%d' % i, l); q.location = p; q.rotation_euler = rot; s.collection.objects.link(q)
     w = bpy.data.worlds.new('w'); w.use_nodes = True; w.node_tree.nodes['Background'].inputs[0].default_value = (*world[0], 1); w.node_tree.nodes['Background'].inputs[1].default_value = world[1]; s.world = w
-    s.render.engine = 'CYCLES'; s.render.threads_mode = 'FIXED'; s.render.threads = int(os.environ.get('THREADS', 4)); y = s.cycles; y.device = 'CPU'; y.samples = spp; y.use_adaptive_sampling = False; y.max_bounces = 5; y.diffuse_bounces = 4; y.glossy_bounces = 2; y.caustics_reflective = False; y.caustics_refractive = False; y.seed = seed
+    s.render.engine = 'CYCLES'; s.render.threads_mode = 'FIXED'; s.render.threads = int(os.environ.get('THREADS', 4)); y = s.cycles; y.device = 'CPU'; y.samples = spp; y.use_adaptive_sampling = False; y.max_bounces = 5; y.diffuse_bounces = 4; y.glossy_bounces = 2; y.caustics_reflective = False; y.caustics_refractive = False; y.seed = seed; y.sample_clamp_indirect = CLAMP
     bpy.context.view_layer.objects.active = o; o.select_set(True); me.uv_layers.active = me.uv_layers['LM']
     bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'}, margin=3, margin_type='EXTEND', use_clear=True, target='IMAGE_TEXTURES', save_mode='INTERNAL', uv_layer='LM')
     A = np.array(img.pixels[:], np.float32).reshape(size, size, -1)[..., :3]
-    for q in B: (x, y), (a, b) = q['at'], q['nm']; q['tex'] = calm(A[y:y + b, x:x + a])
+    for q in B: (x, y), (a, b) = q['at'], q['nm']; q['tex'] = DENOISE(A[y:y + b, x:x + a])
     return A
 
 # 小面：四个角上的光（从块里的点往外推一点）；同一位置、朝向差不多的面取平均，圆的东西就不会一棱一棱的

@@ -10,6 +10,8 @@ import { Sfx, VOL_DEFAULT } from './audio.js';
 import { Radio, STATIONS } from './radio.js';
 import { Weather } from './weather.js';
 import { Garage } from './garage.js';
+import { Estate } from './homes.js';
+import { newProp, okProp } from './homesite.js';
 import { Story, CHAPTERS } from './story.js';
 import { Input } from './input.js';
 import { HUD } from './hud.js';
@@ -49,6 +51,7 @@ const ACH = {
   collector: '收藏家：车库三个车位都停满',
   story: '旧港守护者：完成全部主线剧情',
   toys: '一只都不能少：集齐海湾小动物盲盒',
+  homeowner: '有家了：买下第一套房子', skyhigh: '云端：买下全城最高的那一层',
   florist: '移动花店：给路人送出十束花',
   robber: '不劳而获：打劫一家店',
 };
@@ -77,10 +80,10 @@ function defaultSave() {
   return {
     money: 500, done: {}, best: {}, ach: {}, quality: null, damage: 'normal',
     vol: Object.assign({}, VOL_DEFAULT), weather: 'auto', sens: 1, radio: 0,
-    story: { ch: 1 }, garage: { owned: false, slots: [null, null, null] }, weapons: newWeapons(), bag: newBag(),
+    story: { ch: 1 }, garage: { owned: false, slots: [null, null, null], lot: [] }, prop: newProp(), weapons: newWeapons(), bag: newBag(),
   };
 }
-const SAVE_KEYS = ['money', 'done', 'best', 'ach', 'quality', 'damage', 'vol', 'weather', 'sens', 'radio', 'story', 'garage', 'weapons', 'bag'];
+const SAVE_KEYS = ['money', 'done', 'best', 'ach', 'quality', 'damage', 'vol', 'weather', 'sens', 'radio', 'story', 'garage', 'prop', 'weapons', 'bag'];
 const okSlot = o => (o && typeof o === 'object' && VT[o.type] && Number.isFinite(o.paint) && Number.isFinite(o.hp)
   ? { type: o.type, paint: o.paint, hp: clamp(o.hp, 1, VT[o.type].hp) } : null);
 function loadSave() {
@@ -100,8 +103,10 @@ function loadSave() {
       if (raw.story && Number.isInteger(raw.story.ch)) s.story.ch = clamp(raw.story.ch, 1, CHAPTERS.length + 1);
       if (raw.garage && typeof raw.garage === 'object') {
         s.garage.owned = !!raw.garage.owned;
-        if (Array.isArray(raw.garage.slots)) s.garage.slots = [0, 1, 2].map(i => okSlot(raw.garage.slots[i]));
+        if (Array.isArray(raw.garage.slots)) s.garage.slots = [...Array(clamp(raw.garage.slots.length, 3, 40)).keys()].map(i => okSlot(raw.garage.slots[i]));
+        if (Array.isArray(raw.garage.lot)) s.garage.lot = raw.garage.lot.slice(0, 20).map(q => { const c = okSlot(q); return c && Object.assign(c, { fee: Number.isFinite(q.fee) ? q.fee : 400 }); }).filter(Boolean);
       }
+      if (raw.prop) s.prop = okProp(raw.prop);
       if (raw.weapons && raw.weapons.own) {
         for (const id in raw.weapons.own) { const w = WEAPONS[id], o = raw.weapons.own[id]; if (w && o && id !== 'fist') s.weapons.own[id] = { m: clamp(Math.round(o.m) || 0, 0, w.mag || 0), a: clamp(Math.round(o.a) || 0, 0, w.max || 0) }; }
         if (s.weapons.own[raw.weapons.cur]) s.weapons.cur = raw.weapons.cur;
@@ -661,7 +666,9 @@ function boot(hot) {
     U.uPool.value = nightEff * (1 + 0.7 * WX.wet);
     U.uHead.value = nightEff * (1 + 0.5 * WX.wet);
     scene.fog.near = U.fogNear.value = 70 - 30 * WX.rain;
-    scene.fog.far = U.fogFar.value = q.fog * (1 - 0.35 * WX.rain);
+    // 待在高楼、山上的家里：从窗户看出去要看得见整座城、整片海
+    const hi = G.estate && G.estate.at && G.estate.at.base > 20 ? 1.75 : 1;
+    scene.fog.far = U.fogFar.value = q.fog * hi * (1 - 0.35 * WX.rain);
     WX.render(nightEff);
   };
   const advanceTime = (dt, fast) => {
@@ -719,6 +726,7 @@ function boot(hot) {
       updateWanted(dt);
       G.garage.update(dt, ctl);
       G.shop.update(dt, ctl, st);
+      G.estate.update(dt, ctl);
       // 快喷车行：喷漆、修车、清通缉（接任务的提示优先）
       const gz = W.places.garage, p = G.playerPos;
       if (G.playerCar && !G.claimed && !G.hud.talking && d2(p.x, p.z, gz.x, gz.z) < gz.r * gz.r) {
@@ -1075,6 +1083,7 @@ function boot(hot) {
   G.arms = new Arsenal(G, scene);
   G.rooms = new Rooms(G, scene, W);
   G.rooms.staff = new Staff(G);
+  G.estate = new Estate(G); G.garage.fit();
   G.shop = new Shop(G);
 
   const isTouchUI = () => document.body.classList.contains('touch');

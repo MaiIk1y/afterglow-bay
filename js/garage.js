@@ -1,5 +1,6 @@
 // 车库：快喷车行隔壁。三个车位，存进去的车会一直留着（存档里记着车型、颜色、车况）
-// 可以花钱买下，主线第二章后海伯也会把钥匙给你。开出去的车丢在很远的地方，会被拖回车库（有空位时）
+// 可以花钱买下，主线第二章后海伯也会把钥匙给你。买了房子，门外的车位也算进来，所有车位共用一份名单。
+// 开出去的车丢在很远的地方，会被拖回车库；车位满了、车炸了，就拖到拖车场，用手机交钱领回来
 import { Car, VT } from './vehicles.js';
 import { d2, clamp } from './util.js';
 
@@ -11,34 +12,48 @@ export const SLOTS = 3;
 export class Garage {
   constructor(G) {
     this.G = G;
-    this.L = G.W.places.lockup;
+    this.L = G.W.places.lockup; this.site = this.L;
     this.open = false;
     this.t = 0;
     $('gClose').addEventListener('click', () => this.show(false));
   }
   get data() { return this.G.save.garage; }
+  // 一共能停几辆：车库 3 辆，加上每处房子的车位
+  get cap() { return (this.data.owned ? SLOTS : 0) + (this.G.estate ? this.G.estate.slots : 0); }
+  fit() { const s = this.data.slots; while (s.length < this.cap) s.push(null); }
+  free() { const s = this.data.slots, n = this.cap; for (let i = 0; i < n; i++) if (!s[i]) return i; return -1; }
+  // 收一辆车：有空位进车库，没有就进拖车场
+  keep(s, fee = 400) { this.fit(); const i = this.free(); if (i >= 0) { this.data.slots[i] = s; return true; } this.data.lot.push(Object.assign({ fee }, s)); if (this.data.lot.length > 20) this.data.lot.shift(); return false; }
+  // 走到哪个车位了：快喷车行旁边的车库，或者自己房子门外
+  spotAt(p) {
+    const L = this.L; if (d2(p.x, p.z, L.x, L.z) < L.r * L.r) return L;
+    const E = this.G.estate; if (!E) return null;
+    for (const h of E.homes) if (h.park && E.owns(h.id) && d2(p.x, p.z, h.park.x, h.park.z) < (this.G.playerCar ? 14 : 7) && Math.abs(p.y - h.park.y) < 3) return { home: h, x: h.park.x, z: h.park.z, door: h.park.cx !== undefined ? { x: h.park.cx, z: h.park.cz } : h.out, spawn: h.park };
+    return null;
+  }
   // 海伯给钥匙；已经买过的话改给钱
   grant() {
     const G = this.G;
     if (this.data.owned) { G.addMoney(1500); G.hud.toast('车库你早就买了，海伯改塞给你 $1,500'); return; }
-    this.data.owned = true;
+    this.data.owned = true; this.fit();
     G.hud.toast('获得车库：就在快喷车行隔壁，开到卷帘门前按 E', 'ach');
     G.persist();
   }
   // 游戏进行中每帧调用：门口的提示、开门、拖车
   update(dt, ctl) {
-    const G = this.G, L = this.L, p = G.playerPos;
+    const G = this.G, p = G.playerPos;
     this.t -= dt;
     if (this.t <= 0) { this.t = 2; this.tow(); }
     // 接任务的提示优先；对话时 E 是跳过
-    if (G.claimed || G.hud.talking || d2(p.x, p.z, L.x, L.z) > L.r * L.r) return;
-    if (!this.data.owned) {
+    if (G.claimed || G.hud.talking || G.busy) return;
+    const at = this.spotAt(p); if (!at) return;
+    if (at === this.L && !this.data.owned) {
       G.prompt = `${G.touchHint('E')}买下这间车库（$3,000，主线第二章后免费）`;
       if (ctl.action) {
         if (G.save.money < GARAGE_PRICE) G.hud.toast('钱不够，车库要 $3,000', 'warn');
         else {
           G.addMoney(-GARAGE_PRICE);
-          this.data.owned = true;
+          this.data.owned = true; this.fit();
           G.sfx.cash();
           G.hud.toast('车库买下了！开到卷帘门前按 E 存车、取车', 'ach');
           G.persist();
@@ -49,8 +64,10 @@ export class Garage {
     if (G.wanted >= 1) { G.prompt = '被通缉时车库不开门'; return; }
     const car = G.playerCar;
     if (car && car.speed > 2.5) { G.prompt = '车库：先把车停稳'; return; }
-    G.prompt = `${G.touchHint('E')}打开车库`;
-    if (ctl.action) this.show(true);
+    if (car && car.isBoat) return;
+    if (G.prompt && !car) return;
+    G.prompt = `${G.touchHint('E')}${at.home ? (car ? '停进自己的车位' : '取车') : '打开车库'}`;
+    if (ctl.action) { this.site = at; this.show(true); }
   }
   show(on) {
     const G = this.G;
@@ -61,7 +78,7 @@ export class Garage {
     G.input.menu = on || G.paused;
     if (on) {
       G.input.unlock();
-      this.msg('');
+      this.msg(''); this.fit(); $('gName').textContent = this.site.home ? this.site.home.n : '车库';
       this.render();
       G.sfx.door();
       const b = $('gSlots').querySelector('button:not([disabled])') || $('gClose');
@@ -75,7 +92,7 @@ export class Garage {
   render() {
     const car = this.G.playerCar, box = $('gSlots');
     box.textContent = '';
-    this.data.slots.forEach((s, i) => {
+    this.data.slots.slice(0, this.cap).forEach((s, i) => {
       const row = document.createElement('div');
       row.className = 'slot';
       const sw = document.createElement('i');
@@ -108,7 +125,7 @@ export class Garage {
     slots[i] = { type: car.type, paint: car.paint, hp: Math.round(car.hp) };
     G.pc.exit(true);
     G.removeCar(car);
-    if (slots.every(Boolean)) G.achieve('collector');
+    if (this.cap >= 3 && slots.slice(0, this.cap).every(Boolean)) G.achieve('collector');
     if (old) {
       this.drive(old);
       G.persist();
@@ -116,8 +133,8 @@ export class Garage {
       G.hud.toast(`换好了，开上了${VT[old.type].cn}`);
       return;
     }
-    const L = this.L;
-    G.pc.spawn(L.door.x + 2.2, L.door.z, Math.PI / 2);
+    const q = this.site;
+    if (q.home) { G.pc.spawn(q.door.x, q.door.z, q.spawn.h); G.player.y = q.spawn.y; } else G.pc.spawn(q.door.x + 2.2, q.door.z, Math.PI / 2);
     G.sfx.door();
     G.persist();
     this.render();
@@ -133,18 +150,18 @@ export class Garage {
   }
   // 在门口放出一辆车，直接坐进驾驶座
   drive(s) {
-    const G = this.G, S = this.L.spawn;
+    const G = this.G, S = this.site.spawn, sx = Math.sin(S.h), sz = Math.cos(S.h);
     let spot = null;
-    for (const dz of [0, 9, -9, 18]) {
-      const z = S.z + dz;
-      if (G.cars.some(c => c !== G.playerCar && (c.mission || c.kind === 'owned') && d2(c.x, c.z, S.x, z) < 36)) continue;
-      spot = { x: S.x, z };
+    for (const k of [0, 9, -9, 18]) {
+      const x = S.x + sx * k, z = S.z + sz * k;
+      if (G.cars.some(c => c !== G.playerCar && (c.mission || c.kind === 'owned') && d2(c.x, c.z, x, z) < 36)) continue;
+      spot = { x, z };
       break;
     }
     if (!spot) spot = { x: S.x, z: S.z };
     for (const c of G.cars.slice()) if (c !== G.playerCar && !c.mission && c.kind !== 'owned' && d2(c.x, c.z, spot.x, spot.z) < 36) G.removeCar(c);
     const car = new Car(G.scene, s.type, s.paint);
-    car.reset(spot.x, spot.z, S.h);
+    car.reset(spot.x, spot.z, S.h, S.y || 0);
     car.hp = clamp(s.hp, 1, car.t.hp);
     car.kind = 'owned';
     G.cars.push(car);
@@ -152,28 +169,23 @@ export class Garage {
   }
   // 丢在很远处的自家车：有空位就拖回车库，没有就不管了
   tow() {
-    const G = this.G, f = G.focus, slots = this.data.slots;
+    const G = this.G, f = G.focus;
     for (const c of G.cars.slice()) {
       if (c.kind !== 'owned' || c === G.playerCar) continue;
       // 沉到海底的：过一会儿就捞上来，进水的车况掉一大截
       if (c.drowned) {
-        const i = this.data.owned ? slots.indexOf(null) : -1;
         c.sunk = c.wet > 5.9 ? (c.sunk || 0) + 1 : 0;      // 这里每 2 秒来一次
         if (c.sunk < 5 || (c.y > -4 && G.inView(c.x, c.z, 6))) continue;
         G.removeCar(c);
-        if (i < 0) { G.hud.toast(`你的${c.t.cn}沉到海底，捞不回来了`, 'warn'); continue; }
-        slots[i] = { type: c.type, paint: c.paint, hp: Math.round(Math.max(c.t.hp * 0.12, c.hp * 0.4)) };
-        G.hud.toast(`你的${c.t.cn}从海里捞上来，拖回车库了`);
+        const ok = this.keep({ type: c.type, paint: c.paint, hp: Math.round(Math.max(c.t.hp * 0.12, c.hp * 0.4)) }, 900);
+        G.hud.toast(`你的${c.t.cn}从海里捞上来，${ok ? '拖回车库了' : '送到拖车场了，用手机领'}`);
         G.persist();
         continue;
       }
       if (d2(c.x, c.z, f.x, f.z) < 300 * 300 || G.inView(c.x, c.z, 6)) continue;
-      if (c.dead) { G.removeCar(c); continue; }
-      const i = slots.indexOf(null);
-      if (!this.data.owned || i < 0) { c.kind = 'stolen'; continue; }
-      slots[i] = { type: c.type, paint: c.paint, hp: Math.round(c.hp) };
+      const dead = c.dead, ok = dead ? (this.data.lot.push({ type: c.type, paint: c.paint, hp: c.t.hp, fee: Math.max(800, Math.round((c.t.price || 0) * 0.04)) }), false) : this.keep({ type: c.type, paint: c.paint, hp: Math.round(c.hp) });
       G.removeCar(c);
-      G.hud.toast(`你的${c.t.cn}被拖回车库了`);
+      G.hud.toast(dead ? `你的${c.t.cn}报废了，保险公司会赔一辆新的，用手机领` : `你的${c.t.cn}被拖${ok ? '回车库了' : '到拖车场了，用手机领'}`);
       G.persist();
     }
   }

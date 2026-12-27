@@ -155,6 +155,11 @@ const LABELS = [
   ['东郊荒野', 1238, 720], ['云顶山', 580, -200], ['北岸', 620, -860], ['东岸', 1740, 420], ['晚霞湾', -250, 330],
 ];
 
+const HOMEC = '#7fe08a';
+function house(g, x, y, r, col) {
+  g.beginPath(); g.moveTo(x, y - r * 1.15); g.lineTo(x + r * 1.2, y - r * 0.1); g.lineTo(x + r * 0.85, y - r * 0.1); g.lineTo(x + r * 0.85, y + r); g.lineTo(x - r * 0.85, y + r); g.lineTo(x - r * 0.85, y - r * 0.1); g.lineTo(x - r * 1.2, y - r * 0.1); g.closePath();
+  g.fillStyle = col; g.fill(); g.lineWidth = r * 0.28; g.strokeStyle = '#10202b'; g.stroke();
+}
 export class HUD {
   constructor(G) {
     this.G = G;
@@ -355,6 +360,8 @@ export class HUD {
     if (lk) dot(lk.x, lk.z, 3.6 * s, G.save.garage && G.save.garage.owned ? LOCKUP : 'rgba(143,179,201,0.5)', false, '#10202b');
     if (!M.active) for (const gv of M.givers) if (!mk || mk.giver !== gv.id) dot(gv.x, gv.z, 5 * s, hex(gv.color), true, '#10202b');
     if (mk) dot(mk.x, mk.z, 5.5 * s, GOLD, true, '#10202b');
+    // 自己的家：绿色小房子
+    if (G.estate) for (const h of G.estate.homes) if (G.estate.owns(h.id)) { const [sx, sy] = to(h.out.x, h.out.z); if (Math.hypot(sx - c, sy - c) < c - 7 * s) house(g, sx, sy, 5 * s, HOMEC); }
     // 枪店：深色小方块里一个准星
     for (const o of G.rooms.marks) {
       const [sx, sy] = to(o.x, o.z); if (Math.hypot(sx - c, sy - c) > c - 7 * s) continue;
@@ -421,6 +428,7 @@ export class HUD {
     pin(P.hospital.x, P.hospital.z, '#ff5a52', '晚霞医院');
     pin(P.garage.x, P.garage.z, '#ffcf4a', '快喷车行（换色甩通缉）', 'l');
     G.rooms.marks.forEach(o => pin(o.x, o.z, '#8a7a4a', o.named ? o.name : '', 'r', 0.34));
+    if (G.estate) for (const h of G.estate.homes) { const [sx, sy] = to(h.out.x, h.out.z), mine = G.estate.owns(h.id); house(g, sx, sy, fs * (mine ? 0.62 : 0.4), mine ? HOMEC : 'rgba(143,214,150,0.55)'); if (mine) text(h.n, sx, sy + fs * 1.35, fs * 0.82, '#d8ffdc'); }
     if (P.lockup) pin(P.lockup.x, P.lockup.z, own ? LOCKUP : 'rgba(143,179,201,0.6)', own ? '车库' : '车库（$3,000）', 't', 0.38);
     for (const r of RAMPS) pin(r.x, r.z + r.len / 2, '#f2b632', '特技跳台');
     pin(WHEEL.x, WHEEL.z, '#ff6a4d', '摩天轮');
