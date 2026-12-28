@@ -291,9 +291,11 @@ export class Arsenal {
     ch.kick = Math.min(2.2, (ch.kick || 0) + w.kick);
     if (w.proj) this.launch(o, dx, dy, dz, ch);
     else {
-      let got = null;
-      for (let i = 0; i < (w.pel || 1); i++) {
-        const [x, y, z] = scatter(dx, dy, dz, sp), h = this.trace(o[0], o[1], o[2], x, y, z, w.range, { skip: ch, by: 'player' });
+      let got = null; const P = []; this.shotN = (this.shotN || 0) + 1;
+      // 霰弹：九颗先一起算好打到哪，再结算（不然第一颗把人打倒，后面的就从头顶飞过去了）
+      for (let i = 0; i < (w.pel || 1); i++) { const v = scatter(dx, dy, dz, sp); P.push([this.trace(o[0], o[1], o[2], v[0], v[1], v[2], w.range, { skip: ch, by: 'player' }), v[0], v[1], v[2]]); }
+      for (let i = 0; i < P.length; i++) {
+        const [h, x, y, z] = P[i];
         if ((!w.pel && (w.auto ? chance(0.5) : true)) || (w.pel && i % 3 === 0)) this.shots.tracer(mz[0], mz[1], mz[2], h.x, h.y, h.z, w.id === 'sniper' ? 0.03 : 0.016);
         const r = this.impact(h, x, y, z, w, 'player'); if (r && (!got || r > got)) got = r;
       }
@@ -366,7 +368,7 @@ export class Arsenal {
     const cop = ch.kind === 'cop', mine = o.by === 'player', dx = o.dx || 0, dz = o.dz || 0, p = G.playerPos;
     ch.hp -= dmg * (o.head ? 5 : 1) * (cop ? 0.8 : 1);
     if (ch.hp <= 0) { this.kill(ch, o); return 3; }
-    if (mine && ch.kind !== 'thug') this.crime(cop ? 'shootcop' : o.kind === 'melee' ? 'assault' : 'shootped');
+    if (mine && ch.kind !== 'thug' && !(o.kind === 'shot' && ch.shotN === this.shotN)) { if (o.kind === 'shot') ch.shotN = this.shotN; this.crime(cop ? 'shootcop' : o.kind === 'melee' ? 'assault' : 'shootped'); }      // 霰弹一枪好几颗，只算一次
     if (ch.state === 'seated') { if (ch.car && ch.car.ai && !ch.car.ai.police) this.scareCar(ch.car, 12); return o.head ? 2 : 1; }
     if (ch.kind === 'clerk') { G.rooms.staff.hurt(ch); return o.head ? 2 : 1; }
     if (ch.state === 'down') return 1;
@@ -605,13 +607,13 @@ export class Arsenal {
     ch.shT = (ch.shT ?? rand(0.6, 1.4)) - dt;
     if (ch.shT <= 0 && !(ch.stag > 0) && ch.anim && ch.anim.aimk > 0.8) {
       ch.shT = rand(0.9, 2.0) - stars * 0.09;
-      const v = hypot(G.playerVel.x, G.playerVel.z), acc = clamp(0.42 - d * 0.010 - v * 0.034 - (G.playerCar ? 0.08 : 0) + stars * 0.015, 0.05, 0.42), w = WEAPONS.pistol, mz = this.muzzle(ch, w), ok = chance(acc);
+      const v = hypot(G.playerVel.x, G.playerVel.z), acc = clamp(0.33 - d * 0.009 - v * 0.032 - (G.playerCar ? 0.07 : 0) + stars * 0.015, 0.04, 0.34), w = WEAPONS.pistol, mz = this.muzzle(ch, w), ok = chance(acc);
       const ty = p.y + (G.playerCar ? 0.95 : G.player.state === 'down' ? 0.2 : 1.15), miss = ok ? 0 : rand(0.55, 1.3) * (chance(0.5) ? 1 : -1), l0 = d || 1;
       let ux = p.x - dz / l0 * miss - mz[0], uy = ty + (ok ? 0 : rand(-0.3, 0.7)) - mz[1], uz = p.z + dx / l0 * miss - mz[2]; const l = hypot(ux, uy, uz) || 1; ux /= l; uy /= l; uz /= l;
       const h = this.trace(mz[0], mz[1], mz[2], ux, uy, uz, 90, { skip: ch }); ch.kick = 0.8;
       this.shots.tracer(mz[0], mz[1], mz[2], h.x, h.y, h.z, 0.014); this.shots.flash(mz[0], mz[1], mz[2], ux, uy, uz, 0.9); this.snd.play('pistol', mz[0], mz[1], mz[2], 0.8);
       if (h.what === 'char' && h.ch !== G.player) { /* 打偏了也不伤路人 */ }
-      else this.impact(h, ux, uy, uz, w, 'cop', h.what === 'char' ? rand(5, 8) : h.what === 'car' ? 9 : 5);
+      else this.impact(h, ux, uy, uz, w, 'cop', h.what === 'char' ? rand(4, 7) : h.what === 'car' ? 7 : 5);
       this.scare(ch.x, ch.z, 40, 0.8);
     }
     return true;
