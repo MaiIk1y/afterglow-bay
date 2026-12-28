@@ -249,7 +249,17 @@ export class Rooms {
     // 门口和刚进门那一块要空着：挡在那里的一整组家具拿走，连同摆在上面的东西
     const gone = [], ex0 = o.d0 + 0.05, ex1 = o.d1 - 0.05, dc = (o.d0 + o.d1) / 2;
     const inWay = (g, y0, y1, p) => { const a = X(g[2], g[6]), b = X(g[3], g[6]); return b > ex0 - p && a < ex1 + p && g[5] > y0 && g[4] < y1; };
-    for (const q of m.solid) if (q[6] !== null && q[5] > 0.3 && q[4] < 1.8 && inWay([0, 0, q[0], q[1], q[2], q[3], q[6]], 0.85, 1.75, 0.12) && q[1] - q[0] < 2.4) gone.push(q);
+    for (const q of m.solid) if (q[6] !== null && q[5] > 0.3 && q[4] < 1.8 && inWay([0, 0, q[0], q[1], q[2], q[3], q[6]], 0.05, 1.75, 0.12) && q[1] - q[0] < 2.4) gone.push(q);
+    // 店员、顾客站的地方：跟着面前那件家具挪
+    const sp = m.spot, near = (x, y) => { let b = null, bd = 1.3; for (const q of m.solid) if (q[6] !== null && q[5] > 0.6) { const dx = Math.max(q[0] - x, 0, x - q[1]), dy = Math.max(q[2] - y, 0, y - q[3]), d = Math.hypot(dx, dy); if (d < bd) { bd = d; b = q; } } return b ? b[6] : null; };
+    const a = near(sp[0][0], sp[0][1]);
+    o.clerk = [X(sp[0][0], a), sp[0][1], sp[0][2], sp[0][3]]; o.serve = [X(sp[1][0], a), sp[1][1]]; o.stand = sp[2].map(q => [X(q[0], null), q[1], q[2], q[3]]);
+    const mid = q => ({ X0: X(q[0], q[6]), X1: X(q[1], q[6]), Y0: q[2], Y1: q[3], Z0: q[4], Z1: q[5] });
+    // 窄店面里家具挤在一起，从门口走不到柜台前：拿走一组挡路的（桌子、货架），从小的试起
+    if (o.sw < 6.6) {
+      const base = m.solid.filter(q => !gone.includes(q) && q[5] > 0.3 && q[4] < 1.7), show = m.dsolid.filter(q => q[5] > 0.3 && q[4] < 1.7).map(mid).filter(z => z.X1 < o.d0 || z.X0 > o.d1), way = skip => this.reach(o, base.filter(q => !skip || !(q[6] === skip[6] && q[0] > skip[0] - 0.05 && q[1] < skip[1] + 0.05 && q[2] > skip[2] - 0.05 && q[3] < skip[3] + 0.05)).map(mid).concat(show));
+      if (!way(null)) { const q = base.filter(q => q[6] !== null && q[6] !== a && q[1] - q[0] < 2.4).sort((u, v) => (u[1] - u[0]) * (u[3] - u[2]) - (v[1] - v[0]) * (v[3] - v[2])).find(way); if (q) gone.push(q); }
+    }
     const filt = (part, disp) => {
       const out = [], I = part.idx; let at = 0;
       const drop = g => disp ? inWay(g, 0, 0.9, 0.03) : gone.some(q => q[6] === g[6] && g[2] > q[0] - 0.05 && g[3] < q[1] + 0.05 && g[4] > q[2] - 0.05 && g[5] < q[3] + 0.05);
@@ -285,14 +295,9 @@ export class Rooms {
     u.uS.value = s; u.uLm.value = K.lm; u.uLmS.value.set(m.lm[0], m.lm[1]); u.uCell.value.set(cx, cy); u.uSz.value.set(o.sw, o.H, o.D); u.uAx.value.set(o.ax, o.az, o.nx, o.nz);
     u.uCut.value.set(o.d0, o.d1, 0.86, 0); u.uWin.value.set(o.w0 + 0.03, o.w1 - 0.03, Math.max(0.02, o.hr), o.s.awn ? 2.55 : 2.97); u.uAwn.value = o.s.awn ? 1.05 : 0;
     // 碰撞：家具、两边的橱窗
-    const mid = q => ({ X0: X(q[0], q[6]), X1: X(q[1], q[6]), Y0: q[2], Y1: q[3], Z0: q[4], Z1: q[5] });
     o.sol = m.solid.filter(q => !gone.includes(q)).map(mid);
     o.sol.push({ X0: -0.5, X1: o.d0 + 0.03, Y0: 0, Y1: 0.86, Z0: 0, Z1: 3.4, door: true }, { X0: o.d1 - 0.03, X1: o.sw + 0.5, Y0: 0, Y1: 0.86, Z0: 0, Z1: 3.4, door: true });
     for (const q of m.dsolid) { const z = mid(q); if (z.X1 < o.d0 || z.X0 > o.d1) { z.glass = true; o.sol.push(z); } }
-    // 店员、顾客站的地方：跟着面前那件家具挪
-    const sp = m.spot, near = (x, y) => { let b = null, bd = 1.3; for (const q of m.solid) if (q[6] !== null && q[5] > 0.6) { const dx = Math.max(q[0] - x, 0, x - q[1]), dy = Math.max(q[2] - y, 0, y - q[3]), d = Math.hypot(dx, dy); if (d < bd) { bd = d; b = q; } } return b ? b[6] : null; };
-    const a = near(sp[0][0], sp[0][1]);
-    o.clerk = [X(sp[0][0], a), sp[0][1], sp[0][2], sp[0][3]]; o.serve = [X(sp[1][0], a), sp[1][1]]; o.stand = sp[2].map(q => [X(q[0], null), q[1], q[2], q[3]]);
     this.light(S, o, m);
     // 门扇：画的时候从街面那批里拿走
     S.leaf = leafParts(o.s, o.sw); KIT.open.add(o.f); KIT.dirty = true;
@@ -301,6 +306,16 @@ export class Rooms {
     this.leaf.instanceColor.needsUpdate = this.leafS.needsUpdate = true; this.leaf.count = SLOTS * 4;
     ROOMS.push(o); (o.b.rooms || (o.b.rooms = [])).push(o);
     if (this.staff) this.staff.enter(S);
+  }
+  // 从门口走得到柜台前吗：10 厘米一格，人的半径 0.29 米
+  reach(o, sol) {
+    const g = 0.1, W = Math.ceil(o.sw / g), H = 46, seen = new Uint8Array(W * H), si = Math.round(o.serve[0] / g), sj = Math.round(o.serve[1] / g), q = [6 * W + Math.round((o.d0 + o.d1) / 2 / g)]; seen[q[0]] = 1;
+    const free = (X, Y) => { if (X < 0.3 || X > o.sw - 0.3 || Y > o.D - 0.3 || (Y < 0.9 && (X < o.d0 + 0.3 || X > o.d1 - 0.3))) return false; for (const s of sol) { const dx = Math.max(s.X0 - X, 0, X - s.X1), dy = Math.max(s.Y0 - Y, 0, Y - s.Y1); if (dx * dx + dy * dy < 0.0841) return false; } return true; };
+    while (q.length) {
+      const e = q.pop(), i = e % W, j = (e - i) / W; if (Math.abs(i - si) < 3 && Math.abs(j - sj) < 3) return true;
+      for (const [x, y] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]]) if (x > 0 && x < W && y > 5 && y < H && !seen[y * W + x]) { seen[y * W + x] = 1; if (free(x * g, y * g)) q.push(y * W + x); }
+    }
+    return false;
   }
   // 照在人身上的光
   light(S, o, m) {
