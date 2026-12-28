@@ -462,7 +462,7 @@ function boot(hot) {
     const kind = G.state;
     const pl = kind === 'busted' ? W.places.police : W.places.hospital;
     if (G.playerCar) G.pc.exit(true);
-    G.pc.spawn(pl.x, pl.z, pl.h);
+    G.pc.spawn(pl.x + 2.8, pl.z, pl.h);      // 正中间的路边有根路灯，站开一点
     G.player.y = 0.15;
     G.addMoney(-G.fee);
     G.playerHP = 100; G.hurtFlash = 0;

@@ -518,11 +518,17 @@ export class Fleet {
     for (let i = C.length - 1; i >= 0; i--) {
       const b = C[i];
       if (b.gone || !b.ai || b === G.playerCar) { C.splice(i, 1); continue; }
-      if ((!sea && b.dd > 200 * 200) || b.dd > 420 * 420) { this.remove(b); C.splice(i, 1); continue; }
+      const cm = G.camera, e = cm.matrixWorld.elements, back = (b.x - cm.position.x) * e[8] + (b.z - cm.position.z) * e[10] > 6;      // 在镜头后面
+      if ((!sea && (b.dd > 170 * 170 || (b.ai.gone > 12 && (b.dd > 60 * 60 || (back && b.dd > 15 * 15))))) || b.dd > 420 * 420) { this.remove(b); C.splice(i, 1); continue; }
       b.siren = sea; if (b.dead) { b.ctl.thr = 0; continue; }
-      const me = G.playerCar, tx = p.x + (me ? me.vx : 0) * clamp(Math.sqrt(b.dd) / 32, 0, 1.6), tz = p.z + (me ? me.vz : 0) * clamp(Math.sqrt(b.dd) / 32, 0, 1.6), q = toBoat(b, tx, tz, q_), a = Math.atan2(q.x, q.z), d = hypot(q.x, q.z);
+      if (this.unstick(b, dt)) continue;
+      if (!sea) { b.ai.gone = (b.ai.gone || 0) + dt; this.retreat(b, dt); continue; }
+      b.ai.gone = 0;
+      const me = G.playerCar, tx = p.x + (me ? me.vx : 0) * clamp(Math.sqrt(b.dd) / 32, 0, 1.6), tz = p.z + (me ? me.vz : 0) * clamp(Math.sqrt(b.dd) / 32, 0, 1.6), q = toBoat(b, tx, tz, q_), d = hypot(q.x, q.z), A = b.ai;
+      if ((A.hT = (A.hT || 0) - dt) <= 0) { A.hT = 0.4; const h = Math.atan2(tx - b.x, tz - b.z); A.off = d > 14 ? this.heading(b, h, d - 6) - h : 0; }
+      let a = Math.atan2(q.x, q.z) + (A.off || 0); a -= 2 * PI * Math.round(a / (2 * PI));
       b.ctl.steer = clamp(-a * 1.9, -1, 1); b.ctl.hb = false;
-      const want = sea ? (d > 26 ? 1 : clamp((d - 9) / 14, me && me.speed > 6 ? 0.45 : 0, 1)) : -0.2, vmax = b.t.max * (0.72 + 0.05 * stars);
+      const want = d > 26 ? 1 : clamp((d - 9) / 14, me && me.speed > 6 ? 0.45 : 0, 1), vmax = b.t.max * (0.72 + 0.05 * stars);
       b.ctl.thr = b.vf > vmax || abs(a) > 2.2 && d < 30 ? 0.12 : b.vf > want * 30 + 3 ? -0.5 : want;
     }
     if (!sea) { this.copT = max(this.copT, 5); return; }
@@ -532,6 +538,43 @@ export class Fleet {
       const a = rand(0, PI * 2), x = p.x + sin(a) * 190, z = p.z + cos(a) * 190; if (offshore(x, z) < 45 || bedAt(x, z) > -4 || dockFloor(x, z, 3) > -50 || this.list.some(o => d2(o.x, o.z, x, z) < (o.t.len + 14) ** 2)) continue;
       const b = this.add('patrol', x, z, a + PI, { kind: 'police', lit: 1 }); b.ai = { police: true, v: 1 }; b.wake(); b.vx = sin(b.h) * 14; b.vz = cos(b.h) * 14; if (G.peds.driver) G.peds.driver(b, true); C.push(b); break;
     }
+  }
+
+  // 想往 h 方向开，前面有码头、浅滩就挑最接近的那个走得通的方向；far = 看多远
+  heading(b, h, far) {
+    for (const o of [0, 0.35, -0.35, 0.7, -0.7, 1.05, -1.05, 1.45, -1.45, 1.9, -1.9, 2.4, -2.4]) {
+      const sx = sin(h + o), sz = cos(h + o); let ok = true;
+      for (const d of [9, 18, 28, 40]) { if (d > far + 2) break; const x = b.x + sx * d, z = b.z + sz * d; if (bedAt(x, z) > -2.4 || dockFloor(x, z, 3) > -50 || dockFloor(x + sz * 2, z - sx * 2, 3) > -50 || dockFloor(x - sz * 2, z + sx * 2, 3) > -50) { ok = false; break; } }
+      if (ok) return h + o;
+    }
+    return h;
+  }
+  // 顶在码头、船上动不了：倒一会儿车，换个方向再走。返回 true 表示这会儿正在倒
+  unstick(b, dt) {
+    const A = b.ai;
+    if (A.rev > 0) { A.rev -= dt; b.ctl.thr = b.vf < -5 ? 0 : -0.9; b.ctl.steer = A.rs || 1; b.ctl.hb = false; return true; }
+    A.stk = b.ctl.thr > 0.3 && b.speed < 1.2 ? (A.stk || 0) + dt : 0;
+    if (A.stk > 1.4) { A.stk = 0; A.rev = 2.4; A.rs = -(A.rs || 1); A.t = A.hT = A.gT = 0; }
+    return false;
+  }
+  // 没星了：巡逻艇掉头开走，挑一个离人越来越远、前面都是深水的方向
+  retreat(b, dt) {
+    const A = b.ai, p = this.G.playerPos;
+    if ((A.t = (A.t || 0) - dt) <= 0) {
+      A.t = 9; let best = -1e9; const away = Math.atan2(b.x - p.x, b.z - p.z);
+      for (let k = 0; k < 16; k++) {
+        const h = k / 16 * 2 * PI, sx = sin(h), sz = cos(h); let s = Math.cos(h - away) * 1.6 + Math.cos(h - b.h) * 0.5;
+        for (const d of [25, 55, 95, 150, 220]) { const x = b.x + sx * d, z = b.z + sz * d; if (bedAt(x, z) > -3 || dockFloor(x, z, 3) > -50 || offshore(x, z) < 12) { s -= 3 - d * 0.008; break; } }
+        if (s > best) { best = s; A.pts = [[b.x + sx * 260, b.z + sz * 260]]; }
+      }
+      A.i = 0;
+    }
+    if ((A.gT = (A.gT || 0) - dt) <= 0) { A.gT = 0.4; A.h = this.heading(b, Math.atan2(A.pts[0][0] - b.x, A.pts[0][1] - b.z), 40); }
+    let a = A.h - b.h; a -= 2 * PI * Math.round(a / (2 * PI));
+    // 人的船就在船头前面：先倒车拉开，再转向开走
+    const me = this.G.playerCar, q = toBoat(b, p.x, p.z, q_), stop = q.z > 0 && abs(q.x) < 7 && q.z < b.t.len * 0.5 + (me && me.t ? me.t.len * 0.6 : 1) + 7;
+    b.ctl.hb = false; b.ctl.steer = clamp(-a * 2, -1, 1) * (stop ? -1 : 1);
+    b.ctl.thr = stop ? (b.vf < -4 ? 0 : -0.8) : b.vf > b.t.max * 0.62 ? 0 : abs(a) > 1.4 ? 0.4 : 0.85;
   }
 
   // ---------- 上下船 ----------
