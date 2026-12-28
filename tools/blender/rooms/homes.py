@@ -110,12 +110,20 @@ def arms(k, x, y, rz=0, w=1.1, c=0x3a3d42):      # 枪柜：玻璃门，里面�
         for i, n in enumerate(('rifle', 'shotgun', 'smg')): k.gun(-0.1, -0.09, 1.55 - i * 0.36, n, 0.0, sc=0.9)
         for i in range(4): k.box(-w / 2 + 0.1 + i * 0.22, -w / 2 + 0.28 + i * 0.22, -0.3, -0.1, 0.42, 0.52, (0x4a5a3a, 0x8a6a3a, 0x3a3a3e, 0x6a3a2a)[i])
         k.pane((-w / 2 + 0.04, -0.39, 0.42), (w / 2 - 0.04, -0.39, 0.42), (w / 2 - 0.04, -0.39, 1.9), (-w / 2 + 0.04, -0.39, 1.9)); k.box(-0.01, 0.01, -0.41, -0.385, 0.42, 1.9, 0xb8bcc0, 's')
+def flame(k, x, y, z, h, r):      # 一条火舌：下面宽、往上收尖，左右扭着；从黄到橙到红一段一段的
+    R = k.R; ph, tw = R.uniform(0, 6.28), R.uniform(0.018, 0.034); T = [0, 0.1, 0.24, 0.4, 0.56, 0.72, 0.87, 1.0]; ring = []
+    for t in T:
+        a = r * (0.72 + 1.5 * t - 2.6 * t * t + 0.4 * t ** 3) if t < 0.99 else 0.0015; cx = x + tw * math.sin(ph + t * 4.4) * (0.25 + 1.5 * t)
+        ring.append([(cx + a * math.cos(j * math.pi / 3), y + a * 0.55 * math.sin(j * math.pi / 3), z + h * t) for j in range(6)])
+    for i, (c, g) in enumerate(((0xffd888, 3), (0xffcc66, 2.6), (0xffb040, 2.2), (0xffa030, 1.9), (0xff8a22, 1.6), (0xff7018, 1.3), (0xe85010, 1))):
+        k.add(ring[i] + ring[i + 1], [(j, (j + 1) % 6, 6 + (j + 1) % 6, 6 + j) for j in range(6)], c, 'e%g' % g)
 def fire(k, x, y, w=1.6, c=0x3a3a3c, H=3.0, cls='marble', chim=True, rz=0):
     with k.at(x, y, 0, rz):
         k.box(-w / 2, w / 2, -0.32, 0, 0, 0.42, c, cls); k.box(-w / 2, -w / 2 + 0.28, -0.32, 0, 0.42, 1.12, c, cls); k.box(w / 2 - 0.28, w / 2, -0.32, 0, 0.42, 1.12, c, cls); k.box(-w / 2, w / 2, -0.32, 0, 1.12, H if chim else 1.24, c, cls)
         k.box(-w / 2 + 0.28, w / 2 - 0.28, -0.05, 0, 0.42, 1.12, 0x0e0e10); R = k.R
-        for i in range(9): h = R.uniform(0.12, 0.34); q = (i / 8 - 0.5) * (w - 0.75); k.cyl(q, -0.17 + 0.03 * (i % 2), 0.45, 0.45 + h * 1.5, 0.055, (0xff8a2a, 0xffb040, 0xff6a1a)[i % 3], 'e5', 7, 0.004)
-        for i in range(3): k.rod((-w / 2 + 0.36, -0.12 - i * 0.05, 0.45), (w / 2 - 0.36, -0.2 + i * 0.05, 0.47), 0.04, 0x2a1a12)
+        k.box(-w / 2 + 0.34, w / 2 - 0.34, -0.25, -0.08, 0.42, 0.435, 0xff4a12, 'e0.9'); n = round((w - 0.6) / 0.36)      # 炭火、木柴
+        for i in range(n): q = (i + 0.5) / n * (w - 0.8) - (w - 0.8) / 2; k.rod((q - 0.24, -0.11 - 0.05 * (i % 2), 0.47), (q + 0.24, -0.21 + 0.05 * (i % 2), 0.48), 0.036, 0x2a1a12); k.rod((q - 0.2, -0.2, 0.535), (q + 0.16, -0.12, 0.55), 0.03, 0x3a2416)
+        for i in range(int((w - 0.56) / 0.105)): flame(k, (i + 0.5) / int((w - 0.56) / 0.105) * (w - 0.8) - (w - 0.8) / 2 + R.uniform(-0.025, 0.025), -0.13 - 0.05 * (i % 2), 0.46, R.uniform(0.2, 0.36) * (1.25 if i % 3 == 1 else 0.9), R.uniform(0.034, 0.05))
         k.lamp(0, -0.4, 0.75, w * 0.6, 0.4, 26, 0xff9a4a, (-math.pi / 2, 0, 0))
 def down(k, W, H, D, nx, ny, power=30, c=0xfff0dd, m=0.8):
     for i in range(nx):
@@ -128,12 +136,22 @@ def dine(k, x, y, w, d, n, c=0x6a4024, ch=0x3a3a3c, rz=0, cls='w'):
                 with k.at(-w / 2 + w * (i + 0.5) / n, q * (d / 2 + 0.16), 0, 0 if q > 0 else 180): k.box(-0.22, 0.22, -0.22, 0.2, 0.42, 0.48, ch); k.box(-0.22, 0.22, 0.17, 0.22, 0.48, 0.88, ch); [k.rod((a, b, 0), (a, b, 0.42), 0.014, 0x2a2a2c) for a in (-0.18, 0.18) for b in (-0.18, 0.18)]
         k.cyl(0, 0, 0.75, 0.95, 0.06, 0xe8e4da, 'g'); [k.ball(k.R.uniform(-0.1, 0.1), k.R.uniform(-0.1, 0.1), k.R.uniform(1.0, 1.18), 0.045, 0.045, 0.04, k.pal([0xf2c0c8, 0xf6e8e0, 0xe87a8a, 0xf2d27a])) for _ in range(9)]
 def bath(k, x, y, rz=0, w=0.8, c=0xf0ece4): door(k, x, y, rz, c, w, 2.05, mul(c, 0.94), 'm')
+def itree(k, x, y, z, h, c=0x3a6a2e, bark=0x6a523c):      # 室内的树：树干分叉，叶子一簇一簇长在枝头
+    R = k.R; V = lambda *a: np.array(a, float); P = [V(x, y, z), V(x + 0.05, y - 0.03, z + h * 0.3), V(x - 0.03, y + 0.04, z + h * 0.52)]; T = []
+    k.rod(P[0], P[1] + (P[1] - P[0]) * 0.01, 0.055, bark, 'm', 8); k.rod(P[1], P[2], 0.046, bark, 'm', 8)
+    for i in range(8):
+        a, e, L = i * 2.4 + R.uniform(-0.3, 0.3), R.uniform(0.3, 1.25), h * R.uniform(0.2, 0.32); p = P[2] if i > 2 else P[1] + (P[2] - P[1]) * R.uniform(0.5, 0.95)
+        q = p + V(math.cos(a) * math.cos(e), math.sin(a) * math.cos(e), math.sin(e)) * L; m = (p + q) / 2 + V(0, 0, 0.05); k.rod(p, m, 0.024, bark, 'm', 6); k.rod(m, q, 0.014, bark, 'm', 5); T += [m + (q - m) * t for t in (0.15, 0.6, 1)]
+    for p in T:
+        for i in range(8):
+            a, e, L = R.uniform(0, 6.28), R.uniform(-0.5, 1.2), R.uniform(0.17, 0.3); q = p + V(math.cos(a) * math.cos(e), math.sin(a) * math.cos(e), math.sin(e)) * L; u = V(-math.sin(a), math.cos(a), 0) * L * 0.24; m = (p + q) / 2 + V(0, 0, L * 0.13)
+            k.add([p, m + u, q - V(0, 0, L * 0.18), m - u], [(0, 1, 2, 3)], mul(c, R.uniform(0.6, 1.5)))
 def big_art(k, x, y, z, w, h, P, rz=0, fr=0x1a1a1c):      # 大幅抽象画：色块叠着
     with k.at(x, y, 0, rz):
         k.box(-w / 2, w / 2, -0.04, 0, z - h / 2, z + h / 2, fr); k.box(-w / 2 + 0.02, w / 2 - 0.02, -0.045, -0.04, z - h / 2 + 0.02, z + h / 2 - 0.02, P[0]); R = k.R
         for i in range(7):
             a, b = sorted((R.uniform(-w / 2 + 0.03, w / 2 - 0.03), R.uniform(-w / 2 + 0.03, w / 2 - 0.03))); e, f = sorted((R.uniform(z - h / 2 + 0.03, z + h / 2 - 0.03), R.uniform(z - h / 2 + 0.03, z + h / 2 - 0.03)))
-            if b - a > 0.08 and f - e > 0.06: k.box(a, b, -0.047 - i * 0.0012, -0.045 - i * 0.0012, e, f, P[1 + i % (len(P) - 1)])
+            if b - a > 0.08 and f - e > 0.06: k.box(a, b, -0.047 - i * 0.0012, -0.045, e, f, P[1 + i % (len(P) - 1)])
 
 # ---------- 七个家 ----------
 def h_studio(k, W, H, D):      # 老城单间：小，但什么都有
@@ -189,10 +207,10 @@ def h_house(k, W, H, D):      # 住宅区的小楼：客厅连厨房，有壁炉
     wall = 0xd6dccf; k.shell(W, H, D, (wall, 'plaster'), (0xa87a4e, 'plank'), (0xf6f4ee, 'm'), None, (0x7f9488, 'plaster')); k.skirt(W, D, 0xf6f4ec, 0.14); k.box(0, W, D - 0.035, D, H - 0.1, H, 0xf6f4ec); k.box(0, 0.035, 0, D, H - 0.1, H, 0xf6f4ec); k.box(W - 0.035, W, 0, D, H - 0.1, H, 0xf6f4ec)
     win(k, W, H, [[0.9, 2.9, 0.65, 2.25, 2, [1.45]], [3.4, 5.4, 0.65, 2.25, 2, [1.45]], [7.0, 8.9, 0.65, 2.25, 2, [1.45]]], wall, 0xf8f6f0, cur=0xe8e0cc)
     fire(k, 0, 3.0, 1.7, 0xc8c0b0, H, 'brick', True, 90); big_art(k, 0.32, 3.0, 1.75, 1.0, 0.7, [0xf0e8d8, 0x7f9488, 0xc88a4a, 0x3a5a6a], 90, 0xb08a4a)
-    k.sofa(2.7, 4.55, 2.3, 0, 0x5a7084); [cush(k, x, 4.62, 0.44, c, r) for x, c, r in ((1.95, 0xe8c87a, 8), (3.4, 0xd8d2c0, -8))]; k.sofa(4.35, 2.6, 1.3, 90 + 180, 0xb8a88a, 0.85); rug(k, 1.2, 3.8, 1.7, 3.9, 0xc8bca4, 0x5a7084); k.table(2.5, 2.8, 1.15, 0.65, 0.42, 0x9a6a40); k.goods(2.1, 2.6, 2.65, 2.9, 0.42, 0.05, 'fold', PACK); lampf(k, 4.25, 4.6, 1.6, power=26); k.plant(0.55, 0.65, 1.5)
+    k.sofa(2.85, 4.55, 2.3, 0, 0x5a7084); [cush(k, x, 4.62, 0.44, c, r) for x, c, r in ((2.1, 0xe8c87a, 8), (3.55, 0xd8d2c0, -8))]; k.sofa(4.35, 2.6, 1.3, 90 + 180, 0xb8a88a, 0.85); rug(k, 1.2, 3.8, 1.7, 3.9, 0xc8bca4, 0x5a7084); k.table(2.5, 2.8, 1.15, 0.65, 0.42, 0x9a6a40); k.goods(2.1, 2.6, 2.65, 2.9, 0.42, 0.05, 'fold', PACK); lampf(k, 4.25, 4.6, 1.6, power=26); k.plant(0.55, 0.65, 1.5)
     kit_(k, 5.2, 8.9, D, 0xf0ece0, 0x8a9490, H=H); island(k, 5.7, 7.9, 4.75, 5.5, 0x7f9488, 0xf0ece0, 3, side=-1); [k.pendant(x, 5.1, 1.85, H, 0.17, 0xc8a060, 30) for x in (6.2, 7.4)]
     dine(k, 7.4, 2.2, 1.7, 0.9, 2, 0x9a6a40, 0x7f9488); k.pendant(7.4, 2.2, 1.75, H, 0.26, 0xf0ece0, 45)
-    bed(k, 2.6, D - 1.12, 0, 1.6, 0x7f94a4, 0x8a5a34); night(k, 1.45, D - 0.28, 0, 0x8a5a34); k.box(0.6, 4.6, 5.02, 5.12, 0, 1.25, wall, 'plaster'); k.box(0.57, 4.63, 4.99, 5.15, 1.25, 1.29, 0x9a6a40, 'w'); k.goods(0.8, 2.6, 5.02, 5.12, 1.29, 0.2, 'book', BOOK)
+    bed(k, 2.6, D - 1.12, 0, 1.6, 0x7f94a4, 0x8a5a34); night(k, 1.45, D - 0.28, 0, 0x8a5a34); k.box(1.62, 4.6, 5.02, 5.12, 0, 1.25, wall, 'plaster'); k.box(1.59, 4.63, 4.99, 5.15, 1.25, 1.29, 0x9a6a40, 'w'); k.goods(1.8, 3.4, 5.02, 5.12, 1.29, 0.2, 'book', BOOK)
     with k.at(0, 6.2, 0, 90): ward(k, -0.85, 0.85, 0, 0.58, 2.2, 0xf4f0e6, 3)
     k.frame(3.9, 1.7, 0.5, 0.6, D); door(k, W, 3.9, -90, 0x8a3a2e, fr=0xf8f6f0); k.box(W - 0.36, W, 1.2, 2.4, 0.1, 0.85, 0x9a6a40, 'w')
     k.cyl(2.6, 3.0, H - 0.1, H, 0.24, 0xfff0d8, 'e3.6', 24); k.lamp(2.6, 3.0, H - 0.13, 0.4, 0.4, 60, 0xffe8c8); down(k, W, H, D, 4, 2, 18, m=1.3)
@@ -240,8 +258,7 @@ def h_villa(k, W, H, D):      # 山上别墅：清水混凝土、暖木、壁炉
     island(k, 2.6, 5.8, 6.2, 7.15, 0x5a4030, 0x3a3a3c, 4, side=-1, stool=0xc8a070); kit_(k, 0.8, 6.4, D, 0x5a4030, 0x3a3a3c, H=H, wood=True); [k.pendant(x, 6.7, 2.05, H, 0.15, 0x1a1a1c, 34) for x in (3.2, 4.2, 5.2)]
     dine(k, 8.2, 5.6, 2.6, 1.05, 3, 0x7a5638, 0x3a3a3c, 90); k.rod((8.2, 4.7, 1.95), (8.2, 6.5, 1.95), 0.03, 0xffe6c0, 'e6'); [k.rod((8.2, y, 1.97), (8.2, y, H), 0.004, 0x1a1a1c) for y in (4.8, 6.4)]; k.lamp(8.2, 5.6, 1.9, 0.2, 1.9, 80, 0xffe6c0)
     # 室内的树
-    k.box(8.4, 9.8, 1.2, 2.6, 0, 0.4, 0x8f8a80, 'plaster'); k.box(8.5, 9.7, 1.3, 2.5, 0.4, 0.42, 0x3a2a1e, 'carpet'); k.rod((9.1, 1.9, 0.4), (9.0, 1.95, 1.7), 0.05, 0x5a4430)
-    for i in range(110): a, e, r = k.R.uniform(0, 6.28), k.R.uniform(-0.5, 1.4), k.R.uniform(0.35, 1.0); p = np.array((9.0 + 0.62 * r * math.cos(a) * math.cos(e), 1.95 + 0.62 * r * math.sin(a) * math.cos(e), 2.2 + 0.7 * r * math.sin(e))); u = np.array((-math.sin(a), math.cos(a), 0.2)) * 0.09; v = np.array((math.cos(a) * 0.16, math.sin(a) * 0.16, 0.05)); k.add([p - v, p + u, p + v, p - u], [(0, 1, 2, 3)], mul(0x3a6a2e, k.R.uniform(0.6, 1.5)))
+    k.box(8.4, 9.8, 1.2, 2.6, 0, 0.4, 0x8f8a80, 'plaster'); k.box(8.5, 9.7, 1.3, 2.5, 0.4, 0.42, 0x3a2a1e, 'carpet'); itree(k, 9.0, 1.9, 0.4, 2.7)
     k.box(10.05, 10.2, 2.6, D, 0, H, 0xb08a5e, 'panelw'); big_art(k, 10.05, 4.6, 1.75, 1.5, 1.1, [0xf0e8d8, 0x7a4a34, 0x4a5a4a, 0xc8a060, 0x2a3a4a], -90)
     bed(k, 12.6, D - 1.12, 0, 2.0, 0x8a8272, 0x7a5638, 0xf4f1ea, 1.1, 0.3); night(k, 11.25, D - 0.28, 0, 0x7a5638, 20); night(k, 13.95, D - 0.28, 0, 0x7a5638, 20); rug(k, 11.2, 14.0, 5.9, 7.7, 0xd8d0c0, 0x8a7a64)
     with k.at(W, 4.6, 0, -90): ward(k, -1.6, 1.6, 0, 0.62, 2.7, 0x9a7650, 6, cls='w')
@@ -280,8 +297,8 @@ def one(name, out, spp):
         for ax in range(3):
             for sg in (1, -1):
                 n = np.zeros(3); n[ax] = sg; u = np.roll(np.abs(n), 1); w = np.cross(n, u); P = np.array([c + n * r + (-u - w) * r, c + n * r + (u - w) * r, c + n * r + (u + w) * r, c + n * r + (-u + w) * r])
-                pr.append(dict(P=P, n=n, c=(0.5, 0.5, 0.5), cls=0, glow=0, uv=None, g=pg, vis=True))
-    mesh.NMAX = 220; mesh.CLAMP = 5; mesh.DENOISE = mesh.clean; bake(Q + pr, k, spp, ((0.75, 0.87, 1), 0.5)); corners([q for q in Q if q['vis'] and q['cls'] != 16])
+                pr.append(dict(P=P, n=n, c=(0.5, 0.5, 0.5), cls=0, glow=0, uv=None, g=pg, vis=True, s=-1))
+    mesh.NMAX = 220; mesh.CLAMP = 5; mesh.DENOISE = mesh.clean; mesh.WIDE = True; bake(Q + pr, k, spp, ((0.75, 0.87, 1), 0.5)); corners([q for q in Q if q['vis'] and q['cls'] != 16])
     # 曝光：大面的亮度（颜色 × 光）按面积取中间值，对到和店铺差不多的亮度
     BB = [q for q in Q if q['vis'] and q['cls'] != 16 and q['big']]; lum = np.concatenate([(q['tex'] * np.array(q['c'])).mean(2).ravel() for q in BB]); wt = np.concatenate([np.full(q['tex'].shape[0] * q['tex'].shape[1], q['wh'][0] * q['wh'][1] / (q['tex'].shape[0] * q['tex'].shape[1])) for q in BB])
     o = np.argsort(lum); cw = np.cumsum(wt[o]) / wt.sum(); med = float(lum[o][np.searchsorted(cw, 0.5)]); avg = float((lum * wt).sum() / wt.sum()); scale = 0.36 / (med * 0.6 + avg * 0.4)

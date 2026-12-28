@@ -65,7 +65,7 @@ def groups(k):
 
 def collect(k):
     Q = []
-    for c in k.comps:
+    for si, c in enumerate(k.comps):
         if c['cls'] == 'glass': continue      # 玻璃另外画
         for i, f in enumerate(c['F']):
             P = c['V'][f]
@@ -74,7 +74,7 @@ def collect(k):
             n = newell(P)
             if n is None: continue
             e = c['cls'][0] == 'e' and c['cls'][1:].replace('.', '').isdigit()
-            Q.append(dict(P=P, n=n, c=c['c'], cls=16 if e else CLS.index(c['cls']), glow=float(c['cls'][1:]) if e else 0, uv=c['uv'][i] if c['uv'] else None, g=c['g']))
+            Q.append(dict(P=P, n=n, c=c['c'], cls=16 if e else CLS.index(c['cls']), glow=float(c['cls'][1:]) if e else 0, uv=c['uv'][i] if c['uv'] else None, g=c['g'], s=si))
     return Q
 
 def visible(Q, eyes, most=44):
@@ -101,7 +101,7 @@ def visible(Q, eyes, most=44):
 def frame(q):
     P, n = q['P'], q['n']; e = np.roll(P, -1, 0) - P; i = int(np.argmax((e ** 2).sum(1))) if len(P) != 4 else 0
     u = e[i] / np.linalg.norm(e[i]); v = np.cross(n, u); a, b = P @ u, P @ v
-    q['ab'] = np.c_[a - a.min(), b - b.min()]; q['wh'] = (max(np.ptp(a), 1e-5), max(np.ptp(b), 1e-5))
+    q['ab'] = np.c_[a - a.min(), b - b.min()]; q['wh'] = (max(np.ptp(a), 1e-5), max(np.ptp(b), 1e-5)); q['o'] = u * a.min() + v * b.min() + n * float(P[0] @ n); q['uv_'] = (u, v)
 def pack(L, w):
     x = y = h = 0
     for q in sorted(L, key=lambda q: (-q['nm'][1], -q['nm'][0])):
@@ -109,6 +109,37 @@ def pack(L, w):
         if x + n > w: x = 0; y += h; h = 0
         q['at'] = (x, y); x += n; h = max(h, m)
     return y + h
+
+# —— 被别的东西压住的格子（地毯底下、挂画和柜子背后）烘出来是黑的，会从边上渗出来一圈黑：
+#    量出每一格露在外面多少，露得多的按比例补回亮度，全压住的拿旁边露出来的格子填上 ——
+def lumps(Q):      # 每个封闭的零件：各个面的朝向和位置、外框
+    G = {}
+    for q in Q: G.setdefault(q['s'], []).append(q)
+    out = []
+    for L in G.values():
+        A = np.array([0.5 * np.cross(q['P'], np.roll(q['P'], -1, 0)).sum(0) for q in L]); V = np.concatenate([q['P'] for q in L])
+        if len(L) < 4 or np.linalg.norm(A.sum(0)) > 0.02 * np.linalg.norm(A, axis=1).sum(): continue      # 灯罩、叶子这些不封口的不算
+        N = np.array([q['n'] for q in L]); out.append((V.min(0), V.max(0), N, np.array([q['P'][0] @ q['n'] for q in L])))
+    return out
+def bare(q, S, e=4):      # 每一格露在外面的比例
+    (n, m), (w, h), (u, v), nn = q['nm'], q['wh'], q['uv_'], q['n']
+    x, y = np.meshgrid((np.arange(n * e) + 0.5) / e * w / n, (np.arange(m * e) + 0.5) / e * h / m); p = q['o'] + nn * 4e-4 + x[..., None] * u + y[..., None] * v; p = p.reshape(-1, 3)
+    lo, hi = p.min(0), p.max(0); hid = np.zeros(len(p), bool)
+    for a, b, N, d in S:
+        if (a > hi).any() or (b < lo).any(): continue
+        i = np.nonzero(((p > a) & (p < b)).all(1) & ~hid)[0]
+        if len(i): hid[i] = (p[i] @ N.T < d - 1e-6).all(1)
+    return 1 - hid.reshape(m, e, n, e).mean((1, 3)).astype(np.float32)
+def fill(t, f):
+    ok = f > 0.24
+    if ok.all() and f.min() > 0.99 or not ok.any(): return t
+    t = np.where(ok[..., None], t / np.maximum(f, 0.24)[..., None], 0); H, W_ = ok.shape
+    while not ok.all():
+        a = np.pad(t, ((1, 1), (1, 1), (0, 0))); b = np.pad(ok.astype(np.float32), 1); S = np.zeros_like(t); N = np.zeros(ok.shape, np.float32)
+        for dy in (0, 1, 2):
+            for dx in (0, 1, 2): k = 1 if dy == 1 or dx == 1 else 0.7; S += k * a[dy:dy + H, dx:dx + W_]; N += k * b[dy:dy + H, dx:dx + W_]
+        new = ~ok & (N > 0); t[new] = S[new] / N[new][..., None]; ok = ok | new
+    return t
 
 # 去噪：和周围亮度差不多的点互相平均几遍，影子的边不会糊掉
 def calm(t, n=3):
@@ -135,6 +166,16 @@ def clean(t, n=4):
         t = S / w0[..., None]
     return t
 DENOISE = calm
+# 天花板只有反射上来的光，采样再多也会剩一团一团的脏斑：再用半米大的窗口抹匀（灯旁边的亮圈差得多，留得住）
+WIDE = False
+def wide(t, r=8, n=2):
+    H, W_ = t.shape[:2]
+    for _ in range(n):
+        l = np.log(t.mean(2) + 1e-3); a = np.pad(t, ((r, r), (r, r), (0, 0)), 'reflect' if min(H, W_) > r else 'edge'); b = np.pad(l, r, 'reflect' if min(H, W_) > r else 'edge'); S = np.zeros_like(t); N = np.zeros((H, W_))
+        for dy in range(2 * r + 1):
+            for dx in range(2 * r + 1): w = math.exp(-((dy - r) ** 2 + (dx - r) ** 2) / (r * r * 0.5)) * np.exp(-((b[dy:dy + H, dx:dx + W_] - l) / 0.24) ** 2); S += a[dy:dy + H, dx:dx + W_] * w[..., None]; N += w
+        t = S / N[..., None]
+    return t
 
 # extra(场景)：再放些只挡光、不导出的东西（展厅里的车）；dark：灯和发光面都关掉，只烘天光
 def bake(Q, k, spp, world, seed=0, extra=None, dark=False):
@@ -175,7 +216,10 @@ def bake(Q, k, spp, world, seed=0, extra=None, dark=False):
     bpy.context.view_layer.objects.active = o; o.select_set(True); me.uv_layers.active = me.uv_layers['LM']
     bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'}, margin=3, margin_type='EXTEND', use_clear=True, target='IMAGE_TEXTURES', save_mode='INTERNAL', uv_layer='LM')
     A = np.array(img.pixels[:], np.float32).reshape(size, size, -1)[..., :3]
-    for q in B: (x, y), (a, b) = q['at'], q['nm']; q['tex'] = DENOISE(A[y:y + b, x:x + a])
+    S = lumps(Q)
+    for q in B: (x, y), (a, b) = q['at'], q['nm']; q['tex'] = DENOISE(fill(A[y:y + b, x:x + a], bare(q, S)))
+    for q in B:
+        if WIDE and q['n'][2] < -0.9 and min(q['nm']) > 12: q['tex'] = wide(q['tex'])
     return A
 
 # 小面：四个角上的光（从块里的点往外推一点）；同一位置、朝向差不多的面取平均，圆的东西就不会一棱一棱的
@@ -265,7 +309,7 @@ def one(name, out, npy, spp):
         for ax in range(3):
             for sg in (1, -1):
                 n = np.zeros(3); n[ax] = sg; u = np.roll(np.abs(n), 1); w = np.cross(n, u); P = np.array([c + n * r + (-u - w) * r, c + n * r + (u - w) * r, c + n * r + (u + w) * r, c + n * r + (-u + w) * r])
-                pr.append(dict(P=P, n=n, c=(0.5, 0.5, 0.5), cls=0, glow=0, uv=None, g=pg, vis=True))
+                pr.append(dict(P=P, n=n, c=(0.5, 0.5, 0.5), cls=0, glow=0, uv=None, g=pg, vis=True, s=-1))
     A = bake(Q + pr, k, spp, ((0.75, 0.87, 1), 0.25)); corners([q for q in Q if q['vis'] and q['cls'] != 16])
     a = np.load(os.path.join(npy, name + '.npy')).astype(np.float32); scale = float(0.34 / (np.median(a.mean(2)) * 0.6 + a.mean() * 0.4))
     probe = [[round(float(v) * scale, 3) for v in q['tex'].mean((0, 1))] for q in pr]

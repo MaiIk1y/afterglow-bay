@@ -204,16 +204,16 @@ function solve(ch, A, t, seat) {
   P[0] = px; P[1] = py; P[2] = pz;
   eul(L, pitch * 0.6, py_, roll);
   // 爬起来、下蹲：胯往后往下坐
-  const cr = A.crouch;
-  if (cr > 0.001) { P[1] -= 0.42 * cr; P[2] -= 0.18 * cr; eul(L, pitch * 0.6 + 0.35 * cr, py_, roll); }
+  const cr = A.crouch, hop = ch.climbH ? climb_ * sin(PI * clamp(ch.climbT, 0, 1)) : 0;      // hop：翻栏杆翻到一半，身子往前压、两条腿收起来
+  if (cr > 0.001 || hop > 0.001) { P[1] -= 0.42 * cr; P[2] -= 0.18 * cr; eul(L, pitch * 0.6 + 0.35 * cr + 0.42 * hop, py_, roll); }
   for (let q = 0; q < 9; q++) R[q] = L[q];
-  chest.p = pitch + still * (0.02 + 0.010 * breathe) + 0.75 * cr;
+  chest.p = pitch + still * (0.02 + 0.010 * breathe) + 0.75 * cr + 0.62 * hop;
   chest.y = lerp(shift * 0.03 + 0.03 * slow, lerp(0.10, 0.22, run) * cos(a2 - 0.25), k);
   chest.r = lerp(-shift * 0.03, -lerp(0.018, 0.03, run) * mid, k);
   chest.p = lerp(chest.p, pitch * 0.5 + 0.09 - q_.ap * 0.42, aw) + q_.lean;
   chest.y = lerp(chest.y, q_.ay + q_.st, aw) + q_.tw;
   chest.r = lerp(chest.r, chest.r * 0.4, aw);
-  spineTo(pitch * 0.6 + 0.35 * cr, py_, roll, chest);
+  spineTo(pitch * 0.6 + 0.35 * cr + 0.42 * hop, py_, roll, chest);
   // 头：不跟着身体晃，偶尔转头看看
   const look = still * (0.28 * sm(0.55, 0.95, abs(slow)) * Math.sign(slow)) + A.turn;
   // 趴着游的时候抬头看前面
@@ -240,6 +240,7 @@ function solve(ch, A, t, seat) {
       const ay = sd > 0 ? 0.42 : 0.16, az = sd > 0 ? 0.20 : -0.22, ap = sd > 0 ? 0.35 : 0.8;
       x = lerp(x, sd * 0.10, air); y = lerp(y, ay, air); z = lerp(z, az, air); p = lerp(p, ap, air); toe = lerp(toe, ap, air);
     }
+    if (hop > 0.001) { const ap = sd > 0 ? 0.25 : 0.85; x = lerp(x, sd * 0.13, hop); y = lerp(y, sd > 0 ? 0.62 : 0.46, hop); z = lerp(z, sd > 0 ? 0.24 : -0.12, hop); p = lerp(p, ap, hop); toe = lerp(toe, ap, hop); }
     if (dn > 0.001) {
       const b = sd > 0 ? 1 : 0, r3 = fr(sd0 * 3);
       x = lerp(x, sd * (0.13 + 0.07 * fr(sd0 * 5)), dn); z = lerp(z, lerp(-0.02, 0.30, b * (0.4 + 0.6 * r3)), dn); y = lerp(y, lerp(0.09, 0.42, b * (0.3 + 0.7 * r3)), dn);
@@ -280,7 +281,10 @@ function solve(ch, A, t, seat) {
         swingTo(sd, sw_ * pr_, sd * (0.16 + 0.42 * rec), cos(a), sin(a), sd * (0.02 + 0.25 * rec) - sd * 0.10 * pull, cos(fa), sin(fa));
       }
     }
-    if (climb_ > 0.001) swingTo(sd, climb_, sd * 0.2, 0.35 - 1.1 * ch.climbT, 0.75, sd * 0.05, 0.75 - 1.6 * ch.climbT, 0.35);
+    if (climb_ > 0.001) {
+      if (ch.climbH) { const q = sm(0.05, 0.4, ch.climbT); swingTo(sd, climb_, sd * 0.24, lerp(-0.1, -0.95, q), lerp(0.75, 0.42, q), sd * 0.02, lerp(0.35, -1, q), lerp(0.7, 0.3, q)); }      // 翻栏杆：两手往前一伸，撑在栏杆上
+      else swingTo(sd, climb_, sd * 0.2, 0.35 - 1.1 * ch.climbT, 0.75, sd * 0.05, 0.75 - 1.6 * ch.climbT, 0.35);
+    }
     if (A.grab > 0.001) swingTo(sd, A.grab, sd * 0.05, -0.18, 0.95, -sd * 0.05, 0.10, 1.0);
     // 举手：手过头顶，一直在抖
     if (A.hands > 0.001) { const q = 0.03 * sin(t * 23 + sd); swingTo(sd, A.hands, sd * 0.80, 0.30, 0.34, sd * (0.02 + q), 1.0, 0.10 - q); }

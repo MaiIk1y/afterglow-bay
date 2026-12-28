@@ -87,7 +87,8 @@ void main(){
   // 门口那一段：橱窗的台子、陈列都断开
   if (vP.x > uCut.x && vP.x < uCut.y && vP.y < uCut.z && vP.z > 0.004 && vP.z < 2.6) discard;
   amb_ = uSkyH * (1.0 - uNight) * 1.3 + 0.01;
-  vec3 nw = normalize(cross(dFdx(vW), dFdy(vW))), n = vec3(dot(nw.xz, uAx.xy), dot(nw.xz, uAx.zw), nw.y), an = abs(n);
+  // 法线用屋里的坐标算：世界坐标离原点上千米，精度不够，镜子里会全是杂点
+  vec3 n = normalize(cross(dFdx(vP), dFdy(vP))) * (uAx.y * uAx.z - uAx.x * uAx.w), an = abs(n);
   vec3 vw = normalize(vW - uCam), v = vec3(dot(vw.xz, uAx.xy), dot(vw.xz, uAx.zw), vw.y);
   vec2 q = an.z > 0.6 ? vP.xy : an.y > an.x ? vP.xz : vP.yz;
   float a = max(length(dFdx(q)), length(dFdy(q))), k = vK.x, rough = 0.65; vec3 c = vC;

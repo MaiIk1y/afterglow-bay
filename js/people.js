@@ -2,7 +2,7 @@
 import { CASES, PHONE } from './guns.js';
 import { ROOMS, roomOf, roomRoute } from './indoor.js';
 import { NX, NZ, colAt, rowAt } from './city.js';
-import { clamp, damp, dampAngle, rand, pick, chance, d2 } from './util.js';
+import { clamp, damp, dampAngle, lerp, rand, pick, chance, d2 } from './util.js';
 import { collideCircle, groundAt, cellBlock } from './world.js';
 import { waterAt } from './sea.js';
 import { fullLook, randomLook, copLook, PLAYER_LOOK, COP_LOOK } from './people/looks.js';
@@ -105,7 +105,36 @@ function swimChar(ch, dx, dz, spd, dt, w) {
 }
 // 要去的地方在店里（或者自己在店里）：先奔着店门走
 export function toward(ch, x, z) { const r = roomRoute(ch.x, ch.z, x, z); return r ? [r[0] - ch.x, r[1] - ch.z] : [x - ch.x, z - ch.z]; }
+// ---------- 翻栏杆、矮墙 ----------
+// 从站的地方朝 (ux, uz) 看：前面有没有东西挡着、顶有多高、那边 2 米之内有没有落脚的地方。翻不过去返回 null
+export function hopOver(ch, ux, uz, most = 2.3) {
+  const y0 = ch.y, free = (d, y, ht, r) => { tmp.x = ch.x + ux * d; tmp.z = ch.z + uz * d; const h = collideCircle(tmp, r, y, ht); return !h || h.pen < 0.03; };
+  const ground = (d, y) => groundAt(ch.x + ux * d, ch.z + uz * d, true, y);
+  if (free(0.35, y0 + 0.06, 1.5, 0.3) && free(0.7, y0 + 0.06, 1.5, 0.3) && ground(0.6, y0 + 1.1) - y0 < 0.5) return null;
+  for (let u = 0.4; u <= most + 0.01; u += 0.1) {
+    const y = y0 + u; let far = 0;
+    while (far < 2.15 && free(far, y, 1.1, 0.26)) far += 0.15;      // 在这个高度上能往前伸多远
+    for (let d = 0.75; d < far - 0.01; d += 0.15) {
+      const g = ground(d, y); if (g > y + 0.12) break;
+      if (!free(d, g + 0.06, 1.6, 0.34) || (y - g > 1.6 && !free(d, (y + g) / 2, 1.6, 0.34))) continue;
+      if (free(d * 0.5, y0 + 0.06, 1.5, 0.3) && free(d * 0.75, y0 + 0.06, 1.5, 0.3) && g < y0 + 0.5) continue;      // 还没到那一边
+      return { t: 0, T: u < 1.35 ? 0.58 : 0.95, x0: ch.x, y0, z0: ch.z, x1: ch.x + ux * d, y1: y, z1: ch.z + uz * d, g, ux, uz };
+    }
+  }
+  return null;
+}
+// 翻到一半：先撑起来，再过去，剩下的自己落地。翻完返回 true
+export function hopStep(ch, c, dt) {
+  c.t = ch.climbT = Math.min(1, c.t + dt / c.T); ch.climbH = 1;
+  const up = clamp(c.t / 0.5, 0, 1), fw = clamp((c.t - 0.26) / 0.74, 0, 1), e = fw * fw * (3 - 2 * fw);
+  ch.y = lerp(c.y0, Math.max(c.y1 - 0.4, c.g), 1 - (1 - up) * (1 - up)); ch.x = lerp(c.x0, c.x1, e); ch.z = lerp(c.z0, c.z1, e);
+  ch.h = dampAngle(ch.h, Math.atan2(c.ux, c.uz), 16, dt); ch.speed = 0; ch.vx = ch.vz = ch.vy = 0; ch.grounded = true;
+  if (c.t < 1) return false;
+  ch.climbH = 0; ch.vx = c.ux * 2.4; ch.vz = c.uz * 2.4;
+  return true;
+}
 function moveChar(ch, dx, dz, spd, dt, turn = 10) {
+  if (ch.hop) { if (hopStep(ch, ch.hop, dt)) ch.hop = null; return null; }
   if (ch.swim) { const w = waterAt(ch.x, ch.z); if (w > -90) return swimChar(ch, dx, dz, spd, dt, w); ch.swim = false; }
   const L = Math.hypot(dx, dz);
   const tv = L > 1e-4 ? spd : 0;
@@ -121,7 +150,7 @@ function moveChar(ch, dx, dz, spd, dt, turn = 10) {
   const hit = collideCircle(tmp, 0.32, ch.y);
   ch.x = tmp.x; ch.z = tmp.z;
   // 跑着的人顶在车、柜台、墙上走不动：换个方向绕，左右轮着试
-  if (tv > 2) { ch.stuck = Math.hypot(ch.x - x0, ch.z - z0) < tv * dt * 0.3 && ch.speed > tv * 0.6 ? (ch.stuck || 0) + dt : 0; if (ch.stuck > 0.3) { ch.stuck = 0; ch.dodgeS = -(ch.dodgeS || (Math.random() < 0.5 ? 1 : -1)); ch.dodge = 0.45 + Math.random() * 0.6; } }
+  if (tv > 2) { ch.stuck = Math.hypot(ch.x - x0, ch.z - z0) < tv * dt * 0.3 && ch.speed > tv * 0.6 ? (ch.stuck || 0) + dt : 0; if (ch.stuck > 0.25 && (ch.kind === 'cop' || ch.kind === 'thug') && (ch.hop = hopOver(ch, ux, uz, 1.7))) { ch.stuck = 0; return hit; } if (ch.stuck > 0.3) { ch.stuck = 0; ch.dodgeS = -(ch.dodgeS || (Math.random() < 0.5 ? 1 : -1)); ch.dodge = 0.45 + Math.random() * 0.6; } }
   const g = groundAt(ch.x, ch.z, true, ch.y);
   if (g - ch.y > 0.5) { ch.x -= ch.vx * dt; ch.z -= ch.vz * dt; }
   else {
@@ -244,7 +273,7 @@ export function knockDown(ch, vx, vz, up, time = 2.6) {
   ch.state = 'down'; ch.timer = time;
   ch.vx = vx; ch.vz = vz; ch.vy = up; ch.grounded = false;
   if (Math.hypot(vx, vz) > 0.3) ch.h = Math.atan2(-vx, -vz);
-  ch.atk = 0; ch.aiming = false;
+  ch.atk = 0; ch.aiming = false; ch.hop = null; ch.climbT = 1; ch.climbH = 0;
 }
 export function flee(ch, fx, fz, time = 5) {
   if (ch.slain || ch.state === 'down' || ch.state === 'getup' || ch.state === 'seated' || ch.kind === 'player' || ch.kind === 'giver' || ch.kind === 'clerk' || ch.kind === 'cop' || ch.state === 'goto') return;

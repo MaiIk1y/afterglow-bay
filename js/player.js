@@ -1,5 +1,5 @@
 // 玩家：步行、跳跃、上下车与抢车、驾驶输入；第三人称相机
-import { Char, FLOAT, PLAYER_LOOK, knockDown, flee, updatePed, gaitStep } from './people.js';
+import { Char, FLOAT, PLAYER_LOOK, knockDown, flee, updatePed, gaitStep, hopOver, hopStep } from './people.js';
 import { collideCircle, groundAt, rayHit } from './world.js';
 import { onTerrain, terrainSlope, terrainH } from './terrain.js';
 import { inChannel } from './channel.js';
@@ -69,7 +69,7 @@ export class Player {
     const G = this.G, ch = this.ch;
     if (G.playerCar) { this.drive(dt, st); return; }
     if (ch.state === 'down') {
-      updatePed(ch, dt, G);
+      this.climb = null; updatePed(ch, dt, G);
       if (ch.timer <= 0 && ch.grounded) { ch.state = 'getup'; ch.timer = 0.55; }
       return;
     }
@@ -145,6 +145,7 @@ export class Player {
   }
   climbStep(dt) {
     const ch = this.ch, c = this.climb;
+    if (c.T) { if (hopStep(ch, c, dt)) { this.climb = null; this.G.sfx.step(); if (ch.y - c.g > 0.3) { ch.grounded = false; ch.vy = -0.5; } else ch.y = c.g; } return; }      // 翻栏杆
     c.t = ch.climbT = Math.min(1, c.t + dt / 0.95);
     const up = clamp(c.t / 0.62, 0, 1), fw = clamp((c.t - 0.45) / 0.55, 0, 1), e = fw * fw * (3 - 2 * fw);
     ch.y = lerp(c.y0, c.y1, 1 - (1 - up) * (1 - up));
@@ -225,14 +226,23 @@ export class Player {
       return;
     }
     if (ch.grounded) {
-      if (st.jumpEdge) { ch.vy = JUMP; ch.grounded = false; G.sfx.step(); }
+      if (st.jumpEdge) {
+        // 面前是栏杆、矮墙、半人高的台子：翻过去；没东西挡着就是普通的跳
+        const c = !this.on && !this.entering && (L > 0.3 ? hopOver(ch, dx / L, dz / L) : hopOver(ch, Math.sin(ch.h), Math.cos(ch.h)));
+        G.sfx.step(); if (c) { this.climb = c; ch.aiming = false; return; }
+        ch.vy = JUMP; ch.grounded = false;
+      }
       else if (g2 < ch.y - 0.35) { ch.grounded = false; ch.vy = 0; }
       else ch.y = damp(ch.y, g2, 28, dt);
     }
     if (!ch.grounded) {
       ch.vy -= GRAV * dt;
       ch.y += ch.vy * dt;
-      if (ch.y <= g2) { ch.y = g2; ch.vy = 0; ch.grounded = true; G.sfx.step(); }
+      if (ch.y <= g2) {
+        const v = -ch.vy; ch.y = g2; ch.vy = 0; ch.grounded = true; G.sfx.step();
+        // 从 4 米半以上跳下来会摔伤：8 米大约掉三成血，20 米以上就没命了
+        if (v > 13.4) { const d = (v - 13.4) * 6.5; G.shake = Math.min(1, (G.shake || 0) + 0.3 + d * 0.01); if (d > 18) { G.sfx.thud && G.sfx.thud(1); knockDown(ch, ch.vx * 0.6, ch.vz * 0.6, 1.4, 0.9); } G.hurt(d); return; }
+      }
     }
     if (AFLOAT.length) { boatFloor(ch.x, ch.z, ch.y + 0.3); const b = BF.b; if (b && (!ch.grounded || ch.y - boatFloor(ch.x, ch.z, ch.y + 0.3) < 0.35)) { const q = toBoat(b, ch.x, ch.z); this.on = b; this.bx = q.x; this.bz = q.z; this.bh = b.h; } else this.on = null; } else this.on = null;
     gaitStep(ch, dt, gait);

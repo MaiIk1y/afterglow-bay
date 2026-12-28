@@ -148,7 +148,7 @@ def one(out, spp):
         for x in (6.6, 11.9, 23.5):
             c = np.array((x, y, 1.1)); r = 0.02
             for ax in range(3):
-                for sg in (1, -1): n = np.zeros(3); n[ax] = sg; u = np.roll(np.abs(n), 1); w = np.cross(n, u); P = np.array([c + n * r + (-u - w) * r, c + n * r + (u - w) * r, c + n * r + (u + w) * r, c + n * r + (-u + w) * r]); pr.append(dict(P=P, n=n, c=(0.5, 0.5, 0.5), cls=0, glow=0, uv=None, g=pg, vis=True))
+                for sg in (1, -1): n = np.zeros(3); n[ax] = sg; u = np.roll(np.abs(n), 1); w = np.cross(n, u); P = np.array([c + n * r + (-u - w) * r, c + n * r + (u - w) * r, c + n * r + (u + w) * r, c + n * r + (-u + w) * r]); pr.append(dict(P=P, n=n, c=(0.5, 0.5, 0.5), cls=0, glow=0, uv=None, g=pg, vis=True, s=-1))
     mesh.NMAX = 500; mesh.CLAMP = 6; mesh.DENOISE = mesh.clean; B = [q for q in Q if q['vis'] and q['cls'] != 16]
     bake(Q + pr, k, spp, ((1, 1, 1), 1.0), 1, extra, True); corners(B); print('天光 %.0f 秒' % (time.time() - t0), flush=True)
     for q in B + pr: q['sky'] = q['tex']; q['S'] = q.get('L')
