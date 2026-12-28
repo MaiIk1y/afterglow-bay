@@ -559,21 +559,31 @@ const DRIVE = {
 function headroom(model, st, rake) {
   if (model.headroom) return model.headroom;
   const g = model.body, p = g.attributes.position, ix = g.index, n = ix ? ix.count : p.count, zh = st.z + 0.05 - 0.62 * sin(rake);
+  // 先挑出头顶上方那一小块的三角形，再细算
+  const x0 = st.x - 0.071, x1 = st.x + 0.071, z0 = zh - 0.101, z1 = zh + 0.101, T = [];
+  for (let i = 0; i < n; i += 3) {
+    const a = ix ? ix.getX(i) : i, b = ix ? ix.getX(i + 1) : i + 1, c = ix ? ix.getX(i + 2) : i + 2, ax = p.getX(a), bx = p.getX(b), cx = p.getX(c);
+    if ((ax < x0 && bx < x0 && cx < x0) || (ax > x1 && bx > x1 && cx > x1)) continue;
+    const az = p.getZ(a), bz = p.getZ(b), cz = p.getZ(c);
+    if ((az < z0 && bz < z0 && cz < z0) || (az > z1 && bz > z1 && cz > z1)) continue;
+    T.push(ax, p.getY(a), az, bx, p.getY(b), bz, cx, p.getY(c), cz);
+  }
   let best = 1e9;
   for (const dx of [-0.07, 0.07]) for (const dz of [-0.1, 0, 0.1]) {
     const x = st.x + dx, z = zh + dz;
     let top = 0;
-    for (let i = 0; i < n; i += 3) {
-      const a = ix ? ix.getX(i) : i, b = ix ? ix.getX(i + 1) : i + 1, c = ix ? ix.getX(i + 2) : i + 2;
-      const ax = p.getX(a) - x, az = p.getZ(a) - z, bx = p.getX(b) - x, bz = p.getZ(b) - z, cx = p.getX(c) - x, cz = p.getZ(c) - z;
+    for (let i = 0; i < T.length; i += 9) {
+      const ax = T[i] - x, az = T[i + 2] - z, bx = T[i + 3] - x, bz = T[i + 5] - z, cx = T[i + 6] - x, cz = T[i + 8] - z;
       const u = bx * cz - bz * cx, v = cx * az - cz * ax, w = ax * bz - az * bx, s = u + v + w;
       if (!s || u * s < 0 || v * s < 0 || w * s < 0) continue;
-      top = max(top, (u * p.getY(a) + v * p.getY(b) + w * p.getY(c)) / s);
+      top = max(top, (u * T[i + 1] + v * T[i + 4] + w * T[i + 7]) / s);
     }
     if (top - st.y > 0.6) best = min(best, top - st.y - 0.03);
   }
   return (model.headroom = best);
 }
+// 载入以后每种车先量好，免得第一次看到有人坐在里面时卡一下
+export const prepSeat = (model, style) => { if (model.seat && style !== 'roadster') headroom(model, model.seat, DRIVE[style] ? DRIVE[style].rake : 0.26); };
 const seat_ = { hipY: 0, rake: 0, floor: 0, reach: 0, wheel: null, steer: 0, hs: 1, r: 0.185, ride: false }, wheel_ = [0, 0, 0, 0];
 
 // 两只脚踩在哪（接地阴影用）：每只脚 [x, y, z, 朝向 x, 朝向 z, 离地多高]

@@ -33,7 +33,9 @@ import { Dealer } from './dealer.js';
 import { Phone } from './phone.js';
 import { newBag, okBag } from './goods.js';
 import { Rooms } from './rooms.js';
-import { Arsenal, WEAPONS, newWeapons } from './weapons.js';
+import { Arsenal, WEAPONS, newWeapons, prepRay } from './weapons.js';
+import { prepSeat } from './people/pose.js';
+import { WAVES, makeWave } from './gunsound.js';
 
 const T = window.THREE;
 const $ = id => document.getElementById(id);
@@ -396,6 +398,7 @@ function boot(hot) {
       }
     }
     // 被捕：开车时被警车堵停，步行时被警员按住
+    if (away()) { G.bustT = 0; return; }
     let near = false;
     if (G.playerCar) {
       if (G.playerCar.speed < 1.5) {
@@ -416,8 +419,10 @@ function boot(hot) {
   };
 
   // ---------- 受伤、死亡、被捕、重生 ----------
+  // 进出家门、坐专车、睡觉时屏幕是黑的：这一两秒里不挨打、不被捕（不然会先在医院醒来，再被拉回门里）
+  const away = () => !!(G.estate && (G.estate.trip || G.estate.nap) || G.shop && G.shop.trip);
   G.hurt = (d, o) => {
-    if (G.state !== 'play' || d <= 0) return;
+    if (G.state !== 'play' || d <= 0 || away()) return;
     if (o) {
       if (o.x !== undefined) G.arms.from(o.x, o.z);
       if (o.armor && G.arms.armor > 0) { const k = Math.min(G.arms.armor, d * 0.7); G.arms.S.armor -= k; d -= k; }
@@ -434,7 +439,7 @@ function boot(hot) {
     G.state = kind; G.deathT = 3.4; G.bustT = 0;
     G.arms.reset();
     if (G.missions.active) G.missions.cancel();
-    G.phone.hide(); G.arms.phone(false);
+    G.phone.hide(); G.shop.hide(); G.arms.phone(false);
     G.hud.banner(title, sub, color, 3.2);
     G.sfx.fail();
   }
@@ -1225,8 +1230,8 @@ function boot(hot) {
   };
   warmUp();
   G.rooms.load(); G.dealer.load();      // 店铺的房间、名车馆在后台载入
-  // 还没出现过的车型趁空闲先建好模型，免得路上第一次遇到时卡一下
-  const rest = Object.keys(VT), prep = () => { const k = rest.pop(); if (k) { carModel(k, VT[k]); setTimeout(prep, 250); } };
+  // 枪声的波形、还没出现过的车型趁空闲先准备好，免得第一次遇到时卡一下
+  const rest = Object.keys(VT), guns = WAVES.slice(), prep = () => { const w = guns.shift(), k = w ? '' : rest.pop(); if (w) makeWave(w); else if (k) { const m = carModel(k, VT[k]); prepSeat(m, VT[k].style); prepRay(m); } if (w || k) setTimeout(prep, w ? 120 : 250); };
   setTimeout(prep, 1200);
   last = performance.now();
   requestAnimationFrame(frame);

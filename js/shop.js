@@ -52,7 +52,7 @@ export class Shop {
     G.input.panel = false;
     if (s.done) s.done();
     G.persist();
-    if (!G.paused && !G.mapOpen && !G.busy && G.state === 'play') G.input.tryLock();
+    if (!G.paused && !G.mapOpen && !G.busy && G.state !== 'title') G.input.tryLock();
   }
   load() { this.all = this.src.items(); this.tabs = [...new Set(this.all.map(q => q.tab).filter(Boolean))]; }
   // 试穿的脱下来

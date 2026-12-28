@@ -41,31 +41,50 @@ export const newWeapons = () => ({ own: {}, cur: 'fist', armor: 0 });
 const PUFF = { box: [0.62, 0.60, 0.56], dirt: [0.45, 0.36, 0.25], sand: [0.78, 0.68, 0.50] };
 const WR = { t: 0 }, V = new T.Vector3(), M4 = new T.Matrix4(), M5 = new T.Matrix4(), Q = new T.Quaternion();
 
-// 射线和三角形网格（车身、车窗）求交：打中返回距离，法线写进 TRI
+// 射线和三角形网格（车身、车窗）求交：打中返回距离，法线写进 TRI。
+// 一台车有两万多个三角形：先按 30 厘米一格分组，射线碰得到哪几格的盒子才细算哪几格
 const TRI = { nx: 0, ny: 0, nz: 0 };
-function triPos(g) {
+function triSet(g) {
   if (g.userData.rp) return g.userData.rp;
-  const p = g.attributes.position, ix = g.index, n = ix ? ix.count : p.count, o = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) { const k = ix ? ix.getX(i) : i; o[i * 3] = p.getX(k); o[i * 3 + 1] = p.getY(k); o[i * 3 + 2] = p.getZ(k); }
-  return (g.userData.rp = o);
+  const p = g.attributes.position, ix = g.index, n = ix ? ix.count : p.count, m = n / 3, v = new Float32Array(n * 3), id = new Uint16Array(m), cell = new Map(), num = [], fl = Math.floor;
+  for (let i = 0; i < n; i++) { const k = ix ? ix.getX(i) : i, o = i * 3; v[o] = p.getX(k); v[o + 1] = p.getY(k); v[o + 2] = p.getZ(k); }
+  for (let i = 0, o = 0; i < m; i++, o += 9) {
+    const key = fl((v[o] + v[o + 3] + v[o + 6]) / 0.9) * 4096 + fl((v[o + 1] + v[o + 4] + v[o + 7]) / 0.9) * 64 + fl((v[o + 2] + v[o + 5] + v[o + 8]) / 0.9);
+    let c = cell.get(key); if (c === undefined) { cell.set(key, c = num.length); num.push(0); } id[i] = c; num[c]++;
+  }
+  const N = num.length, t = new Float32Array(n * 3), box = new Float32Array(N * 6), at = new Uint32Array(N + 1), to = new Uint32Array(N);
+  for (let c = 0; c < N; c++) { at[c + 1] = at[c] + num[c] * 9; to[c] = at[c]; box.fill(1e9, c * 6, c * 6 + 3); box.fill(-1e9, c * 6 + 3, c * 6 + 6); }
+  for (let i = 0, o = 0; i < m; i++, o += 9) {
+    const c = id[i], q = c * 6; let k = to[c]; to[c] += 9;
+    for (let j = 0; j < 9; j += 3) for (let d = 0; d < 3; d++) { const w = v[o + j + d]; t[k++] = w; if (w - 1e-4 < box[q + d]) box[q + d] = w - 1e-4; if (w + 1e-4 > box[q + d + 3]) box[q + d + 3] = w + 1e-4; }
+  }
+  return (g.userData.rp = { t, box, at });
 }
-function rayGeo(g, ox, oy, oz, dx, dy, dz, max) {
-  const p = triPos(g); let best = max;
-  for (let i = 0; i < p.length; i += 9) {
-    const ax = p[i], ay = p[i + 1], az = p[i + 2], e1x = p[i + 3] - ax, e1y = p[i + 4] - ay, e1z = p[i + 5] - az, e2x = p[i + 6] - ax, e2y = p[i + 7] - ay, e2z = p[i + 8] - az;
-    const hx = dy * e2z - dz * e2y, hy = dz * e2x - dx * e2z, hz = dx * e2y - dy * e2x, a = e1x * hx + e1y * hy + e1z * hz;
-    if (a > -1e-9 && a < 1e-9) continue;
-    const f = 1 / a, sx = ox - ax, sy = oy - ay, sz = oz - az, u = f * (sx * hx + sy * hy + sz * hz);
-    if (u < 0 || u > 1) continue;
-    const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x, v = f * (dx * qx + dy * qy + dz * qz);
-    if (v < 0 || u + v > 1) continue;
-    const t = f * (e2x * qx + e2y * qy + e2z * qz);
-    if (t <= 0.001 || t >= best) continue;
-    best = t; const nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x, l = hypot(nx, ny, nz) || 1, s = nx * dx + ny * dy + nz * dz > 0 ? -1 : 1;
-    TRI.nx = nx / l * s; TRI.ny = ny / l * s; TRI.nz = nz / l * s;
+export function rayGeo(g, ox, oy, oz, dx, dy, dz, max) {
+  const S = triSet(g), p = S.t, B = S.box, ix = 1 / (dx || 1e-12), iy = 1 / (dy || 1e-12), iz = 1 / (dz || 1e-12); let best = max;
+  for (let k = 0, q = 0; q < B.length; k++, q += 6) {
+    let a = (B[q] - ox) * ix, b = (B[q + 3] - ox) * ix, lo = a < b ? a : b, hi = a < b ? b : a;
+    a = (B[q + 1] - oy) * iy; b = (B[q + 4] - oy) * iy; if (a > b) { const w = a; a = b; b = w; } if (a > lo) lo = a; if (b < hi) hi = b;
+    a = (B[q + 2] - oz) * iz; b = (B[q + 5] - oz) * iz; if (a > b) { const w = a; a = b; b = w; } if (a > lo) lo = a; if (b < hi) hi = b;
+    if (hi < 0 || lo > hi || lo > best) continue;
+    for (let i = S.at[k], e = S.at[k + 1]; i < e; i += 9) {
+      const ax = p[i], ay = p[i + 1], az = p[i + 2], e1x = p[i + 3] - ax, e1y = p[i + 4] - ay, e1z = p[i + 5] - az, e2x = p[i + 6] - ax, e2y = p[i + 7] - ay, e2z = p[i + 8] - az;
+      const hx = dy * e2z - dz * e2y, hy = dz * e2x - dx * e2z, hz = dx * e2y - dy * e2x, a = e1x * hx + e1y * hy + e1z * hz;
+      if (a > -1e-9 && a < 1e-9) continue;
+      const f = 1 / a, sx = ox - ax, sy = oy - ay, sz = oz - az, u = f * (sx * hx + sy * hy + sz * hz);
+      if (u < 0 || u > 1) continue;
+      const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x, v = f * (dx * qx + dy * qy + dz * qz);
+      if (v < 0 || u + v > 1) continue;
+      const t = f * (e2x * qx + e2y * qy + e2z * qz);
+      if (t <= 0.001 || t >= best) continue;
+      best = t; const nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x, l = hypot(nx, ny, nz) || 1, s = nx * dx + ny * dy + nz * dz > 0 ? -1 : 1;
+      TRI.nx = nx / l * s; TRI.ny = ny / l * s; TRI.nz = nz / l * s;
+    }
   }
   return best;
 }
+// 载入以后每种车先分好组，第一枪打到车就不会卡一下
+export const prepRay = m => { triSet(m.body); if (m.glass) triSet(m.glass); };
 // 射线到一段线段（人的躯干）最近的距离：返回打中的距离，没打中返回 max
 function rayCap(ox, oy, oz, dx, dy, dz, ax, ay, az, bx, by, bz, r, max) {
   const ux = bx - ax, uy = by - ay, uz = bz - az, wx = ox - ax, wy = oy - ay, wz = oz - az;

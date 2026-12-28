@@ -57,15 +57,18 @@ function rocketWave(sr) {
   for (let i = 0; i < n; i++) o[i] = o[i] / mx * 0.9 * Math.min(1, (n - i) / (sr * 0.2));
   return o;
 }
-const cache = {};
+// 波形都按 48000 算（放的时候浏览器自己换算成声卡的采样率）。标题画面时一段一段先算好，
+// 这样第一次拿枪、警察第一次开枪都不会卡一下
+const RATE = 48000, waves = {}, cache = {};
+export const WAVES = ['pistol', 'smg', 'rifle', 'boom', 'shotgun', 'revolver', 'sniper', 'rocket'];
+export const makeWave = id => waves[id] || (waves[id] = id === 'boom' ? boomWave(RATE) : id === 'rocket' ? rocketWave(RATE) : gunWave(RATE, G[id] || G.pistol));
 export class GunSound {
   // sfx：audio.js 的声音总管；ear：听的人（镜头）在哪、右边朝哪
   constructor(sfx, ear) { this.s = sfx; this.ear = ear; }
   buf(id) {
     const s = this.s; if (!s.ready) return null;
     if (cache[id]) return cache[id];
-    const sr = s.ctx.sampleRate, d = id === 'boom' ? boomWave(sr) : id === 'rocket' ? rocketWave(sr) : gunWave(sr, G[id] || G.pistol);
-    const b = s.ctx.createBuffer(1, d.length, sr); b.copyToChannel(d, 0);
+    const d = makeWave(id), b = s.ctx.createBuffer(1, d.length, RATE); b.copyToChannel(d, 0);
     return (cache[id] = b);
   }
   // 拿到枪的时候先把波形算好，第一枪就不会卡一下
