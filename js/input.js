@@ -69,7 +69,8 @@ export class Input {
       const was = this.locked;
       this.locked = document.pointerLockElement === canvas;
       if (!this.locked) this.fire = this.aim = false;
-      if (was && !this.locked && this.onUnlock) this.onUnlock();
+      const mine = this.byGame; this.byGame = false;      // 游戏自己松开鼠标（开手机、进店）不算玩家按了 Esc
+      if (was && !this.locked && !mine && this.onUnlock) this.onUnlock();
     });
 
     // 触屏：左侧摇杆，右侧滑动转视角，按钮
@@ -132,7 +133,7 @@ export class Input {
       if (p && p.catch) p.catch(() => {});
     } catch (e) { /* 沙盒可能不允许，退回拖拽 */ }
   }
-  unlock() { if (this.locked) try { document.exitPointerLock(); } catch (e) {} }
+  unlock() { if (this.locked) try { this.byGame = true; document.exitPointerLock(); } catch (e) { this.byGame = false; } }
   pressed(a) { return this.edges.has(a); }
   // 每帧读取统一的控制状态
   read() {

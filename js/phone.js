@@ -148,7 +148,7 @@ export class Phone {
   // 页面上会变的东西：变了才重画
   sign() {
     const G = this.G, g = G.save.garage, p = G.save.prop, c = this.cur.v, n = p => round((p || 0) / 25);
-    return [G.save.money, g.slots.map(s => (s ? s.type + s.hp : '-')).join(), g.lot.length, this.jobs.length, p.homes.length, p.biz.length, p.boats.map(b => b.at + (b.hp > 0 ? 1 : 0)).join(), G.wanted >= 1, G.save.bag.med, !!G.missions.active, G.playerHP < 100, c === 'own' || c === 'taxi' || c === 'task' ? n(G.playerPos.x) + '/' + n(G.playerPos.z) : ''].join('|');
+    return [G.save.money, g.slots.map(s => (s ? s.type + s.hp : '-')).join(), g.lot.length, this.jobs.length, p.homes.length, p.biz.length, p.boats.map(b => { const q = G.fleet.boatOf(b); return b.at + (b.hp > 0 ? 1 : 0) + (q && q.dead ? 'x' : ''); }).join(), G.wanted >= 1, G.save.bag.med, !!G.missions.active, G.playerHP < 100, c === 'own' || c === 'taxi' || c === 'task' ? n(G.playerPos.x) + '/' + n(G.playerPos.z) : ''].join('|');
   }
 
   // ---------- 每帧 ----------
@@ -231,10 +231,10 @@ export class Phone {
       case 'send': { const g = G.save.garage, q = g.slots[+a]; if (!q) return; g.slots[+a] = null; this.order(q); this.say('代驾出发了，车马上到你附近'); break; }
       case 'claim': { const g = G.save.garage, q = g.lot[+a]; if (!q || !this.pay(q.fee || 0)) return; g.lot.splice(+a, 1); this.order({ type: q.type, paint: q.paint, hp: q.hp }); this.say('手续办好了，车马上送到'); break; }
       case 'park': { const k = G.cars.find(q => q.id === +a && q.kind === 'owned'); if (!k || k === G.playerCar || G.garage.free() < 0) return; const n = k.t.cn; G.removeCar(k); G.garage.keep({ type: k.type, paint: k.paint, hp: round(max(1, k.hp)) }); this.say(`${n}拖回车位了`); break; }
-      case 'dock': { const o = G.save.prop.boats[+a]; if (!o) return; const q = G.fleet.boatOf(o); if (q) o.hp = clamp(q.hp / q.t.hp, 0.05, 1); G.fleet.dock(o); this.say('船开回泊位了'); break; }
+      case 'dock': { const o = G.save.prop.boats[+a]; if (!o) return; const q = G.fleet.boatOf(o); if (q && q.dead) return; if (q) o.hp = clamp(q.hp / q.t.hp, 0.05, 1); G.fleet.dock(o); this.say('船开回泊位了'); break; }
       case 'shift': { const o = G.save.prop.boats[+a]; if (!o || !G.fleet.shift(o, b)) { this.say('那边没有停得下的空泊位', true); return; } S.open = ''; const q = G.fleet.boatOf(o); if (q) this.gps(q.x, q.z); this.say(`开到${HARBORS.find(h => h.id === b).name}了，已经标在导航上`); break; }
       case 'claimb': { const o = G.save.prop.boats[+a]; if (!o || o.hp > 0 || !this.pay(G.fleet.fee(o))) return; o.hp = 1; G.fleet.dock(o); this.say('新船下水了，停在老地方'); break; }
-      case 'fixb': { const o = G.save.prop.boats[+a], q = o && G.fleet.boatOf(o); if (!q || !this.pay(this.boatFix(o))) return; q.repair(); o.hp = 1; this.say('修好了，跟新的一样'); break; }
+      case 'fixb': { const o = G.save.prop.boats[+a], q = o && G.fleet.boatOf(o); if (!q || q.dead || !this.pay(this.boatFix(o))) return; q.repair(); o.hp = 1; this.say('修好了，跟新的一样'); break; }
       case 'ride': this.ride(+a); return;
       case 'med': if (G.save.bag.med < 1 || G.playerHP >= 100) return; G.save.bag.med--; G.playerHP = min(100, G.playerHP + 60); G.sfx.door(); this.say('包扎好了'); break;
       case 'quit': if (G.missions.active) { this.show(false); G.missions.fail('你把这一单推掉了'); } return;
@@ -331,6 +331,7 @@ export class Phone {
       h = `<p class="sum">${n ? `${n} 个车位，用了 ${used} 个` : '还没有车位。买套房子，或者去快喷车行隔壁盘下车库。'}</p><ul class="o-list">${rows.join('')}</ul>${rows.length ? '' : this.empty('还没有自己的车', 'go xg', '去霞光名车看看')}`;
     } else if (tab === '船') {
       h = `<ul class="o-list">${D.boats.map((o, i) => { const q = G.fleet.boatOf(o), t = BT[o.type], ph = pic(`boat-${o.type}-${o.paint}`); if (!q || o.hp <= 0) return row(ph, t.cn, '沉了，保险公司赔一条新的', b(`claimb ${i}`, `交 ${money(G.fleet.fee(o))} 领新船`));
+        if (q.dead) return row(ph, t.cn, '着火了，正在往下沉。沉下去以后可以找保险公司', '');
         const here = q === G.playerCar, away = hypot(q.x - q.home.x, q.z - q.home.z) > 6, hb = HARBORS.find(e => e.id === q.home.a), w = q.hp / q.t.hp, others = this.ports(o.type).filter(e => e[0].id !== q.home.a);
         return row(ph, t.cn, `${here ? '正在开' : away ? '停在外面' : hb ? hb.name : '海上'}，离你 ${this.far(q.x, q.z)}，船况 ${round(w * 100)}%`, (here ? '' : b(`gps ${q.x.toFixed(1)} ${q.z.toFixed(1)}`, '导航')) + (away && !here ? b(`dock ${i}`, '叫回泊位') : '') + (w < 0.98 ? b(`fixb ${i}`, `修好 ${money(this.boatFix(o))}`) : '') + (!here && others.length ? b(`open m${i}`, '换码头') : '')) + (S.open === 'm' + i ? `<li class="sub"><span class="bs">${others.map(([e, n]) => b(`shift ${i} ${e.id}`, `${e.name} ${n} 位`)).join('')}</span></li>` : ''); }).join('')}</ul>${D.boats.length ? '' : this.empty('还没有自己的船', 'go lw', '去蓝湾游艇看看')}`;
     } else if (tab === '房子') {
@@ -350,7 +351,7 @@ export class Phone {
     if (wp) { const q = kerb(wp.x, wp.z, 400); if (q) out.push(Object.assign(q, { n: '地图上的导航点', d: districtAt(q.x, q.z), ic: 'pin' })); }
     if (mk) { const q = kerb(mk.x, mk.z, 200); if (q) out.push(Object.assign(q, { n: `主线「${mk.title}」`, d: districtAt(q.x, q.z), ic: 'flag' })); }
     for (const h of G.estate.homes) if (G.estate.owns(h.id) && G.estate.at !== h) out.push({ n: h.n, d: '回家', x: h.out.x, z: h.out.z, y: h.out.y, h: h.out.h + PI, pic: `home-${h.id}-0` });
-    for (const t of GO) { const q = t.hb ? (e => kerb(e.x, e.z, 400))(HARBORS.find(e => e.id === t.hb)) : t.at === 'dealer' ? P.dealer.spawn : t.at ? P[t.at] : t; if (q) out.push({ n: t.n, d: t.d, pic: t.pic, x: q.x, z: q.z, y: t.hb || t.at === 'dealer' ? q.y : t.y, h: t.h ?? q.h }); }
+    for (const t of GO) { const q = t.hb ? (e => kerb(e.x, e.z, 400))(HARBORS.find(e => e.id === t.hb)) : t.at === 'dealer' ? kerb(P.dealer.x, P.dealer.z) : t.at ? P[t.at] : t; if (q) out.push({ n: t.n, d: t.d, pic: t.pic, x: q.x, z: q.z, y: t.hb || t.at === 'dealer' ? q.y : t.y, h: t.h ?? q.h }); }
     for (const o of out) { const m = this.dist(o.x, o.z); o.m = m; o.p = max(15, round((10 + m * 0.035) / 5) * 5); }
     return out.filter(o => o.m > 40);
   }
