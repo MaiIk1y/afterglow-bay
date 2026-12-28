@@ -109,7 +109,9 @@ function moveChar(ch, dx, dz, spd, dt, turn = 10) {
   if (ch.swim) { const w = waterAt(ch.x, ch.z); if (w > -90) return swimChar(ch, dx, dz, spd, dt, w); ch.swim = false; }
   const L = Math.hypot(dx, dz);
   const tv = L > 1e-4 ? spd : 0;
-  const ux = L > 1e-4 ? dx / L : 0, uz = L > 1e-4 ? dz / L : 0;
+  let ux = L > 1e-4 ? dx / L : 0, uz = L > 1e-4 ? dz / L : 0;
+  if (ch.dodge > 0) { ch.dodge -= dt; const c = Math.cos(1.2), s = Math.sin(1.2) * ch.dodgeS, x = ux; ux = x * c + uz * s; uz = uz * c - x * s; }      // 刚才被挡住了：斜着绕一会儿
+  const x0 = ch.x, z0 = ch.z;
   ch.vx = damp(ch.vx, ux * tv, 8, dt);
   ch.vz = damp(ch.vz, uz * tv, 8, dt);
   ch.speed = Math.hypot(ch.vx, ch.vz);
@@ -118,6 +120,8 @@ function moveChar(ch, dx, dz, spd, dt, turn = 10) {
   tmp.x = ch.x; tmp.z = ch.z;
   const hit = collideCircle(tmp, 0.32, ch.y);
   ch.x = tmp.x; ch.z = tmp.z;
+  // 跑着的人顶在车、柜台、墙上走不动：换个方向绕，左右轮着试
+  if (tv > 2) { ch.stuck = Math.hypot(ch.x - x0, ch.z - z0) < tv * dt * 0.3 && ch.speed > tv * 0.6 ? (ch.stuck || 0) + dt : 0; if (ch.stuck > 0.3) { ch.stuck = 0; ch.dodgeS = -(ch.dodgeS || (Math.random() < 0.5 ? 1 : -1)); ch.dodge = 0.45 + Math.random() * 0.6; } }
   const g = groundAt(ch.x, ch.z, true, ch.y);
   if (g - ch.y > 0.5) { ch.x -= ch.vx * dt; ch.z -= ch.vz * dt; }
   else {

@@ -9,7 +9,7 @@ import { clamp, pick } from './util.js';
 
 // ---------- 存档里的随身物品 ----------
 export const MAX = { med: 3, kit: 3, flower: 6 };
-export const newBag = () => ({ med: 0, kit: 0, flower: 0, sk: {}, gear: {}, wear: {}, toys: {}, rec: {}, look: null, case: 0, wall: 0 });
+export const newBag = () => ({ med: 0, kit: 0, flower: 0, sk: {}, gear: {}, wear: {}, toys: {}, rec: {}, look: null, case: 0, wall: 0, gave: 0 });
 const LOOK_NUM = ['shirt', 'pants', 'shoes', 'acc', 'accent', 'belt', 'hatC', 'hair', 'sole'], LOOK_PAT = ['pat', 'pat2', 'pat3'], FIT = ['m_tee', 'm_shirt', 'm_hoodie', 'm_shorts', 'm_jacket', 'm_suit'];
 const okColor = v => Number.isInteger(v) && v >= 0 && v <= 0xffffff;
 export function okBag(raw) {
@@ -20,6 +20,7 @@ export function okBag(raw) {
   if (raw.toys && typeof raw.toys === 'object') for (const id in raw.toys) if (Number.isFinite(raw.toys[id])) b.toys[id] = clamp(Math.round(raw.toys[id]), 0, 99);
   if (Number.isInteger(raw.case)) b.case = clamp(raw.case, 0, CASES.length - 1);
   if (Number.isInteger(raw.wall)) b.wall = clamp(raw.wall, 0, 2);      // 手机壁纸
+  if (Number.isFinite(raw.gave)) b.gave = clamp(Math.round(raw.gave), 0, 9999);      // 送出去多少束花
   b.look = okLook(raw.look);
   return b;
 }

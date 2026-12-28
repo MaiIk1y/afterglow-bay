@@ -351,7 +351,7 @@ export class Phone {
     if (wp) { const q = kerb(wp.x, wp.z, 400); if (q) out.push(Object.assign(q, { n: '地图上的导航点', d: districtAt(q.x, q.z), ic: 'pin' })); }
     if (mk) { const q = kerb(mk.x, mk.z, 200); if (q) out.push(Object.assign(q, { n: `主线「${mk.title}」`, d: districtAt(q.x, q.z), ic: 'flag' })); }
     for (const h of G.estate.homes) if (G.estate.owns(h.id) && G.estate.at !== h) out.push({ n: h.n, d: '回家', x: h.out.x, z: h.out.z, y: h.out.y, h: h.out.h + PI, pic: `home-${h.id}-0` });
-    for (const t of GO) { const q = t.hb ? (e => kerb(e.x, e.z, 400))(HARBORS.find(e => e.id === t.hb)) : t.at === 'dealer' ? kerb(P.dealer.x, P.dealer.z) : t.at ? P[t.at] : t; if (q) out.push({ n: t.n, d: t.d, pic: t.pic, x: q.x, z: q.z, y: t.hb || t.at === 'dealer' ? q.y : t.y, h: t.h ?? q.h }); }
+    for (const t of GO) { const q = t.hb ? (e => kerb(e.x, e.z, 400))(HARBORS.find(e => e.id === t.hb)) : t.at === 'dealer' ? kerb(P.dealer.x, P.dealer.z - 6) : t.at ? P[t.at] : t; if (q) out.push({ n: t.n, d: t.d, pic: t.pic, x: q.x, z: q.z, y: t.hb || t.at === 'dealer' ? q.y : t.y, h: t.h ?? q.h }); }
     for (const o of out) { const m = this.dist(o.x, o.z); o.m = m; o.p = max(15, round((10 + m * 0.035) / 5) * 5); }
     return out.filter(o => o.m > 40);
   }

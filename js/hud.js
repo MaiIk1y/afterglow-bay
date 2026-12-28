@@ -161,9 +161,16 @@ function house(g, x, y, r, col) {
   g.fillStyle = col; g.fill(); g.lineWidth = r * 0.28; g.strokeStyle = '#10202b'; g.stroke();
 }
 // 名车馆：深色小方块里一台车
-function carMark(g, x, y, r) {
-  g.fillStyle = '#10202b'; g.fillRect(x - r, y - r, r * 2, r * 2); g.fillStyle = '#e9d3a2'; g.beginPath(); g.moveTo(x - r * 0.8, y + r * 0.35); g.lineTo(x - r * 0.8, y); g.lineTo(x - r * 0.42, y - r * 0.12); g.lineTo(x - r * 0.18, y - r * 0.52); g.lineTo(x + r * 0.3, y - r * 0.52); g.lineTo(x + r * 0.55, y - r * 0.08); g.lineTo(x + r * 0.8, y + r * 0.05); g.lineTo(x + r * 0.8, y + r * 0.35); g.closePath(); g.fill();
+function carMark(g, x, y, r, bg = '#10202b', fg = '#e9d3a2') {
+  g.fillStyle = bg; g.fillRect(x - r, y - r, r * 2, r * 2); if (bg !== '#10202b') { g.lineWidth = r * 0.24; g.strokeStyle = '#10202b'; g.strokeRect(x - r, y - r, r * 2, r * 2); } g.fillStyle = fg; g.beginPath(); g.moveTo(x - r * 0.8, y + r * 0.35); g.lineTo(x - r * 0.8, y); g.lineTo(x - r * 0.42, y - r * 0.12); g.lineTo(x - r * 0.18, y - r * 0.52); g.lineTo(x + r * 0.3, y - r * 0.52); g.lineTo(x + r * 0.55, y - r * 0.08); g.lineTo(x + r * 0.8, y + r * 0.05); g.lineTo(x + r * 0.8, y + r * 0.35); g.closePath(); g.fill();
   g.beginPath(); g.arc(x - r * 0.42, y + r * 0.38, r * 0.2, 0, 7); g.arc(x + r * 0.42, y + r * 0.38, r * 0.2, 0, 7); g.fill();
+}
+// 自己的车船：珊瑚色小方块
+const MINE = '#ff6a4d';
+function boatMark(g, x, y, r) {
+  g.fillStyle = MINE; g.fillRect(x - r, y - r, r * 2, r * 2); g.lineWidth = r * 0.24; g.strokeStyle = '#10202b'; g.strokeRect(x - r, y - r, r * 2, r * 2); g.fillStyle = '#10202b';
+  g.beginPath(); g.moveTo(x - r * 0.72, y + r * 0.18); g.lineTo(x + r * 0.72, y + r * 0.18); g.lineTo(x + r * 0.4, y + r * 0.62); g.lineTo(x - r * 0.45, y + r * 0.62); g.closePath(); g.fill();
+  g.beginPath(); g.moveTo(x + r * 0.02, y - r * 0.72); g.lineTo(x + r * 0.55, y + r * 0.04); g.lineTo(x + r * 0.02, y + r * 0.04); g.closePath(); g.moveTo(x - r * 0.1, y - r * 0.5); g.lineTo(x - r * 0.1, y + r * 0.04); g.lineTo(x - r * 0.55, y + r * 0.04); g.closePath(); g.fill();
 }
 export class HUD {
   constructor(G) {
@@ -368,6 +375,7 @@ export class HUD {
     // 自己的家：绿色小房子
     if (G.estate) for (const h of G.estate.homes) if (G.estate.owns(h.id)) { const [sx, sy] = to(h.out.x, h.out.z); if (Math.hypot(sx - c, sy - c) < c - 7 * s) house(g, sx, sy, 5 * s, HOMEC); }
     if (G.W.places.dealer) { const q = G.W.places.dealer, [sx, sy] = to(q.x, q.z); if (Math.hypot(sx - c, sy - c) < c - 7 * s) carMark(g, sx, sy, 5.4 * s); }
+    for (const [q, m] of this.mine()) { const [sx, sy] = to(q.x, q.z); if (Math.hypot(sx - c, sy - c) < c - 7 * s) m(g, sx, sy, 4.6 * s, MINE, '#10202b'); }
     // 枪店：深色小方块里一个准星
     for (const o of G.rooms.marks) {
       const [sx, sy] = to(o.x, o.z); if (Math.hypot(sx - c, sy - c) > c - 7 * s) continue;
@@ -415,41 +423,52 @@ export class HUD {
       g.lineWidth = size * 0.28; g.strokeStyle = 'rgba(16,32,43,0.85)'; g.strokeText(t, sx, sy);
       g.fillStyle = col; g.fillText(t, sx, sy);
     };
-    for (const [t, x, z] of LABELS) { const [sx, sy] = to(x, z); text(t, sx, sy, fs * 1.05, 'rgba(255,246,234,0.82)', 900); }
-    const P = G.W.places;
-    // at：名字写在圆点的下（b）、上（t）、左（l）、右（r）
-    const pin = (x, z, col, name, at = 'b', r = 0.45) => {
-      const [sx, sy] = to(x, z);
-      g.beginPath(); g.arc(sx, sy, fs * r, 0, Math.PI * 2); g.fillStyle = col; g.fill();
+    const P = G.W.places, names = [], busy = [], big = [];      // busy：图标占的地方；big：地区名占的地方
+    for (const [t, x, z] of LABELS) { const [sx, sy] = to(x, z); text(t, sx, sy, fs * 1.05, 'rgba(255,246,234,0.82)', 900); const w2 = g.measureText(t).width / 2; big.push([sx - w2, sy - fs * 0.6, sx + w2, sy + fs * 0.6]); }
+    // 名字先记下来，等图标都画完再写。at：先试圆点的下（b）、上（t）、左（l）、右（r）；pr 大的先占地方，9 以上一定要写
+    const name = (t, sx, sy, r, at, pr, col = '#fff6ea') => { if (t) names.push({ t, sx, sy, r, at, pr, col }); };
+    const pin = (x, z, col, n, at = 'b', r = 0.45, pr = 4) => {
+      const [sx, sy] = to(x, z), q = fs * r;
+      g.beginPath(); g.arc(sx, sy, q, 0, Math.PI * 2); g.fillStyle = col; g.fill();
       g.lineWidth = fs * 0.15; g.strokeStyle = '#10202b'; g.stroke();
-      if (!name) return;
-      const o = fs * 1.3, side = fs * 0.85;
-      if (at === 't') text(name, sx, sy - o, fs * 0.82, '#fff6ea');
-      else if (at === 'l') text(name, sx - side, sy, fs * 0.82, '#fff6ea', 700, 'right');
-      else if (at === 'r') text(name, sx + side, sy, fs * 0.82, '#fff6ea', 700, 'left');
-      else text(name, sx, sy + o, fs * 0.82, '#fff6ea');
+      busy.push([sx - q, sy - q, sx + q, sy + q]); name(n, sx, sy, q, at, pr);
     };
+    const mark = (x, z, r, draw, n, pr, col) => { const [sx, sy] = to(x, z), q = fs * r; draw(sx, sy, q); busy.push([sx - q, sy - q, sx + q, sy + q]); name(n, sx, sy, q, 'b', pr, col); };
     const M = G.missions, mk = this.storyMark(), own = G.save.garage && G.save.garage.owned;
-    pin(P.police.x, P.police.z, '#3b6bff', '警察局');
-    pin(P.hospital.x, P.hospital.z, '#ff5a52', '晚霞医院');
-    pin(P.garage.x, P.garage.z, '#ffcf4a', '快喷车行（换色甩通缉）', 'l');
-    G.rooms.marks.forEach(o => pin(o.x, o.z, '#8a7a4a', o.named ? o.name : '', 'r', 0.34));
-    if (G.estate) for (const h of G.estate.homes) { const [sx, sy] = to(h.out.x, h.out.z), mine = G.estate.owns(h.id); house(g, sx, sy, fs * (mine ? 0.62 : 0.4), mine ? HOMEC : 'rgba(143,214,150,0.55)'); if (mine) text(h.n, sx, sy + fs * 1.35, fs * 0.82, '#d8ffdc'); }
-    if (P.lockup) pin(P.lockup.x, P.lockup.z, own ? LOCKUP : 'rgba(143,179,201,0.6)', own ? '车库' : '车库（$3,000）', 't', 0.38);
-    for (const r of RAMPS) pin(r.x, r.z + r.len / 2, '#f2b632', '特技跳台');
-    if (P.dealer) { pin(P.dealer.x, P.dealer.z, '#10202b', '霞光名车馆', 'r', 0.5); const [sx, sy] = to(P.dealer.x, P.dealer.z); carMark(g, sx, sy, fs * 0.42); }
+    G.rooms.marks.forEach(o => pin(o.x, o.z, '#8a7a4a', o.named ? o.name : '', 'r', 0.34, 1));
+    for (const r of RAMPS) pin(r.x, r.z + r.len / 2, '#f2b632', '特技跳台', 'b', 0.4, 2);
+    pin(P.police.x, P.police.z, '#3b6bff', '警察局', 'b', 0.45, 3);
+    pin(P.hospital.x, P.hospital.z, '#ff5a52', '晚霞医院', 'b', 0.45, 3);
+    if (P.observatory) pin(P.observatory.x, P.observatory.z, '#c3d6e6', '云顶天文台', 't', 0.38, 3);
+    if (P.tvtower) pin(P.tvtower.x, P.tvtower.z, '#e8574a', '电视塔', 't', 0.38, 3);
+    if (P.viewpoint) pin(P.viewpoint.x, P.viewpoint.z, '#c9a46a', '望海台', 'r', 0.38, 3);
     pin(WHEEL.x, WHEEL.z, '#ff6a4d', '摩天轮');
     for (const h of HARBORS) pin(h.px ?? h.x, h.pz ?? h.z, '#5fb0c9', h.name, h.at || 'l', 0.4);
-    if (P.observatory) pin(P.observatory.x, P.observatory.z, '#c3d6e6', '云顶天文台', 't', 0.38);
-    if (P.tvtower) pin(P.tvtower.x, P.tvtower.z, '#e8574a', '电视塔', 't', 0.38);
-    if (P.viewpoint) pin(P.viewpoint.x, P.viewpoint.z, '#c9a46a', '望海台', 'r', 0.38);
-    if (!M.active) for (const gv of M.givers) if (!mk || mk.giver !== gv.id) pin(gv.x, gv.z, hex(gv.color), gv.name);
-    if (mk) pin(mk.x, mk.z, GOLD, `主线 · 第 ${mk.n} 章`, 'b', 0.55);
+    if (P.lockup) pin(P.lockup.x, P.lockup.z, own ? LOCKUP : 'rgba(143,179,201,0.6)', own ? '车库' : '车库（$3,000）', 't', 0.38, 5);
+    pin(P.garage.x, P.garage.z, '#ffcf4a', '快喷车行（换色甩通缉）', 'l', 0.45, 6);
+    if (P.dealer) mark(P.dealer.x, P.dealer.z, 0.42, (x, y, r) => carMark(g, x, y, r), '霞光名车馆', 5);
+    if (G.estate) for (const h of G.estate.homes) { const mine = G.estate.owns(h.id); mark(h.out.x, h.out.z, mine ? 0.62 : 0.4, (x, y, r) => house(g, x, y, r, mine ? HOMEC : 'rgba(143,214,150,0.55)'), mine ? h.n : '', 7, '#d8f7dc'); }
+    for (const [q, m] of this.mine()) mark(q.x, q.z, 0.44, (x, y, r) => m(g, x, y, r, MINE, '#10202b'), q.t.cn, 7, '#ffd9cf');
+    if (!M.active) for (const gv of M.givers) if (!mk || mk.giver !== gv.id) pin(gv.x, gv.z, hex(gv.color), gv.name, 'b', 0.45, 6);
+    if (mk) pin(mk.x, mk.z, GOLD, `主线 · 第 ${mk.n} 章`, 'b', 0.55, 9);
     for (const t of M.targets()) {
-      if (!t.small) pin(t.x, t.z, hex(t.color || 0xffcf4a), t.label || '目标');
-      else if (t.label) pin(t.x, t.z, rgba(t.color || 0xffcf4a, 0.7), t.label, 'b', 0.36);
+      if (!t.small) pin(t.x, t.z, hex(t.color || 0xffcf4a), t.label || '目标', 'b', 0.45, 10);
+      else if (t.label) pin(t.x, t.z, rgba(t.color || 0xffcf4a, 0.7), t.label, 'b', 0.36, 8);
     }
-    if (nav && nav.waypoint) pin(nav.waypoint.x, nav.waypoint.z, WPC, '导航点');
+    if (nav && nav.waypoint) pin(nav.waypoint.x, nav.waypoint.z, WPC, '导航点', 'b', 0.45, 9);
+    const nf = fs * 0.82, hh2 = nf * 0.6, put = [], cut = (a, b) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+    g.font = `700 ${nf}px "Noto Sans SC",sans-serif`;
+    for (const q of names.sort((a, b) => b.pr - a.pr)) {
+      const w2 = g.measureText(q.t).width / 2, d = q.r + fs * 0.4, v = q.r + nf * 0.72, X = q.sx, Y = q.sy, C = { b: [X, Y + v], t: [X, Y - v], l: [X - d - w2, Y], r: [X + d + w2, Y] }; let best = null, bs = 1e9;
+      for (const k of [q.at, 'r', 'l', 'b', 't']) {
+        const [cx, cy] = C[k], box = [cx - w2, cy - hh2, cx + w2, cy + hh2]; let s = k === q.at ? 0 : 0.02;
+        const A = 4 * w2 * hh2; for (const o of put) s += cut(box, o) / A * 8; for (const o of busy) s += cut(box, o) / A * 2.5; for (const o of big) s += cut(box, o) / A * 0.6;
+        if (box[0] < 4 || box[2] > cv.width - 4) s += 1;
+        if (s < bs) { bs = s; best = [cx, cy, box]; }
+      }
+      if (bs > 0.34 && q.pr < 9) continue;
+      put.push(best[2]); text(q.t, best[0], best[1], nf, q.col);
+    }
     g.textAlign = 'center';
     const p = G.playerPos, [px, py] = to(p.x, p.z);
     const hh = G.playerCar ? G.playerCar.h : G.player.h;
@@ -458,6 +477,13 @@ export class HUD {
     g.beginPath(); g.moveTo(s, 0); g.lineTo(-s * 0.7, s * 0.7); g.lineTo(-s * 0.35, 0); g.lineTo(-s * 0.7, -s * 0.7); g.closePath();
     g.fillStyle = '#fff6ea'; g.fill(); g.lineWidth = s * 0.25; g.strokeStyle = '#ff6a4d'; g.stroke();
     g.restore();
+  }
+  // 自己停在外面的车、泊位里的船：[车船, 画图标的函数]
+  mine() {
+    const G = this.G, me = G.playerCar, out = [];
+    for (const q of G.cars) if (q.kind === 'owned' && !q.dead && q !== me) out.push([q, carMark]);
+    for (const q of G.boats) if (q.own && !q.dead && !q.gone && q !== me) out.push([q, boatMark]);
+    return out;
   }
   // 主线标记（正在做任务时不显示）
   storyMark() {
