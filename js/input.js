@@ -145,7 +145,7 @@ export class Input {
     this.mdx = 0; this.mdy = 0;
     const zoom = this.wheel;
     this.wheel = 0;
-    let fire = this.fire, aim = this.aim, wheel = h.has('wheel');
+    let fire = this.fire, aim = this.aim, wheel = h.has('wheel'), dpx = 0, dpy = 0;
     if (this.joy.id !== null) {
       mx += this.joy.x; my -= this.joy.y;
       steer += this.joy.x;
@@ -163,17 +163,17 @@ export class Input {
         lookX += dz(gp.axes[2] || 0) * 14; lookY += dz(gp.axes[3] || 0) * 10;
         const bv = i => (gp.buttons[i] ? gp.buttons[i].value || (gp.buttons[i].pressed ? 1 : 0) : 0);
         thr += bv(7) - bv(6) - (bv(7) || bv(6) ? 0 : ay);
-        if (bv(0) > 0.5) jump = true;
+        if (bv(0) > 0.5 && !this.panel) jump = true;
         if (bv(10) > 0.5) sprint = true;
         // 步行时：左扳机瞄准、右扳机开枪、左肩键武器轮盘、右肩键切换镜头
         if (bv(6) > 0.35) aim = true;
         if (bv(7) > 0.35) { fire = true; if (!this.gpFire) this.edges.add('fire'); this.gpFire = true; } else this.gpFire = false;
         if (bv(4) > 0.5) wheel = true;
-        if (this.panel) for (const [i, a] of [[12, 'up'], [13, 'down'], [14, 'left'], [15, 'right'], [0, 'ok']]) { const on = bv(i) > 0.5; if (on && !this.gpNav[i]) this.edges.add(a); this.gpNav[i] = on; }
+        if (this.panel) for (const [i, a] of [[12, 'up'], [13, 'down'], [14, 'left'], [15, 'right'], [0, 'ok']]) { const on = bv(i) > 0.5; if (on && !this.gpNav[i]) { this.edges.add(a); if (i === 12) dpy = -1; else if (i === 13) dpy = 1; else if (i === 14) dpx = -1; else if (i === 15) dpx = 1; } this.gpNav[i] = on; }
         const map = { 3: 'enter', 2: 'action', 4: 'horn', 8: 'map', 9: 'pause', 5: 'cam', 1: 'radio', 12: 'phone', 11: 'reload' };
         for (const [i, a] of Object.entries(map)) {
           const on = bv(+i) > 0.5;
-          if (on && !this.gpPrev[i]) this.edges.add(a);
+          if (on && !this.gpPrev[i] && !(this.panel && a === 'phone')) this.edges.add(this.panel && a === 'radio' ? 'back' : a);      // 手机、店里：B 键是返回，十字键上是往上挑
           this.gpPrev[i] = on;
           if (on) h.add('gp-' + a); else h.delete('gp-' + a);
         }
@@ -187,7 +187,7 @@ export class Input {
       horn: this.edges.has('horn'), map: this.edges.has('map'), pause: this.edges.has('pause'),
       cam: this.edges.has('cam'), zoom, time: h.has('time'), radio: this.edges.has('radio'),
       fire, fireEdge: this.edges.has('fire'), aim, aimEdge: this.edges.has('aimt'), reload: this.edges.has('reload'), wheel, slot: 0, phone: this.edges.has('phone'),
-      nu: this.edges.has('up'), nd: this.edges.has('down'), nl: this.edges.has('left'), nr: this.edges.has('right'), ok: this.edges.has('ok'),
+      nu: this.edges.has('up'), nd: this.edges.has('down'), nl: this.edges.has('left'), nr: this.edges.has('right'), ok: this.edges.has('ok'), back: this.edges.has('back'), dpx, dpy,      // dpx/dpy：手柄十字键（看手机时用；WASD 还是走路）
     };
     for (let i = 1; i <= 8; i++) if (this.edges.has('s' + i)) st.slot = i;
     this.edges.clear();

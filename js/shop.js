@@ -158,7 +158,7 @@ export class Shop {
     if (dx) { if (this.item && this.item.vars && this.item.vars.length > 1) this.setVar(this.v + dx); else if (this.tabs.length > 1) { const n = this.tabs.length; this.setTab(this.tabs[(this.tabs.indexOf(this.tab) + dx + n) % n]); } }
     if (st.reload && this.tabs.length > 1) { const n = this.tabs.length; this.setTab(this.tabs[(this.tabs.indexOf(this.tab) + 1) % n]); }
     if (st.action || st.jumpEdge || st.ok) { this.buy(); if (!this.src) return; }
-    if (st.enter && !st.ok) { this.hide(); return; }
+    if ((st.enter && !st.ok) || st.back) { this.hide(); return; }
     this.camera(dt, st);
   }
   // 镜头：看店员，或者看自己（试衣服、鞋、帽子时对准那一块）
@@ -229,7 +229,7 @@ export class Shop {
     if (!T) return;
     T.t += dt;
     if (T.t > 0.8 && !T.done) {
-      T.done = true; const P = G.W.places, q = T.to.at ? P[T.to.at] : T.to, h = T.to.h ?? q.h ?? 0;
+      T.done = true; if (G.playerCar) G.pc.exit(true); const P = G.W.places, q = T.to.at ? P[T.to.at] : T.to, h = T.to.h ?? q.h ?? 0;
       G.pc.spawn(q.x, q.z, h); if (q.y !== undefined) G.player.y = q.y;
       G.time = (G.time + 0.5) % 24; G.cam.yaw = h; G.cam.pitch = 0.2; G.cam.blend = 1; G.cam.vk = 0; G.setWanted(0);
       G.hud.toast(`到了：${T.to.n}`);

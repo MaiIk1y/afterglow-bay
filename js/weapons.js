@@ -1,6 +1,6 @@
 // 武器：种类和数值、背包、瞄准开枪、近战、投掷、爆炸、掉落物，还有路人、司机、警察的反应。
 // 模型和火光弹孔在 guns.js，声音在 gunsound.js，举枪挥棍的动作在 people/pose.js，准星和武器轮盘在 armhud.js。
-import { Guns, Shots } from './guns.js';
+import { Guns, Shots, CASES, PHONE } from './guns.js';
 import { GunSound } from './gunsound.js';
 import { ArmHud } from './armhud.js';
 import { rayWorld, groundAt, losBlocked } from './world.js';
@@ -119,8 +119,13 @@ export class Arsenal {
   }
   setArmor(v) { this.S.armor = clamp(v, 0, 100); this.G.persist(); }
 
+  // 掏出、收起手机：手上的武器先放一边
+  phone(on) { if (!!this.ph === on) return; const ch = this.G.player; this.ph = on; this.rel = ch.rel = ch.relN = 0; this.tog = false; this.want = this.hip = this.bloom = 0; ch.atk = 0; this.sw = 0.0001; }
+  get held() { return this.ph ? PHONE : this.cur === 'fist' ? null : WEAPONS[this.cur]; }
+
   // ---------- 切换武器 ----------
   select(id) {
+    if (this.ph) this.G.phone.hide();      // 拿着手机时按数字键：先收起手机
     if (!this.has(id) || id === this.cur) return;
     const ch = this.G.player; this.last = this.cur; this.cur = this.S.cur = id;
     this.rel = 0; ch.rel = 0; ch.relN = 0; this.tog = false; this.want = 0; this.sw = 0.0001; this.bloom = 0; ch.atk = 0;
@@ -141,7 +146,7 @@ export class Arsenal {
     this.cool -= dt; this.hip -= dt; this.want -= dt; this.gunT -= dt; this.noiseT -= dt;
     this.bloom = Math.max(0, this.bloom - dt * (2.2 + this.bloom * 3.2));
     const on = G.state === 'play' && !G.playerCar && !ch.swim && !pc.climb && ch.state === 'player';
-    const quiet = G.hud.talking || G.busy;       // 对话、店里、手机打开时不开枪
+    const quiet = G.hud.talking || G.busy || this.ph;       // 对话、店里、手机打开时不开枪
     if (ch.fightT > 0) ch.fightT -= dt;
     if (G.state === 'play') {
       if (st.slot) this.slot(st.slot);
@@ -150,7 +155,7 @@ export class Arsenal {
     // 换枪动作：一半的时候换到手上
     if (this.sw > 0) {
       const s0 = this.sw; this.sw += dt / 0.42; ch.swap = this.sw;
-      if (s0 < 0.5 && this.sw >= 0.5) ch.wp = this.cur === 'fist' ? null : WEAPONS[this.cur];
+      if (s0 < 0.5 && this.sw >= 0.5) ch.wp = this.held;
       if (this.sw >= 1) { this.sw = 0; ch.swap = 0; }
     }
     const busy = this.sw > 0;
@@ -643,7 +648,7 @@ export class Arsenal {
     for (const ch of G.chars) {
       if (!ch.gunOn || !ch.wp || !ch.visible || ch.hideBody || ch.lodSkip) continue;
       if (ch.wp.id === 'grenade' && ch.atkK === 'throw' && ch.atk > 0.52) continue;
-      g.put(ch.wp.id, ch.gunM);
+      g.put(ch.wp.id, ch.gunM, ch.wp === PHONE ? CASES[ch === G.player ? G.save.bag.case : ch.phc || 0][1] : undefined);
       if (ch.wp.id === 'rocket' && (ch !== G.player || (this.S.own.rocket && (this.S.own.rocket.m > 0 || this.rel > 0.5)))) { M4.fromArray(ch.gunM); M4.multiply(M5.makeTranslation(0, 0.115, 0.50)); g.put('shell', M4.elements); }
     }
     for (const n of this.nades) { M4.makeRotationX(n.rx).multiply(M5.makeRotationZ(n.ry)).setPosition(n.x, n.y, n.z); g.put('grenade', M4.elements); }

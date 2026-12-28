@@ -1191,7 +1191,7 @@ void main(){
     vec4 A = uHullA[i], C = uHullC[i]; vec2 d = p - A.xy; float lx = d.x * A.w - d.y * A.z, lz = d.x * A.z + d.y * A.w;
     if (abs(lz) > B.x + 2.0 || abs(lx) > B.z + 2.0) continue;
     float hv = ((vW.y + C.x + lz * C.y - lx * C.z) / B.w + 1.0) / 2.5; if (hv < 0.0) continue;
-    float w = texture2D(uHullT, vec2((0.5 + clamp(lz / B.x * 0.5 + 0.5, 0.0, 1.0) * 16.0) / 17.0, (C.w * 8.0 + 0.5 + clamp(hv, 0.0, 1.0) * 7.0) / uHullN)).r * B.z, q = max(abs(lx) - w, abs(lz) - B.x);
+    float w = texture2D(uHullT, vec2((0.5 + clamp(lz / B.x * 0.5 + 0.5, 0.0, 1.0) * 16.0) / 17.0, (C.w * 8.0 + 0.5 + clamp(hv, 0.0, 1.0) * 7.0) / uHullN)).r, q = max(abs(lx) - w * B.z, abs(lz) - B.x) + 2.0 * (1.0 - smoothstep(0.0, 0.05, w)); // 宽度是 0 的地方（船头往前探，水面上没有船壳）不算船边
     if (q < -0.02) discard;
     if (q < hd) { hd = q; hs = B.y; }
   }

@@ -2,13 +2,14 @@
 // 货品：n 名字，p 价钱，d 说明，fx 效果那一行，tab 分类，vars 可选的颜色，bars 数值条，icon 图标
 //   have(G) 已经有了（返回要显示的字），no(G) 买不了的原因，buy(G, v) 买下（返回店员说的话），prev(G, v) 试穿
 import { WEAPONS, W_LIST } from './weapons.js';
+import { CASES } from './guns.js';
 import { SHOPS } from './shops.js';
 import { PAT } from './people/looks.js';
 import { clamp, pick } from './util.js';
 
 // ---------- 存档里的随身物品 ----------
 export const MAX = { med: 3, kit: 3, flower: 6 };
-export const newBag = () => ({ med: 0, kit: 0, flower: 0, sk: {}, gear: {}, wear: {}, toys: {}, rec: {}, look: null, case: 0 });
+export const newBag = () => ({ med: 0, kit: 0, flower: 0, sk: {}, gear: {}, wear: {}, toys: {}, rec: {}, look: null, case: 0, wall: 0 });
 const LOOK_NUM = ['shirt', 'pants', 'shoes', 'acc', 'accent', 'belt', 'hatC', 'hair', 'sole'], LOOK_PAT = ['pat', 'pat2', 'pat3'], FIT = ['m_tee', 'm_shirt', 'm_hoodie', 'm_shorts', 'm_jacket', 'm_suit'];
 const okColor = v => Number.isInteger(v) && v >= 0 && v <= 0xffffff;
 export function okBag(raw) {
@@ -18,6 +19,7 @@ export function okBag(raw) {
   for (const k of ['sk', 'gear', 'wear', 'rec']) if (raw[k] && typeof raw[k] === 'object') for (const id in raw[k]) if (raw[k][id]) b[k][id] = 1;
   if (raw.toys && typeof raw.toys === 'object') for (const id in raw.toys) if (Number.isFinite(raw.toys[id])) b.toys[id] = clamp(Math.round(raw.toys[id]), 0, 99);
   if (Number.isInteger(raw.case)) b.case = clamp(raw.case, 0, CASES.length - 1);
+  if (Number.isInteger(raw.wall)) b.wall = clamp(raw.wall, 0, 2);      // 手机壁纸
   b.look = okLook(raw.look);
   return b;
 }
@@ -105,13 +107,12 @@ const BOOKS = {
   drive: learn('sk', 'drive', '《海湾漂移笔记》', 550, '上一位主人在每一页都写了批注', '开车抓地力多 8%', '慢点开'),
   deal: learn('sk', 'deal', '《讨价还价的艺术》', 900, '这本书不打折', '所有店里都便宜一成', '……下次来我就得少收你钱了'),
 };
-const GEAR = {
+export const GEAR = {
   scan: learn('gear', 'scan', '警用频道接收器', 950, '巴掌大，能听见巡警在哪', '小地图上看得见更远的警察，甩掉他们快三成', '别说是在我这儿买的'),
   chip: learn('gear', 'chip', '行车电脑改写器', 1500, '插上就行，开哪辆都管用', '你开的车加速快 8%', '保修？没有保修'),
   lens: learn('gear', 'lens', '定制射击镜片', 780, '按你的度数磨的', '开枪的散布再小 12%', '戴着习惯两天就好'),
 };
 // 手机壳
-export const CASES = [['黑色', 0x15171a], ['珊瑚橙', 0xff6a4d], ['海湾蓝', 0x1f7a8c], ['柠檬黄', 0xf2c230], ['薄荷绿', 0x6fc3a4], ['樱花粉', 0xe89ab0]];
 const phoneCase = { n: '手机壳', p: 25, d: '换个颜色，心情好一点', fx: '换手机的颜色', vars: CASES.map(([n, c]) => ({ n, c })), cur: G => G.save.bag.case, buy: (G, v) => { G.save.bag.case = v; return '好看多了'; } };
 
 // ---------- 盲盒：海湾小动物一套八只 ----------

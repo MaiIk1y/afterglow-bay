@@ -27,7 +27,7 @@ export class Garage {
   // 同一款车一共有几台：车位里、拖车场、停在外面的
   count(k) { const f = s => s && s.type === k; return this.data.slots.filter(f).length + this.data.lot.filter(f).length + this.G.cars.filter(c => c.kind === 'owned' && !c.dead && c.type === k).length; }
   // 停在外面的自家车：存档时一起记下来，下次进游戏先放回车位里
-  outside() { return this.G.cars.filter(c => c.kind === 'owned').map(c => ({ type: c.type, paint: c.paint, hp: c.dead ? c.t.hp : Math.max(1, Math.round(c.hp)) })); }
+  outside() { return this.G.cars.filter(c => c.kind === 'owned').map(c => ({ type: c.type, paint: c.paint, hp: c.dead ? c.t.hp : Math.max(1, Math.round(c.hp)) })).concat(this.G.phone ? this.G.phone.pending() : []); }      // 还在送来的路上的也算
   // 走到哪个车位了：快喷车行旁边的车库，或者自己房子门外
   spotAt(p) {
     const L = this.L; if (d2(p.x, p.z, L.x, L.z) < L.r * L.r) return L;

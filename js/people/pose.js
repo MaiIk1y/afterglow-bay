@@ -218,9 +218,9 @@ function solve(ch, A, t, seat) {
   const look = still * (0.28 * sm(0.55, 0.95, abs(slow)) * Math.sign(slow)) + A.turn;
   // 趴着游的时候抬头看前面
   const hd = sw_ * pr_;
-  const hy_ = lerp(look, q_.ay, max(aw, q_.fw)), hr_ = aw * q_.cheek;
-  face(BI.neck, BI.spine3, lerp(lerp(chest.p * 0.6 - 0.02, -0.5, hd), 0.16 + q_.cheek * 0.9 - q_.ap * 0.7, aw), lerp(chest.y, hy_, 0.5), chest.r * 0.4 + hr_ * 0.6);
-  face(BI.head, BI.neck, lerp(lerp(chest.p * 0.22 + 0.02 * slow2 * still, -0.85, hd), 0.10 * q_.cheek * 5 - q_.ap * 0.95, aw), hy_, hr_);
+  const lk = (A.phk || 0) * (1 - aw), hy_ = lerp(lerp(look, -0.10, lk), q_.ay, max(aw, q_.fw)), hr_ = aw * q_.cheek;      // lk：低头看手机
+  face(BI.neck, BI.spine3, lerp(lerp(chest.p * 0.6 - 0.02, -0.5, hd), 0.16 + q_.cheek * 0.9 - q_.ap * 0.7, aw) + 0.24 * lk, lerp(chest.y, hy_, 0.5), chest.r * 0.4 + hr_ * 0.6);
+  face(BI.head, BI.neck, lerp(lerp(chest.p * 0.22 + 0.02 * slow2 * still, -0.85, hd), 0.10 * q_.cheek * 5 - q_.ap * 0.95, aw) + 0.50 * lk, hy_, hr_);
 
   // ---- 腿 ----
   for (const sd of [1, -1]) {
@@ -437,6 +437,11 @@ function armed(ch, A, t, run, k) {
     const a = w * (1 - 0.95 * sp); chestDir(-0.10, 0.80, -0.60); set3(U_, C_[0], C_[1], C_[2]); onChest(-0.235, 1.10, 0.235); set3(O_, C_[0], C_[1], C_[2]); const f = chestDir(0.30, 0.55, 0.78); set3(D_, f[0], f[1], f[2]);
     // 掌心 = 拇指 × 指根
     set3(V3, U_[1] * D_[2] - U_[2] * D_[1], U_[2] * D_[0] - U_[0] * D_[2], U_[0] * D_[1] - U_[1] * D_[0]); handAt(-1, O_, D_, V3, a, 0.5, 0.8, 0.5);
+  } else if (cls === 'phone') {
+    // 看手机：右手托在胸前，屏幕朝着脸，拇指偶尔划一下
+    const a = w * (1 - 0.95 * sp), q = 0.004 * sin(t * 5.3 + A.seed * 9) * sm(0.2, 0.9, sin(t * 0.8 + A.seed * 5));
+    let c = onChest(-0.075, 1.285 + q, 0.315 - q); set3(O_, c[0], c[1], c[2]); c = chestDir(0.95, -0.12, 0.10); set3(D_, c[0], c[1], c[2]); c = chestDir(0.16, 0.70, -0.70); set3(V3, c[0], c[1], c[2]);
+    handAt(-1, O_, D_, V3, a, 0.42, 0.90, 0.10);
   } else if (fw * (1 - kw) > 0.001) {
     // 拳脚架势：两只手护在身前
     const b = sin(t * 5 + A.seed * 9) * 0.012, kn = cls === 'knife';
@@ -598,6 +603,7 @@ export function poseChar(ch, body, data, off, t, dt) {
   A.climb += ((ch.climbT !== undefined && ch.climbT < 1 ? 1 : 0) - A.climb) * damp(12);
   A.hold += ((ch.wp && !seated ? 1 : 0) - A.hold) * damp(16);
   A.aimk += ((ch.aiming ? 1 : 0) - A.aimk) * damp(ch.aiming ? 15 : 8);
+  A.phk = (A.phk || 0) + ((ch.wp && ch.wp.id === 'phone' && !seated && ch.state !== 'down' ? 1 : 0) - (A.phk || 0)) * damp(7);
   A.fight += ((ch.fightT > 0 ? 1 : 0) - A.fight) * damp(9);
   A.relw += ((ch.rel > 0 && (ch.relN || ch.rel < 0.86) ? 1 : 0) - A.relw) * damp(12);
   if (ch.kick) ch.kick = ch.kick < 0.01 ? 0 : ch.kick * Math.exp(-13 * dt);
@@ -654,7 +660,7 @@ export function poseChar(ch, body, data, off, t, dt) {
   }
   // 手握多紧：方向盘、枪、棍子、拳头；跑步时松松地握着
   const cls = ch.wp && ch.wp.hold ? ch.wp.hold.cls : '', fist = A.fight > 0.4 || (ch.atk > 0 && ch.atkK !== 'throw'), idle = seated ? (seat_.wheel ? 0.9 : 0.12) : A.swim > 0.5 ? 0 : 0.14 + 0.45 * sm(2, 4.2, A.v), free = cls === 'throw' && ch.atkK === 'throw' && ch.atk > 0.52;
-  const gr = seated ? idle : max(idle, free ? 0 : A.hold, fist ? 1 : 0), gl = seated ? idle : max(idle, q_.wl * 0.9, fist && !hold2_(cls) ? 1 : 0), kg = damp(16);
+  const gr = seated ? idle : max(idle, free ? 0 : A.hold * (cls === 'phone' ? 0.50 : 1), fist ? 1 : 0), gl = seated ? idle : max(idle, q_.wl * 0.9, fist && !hold2_(cls) ? 1 : 0), kg = damp(16);
   A.gr += (gr - A.gr) * kg; A.gl += (gl - A.gl) * kg; A.fold += ((!seated && (cls === 'bat' || cls === 'knife' || (fist && !cls)) ? 1 : 0) - A.fold) * kg;
   write(data, off, m);
 }

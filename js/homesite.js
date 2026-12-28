@@ -1,5 +1,6 @@
 // 八处房子和几门小生意的数据，存档检查；建城市时给高楼加门头、给每处公寓留车位（world.js 调用）。用法见 homes.js
 import { clamp } from './util.js';
+import { BT } from './boats.js';
 
 export const DAY = 585;      // 游戏里一整天是多少秒
 
@@ -30,7 +31,7 @@ export const okProp = o => {
   if (!o || typeof o !== 'object') return n;
   if (Array.isArray(o.homes)) n.homes = HOMES.map(h => h.id).filter(i => o.homes.includes(i));
   if (Array.isArray(o.biz)) n.biz = BIZ.map(h => h.id).filter(i => o.biz.includes(i));
-  if (Array.isArray(o.boats)) n.boats = o.boats.filter(b => b && typeof b.type === 'string').slice(0, 12).map(b => ({ type: b.type, paint: Number.isFinite(b.paint) ? b.paint : 0, at: Number.isFinite(b.at) ? b.at : -1, hp: Number.isFinite(b.hp) ? b.hp : 1 }));
+  if (Array.isArray(o.boats)) n.boats = o.boats.filter(b => b && BT[b.type] && BT[b.type].price).slice(0, 12).map(b => ({ type: b.type, paint: Number.isInteger(b.paint) && BT[b.type].p[b.paint] ? b.paint : 0, at: typeof b.at === 'string' ? b.at : '', hp: Number.isFinite(b.hp) ? clamp(b.hp, 0, 1) : 1 }));
   if (n.homes.includes(o.last)) n.last = o.last;
   if (Number.isFinite(o.acc)) n.acc = clamp(o.acc, 0, DAY);
   return n;
@@ -40,8 +41,8 @@ const NRM4 = [[0, -1], [1, 0], [0, 1], [-1, 0]], RY4 = [Math.PI, Math.PI / 2, 0,
 
 // ---------- 建城市的时候：高楼的门头、路边的车位牌（world.js 调用） ----------
 // 马路边上离 (x,z) 最近的停车位：停在靠近门的那一侧
-export function curbSpot(net, x, z) {
-  const q = net.nearest(x, z, 60, { ok: e => !e.deck && e.kind !== 'freeway' && e.kind !== 'ramp' && e.kind !== 'channel' }); if (!q) return null;
+export function curbSpot(net, x, z, max = 60) {
+  const q = net.nearest(x, z, max, { ok: e => !e.deck && e.kind !== 'freeway' && e.kind !== 'ramp' && e.kind !== 'channel' }); if (!q) return null;
   const e = q.e, p = net.pointAt(e, clamp(q.u, Math.min(14, e.len / 2), Math.max(e.len - 14, e.len / 2))), l = Math.hypot(p.tx, p.tz) || 1, tx = p.tx / l, tz = p.tz / l, hd = Math.atan2(tx, tz), side = (x - p.x) * tz - (z - p.z) * tx > 0 ? 1 : -1, off = e.park || e.edge * 0.62;
   return { x: p.x + tz * off * side, z: p.z - tx * off * side, y: p.y || 0, h: side > 0 ? hd + Math.PI : hd, cx: p.x + tz * (e.hw + 0.8) * side, cz: p.z - tx * (e.hw + 0.8) * side };
 }

@@ -131,6 +131,11 @@ function grip(k, z0, z1, y0, y1, lean, w, mat = POLY, pad = RUBBER) {
   k.side(rnd([[z0, y1], [z1, y1], [z1 - f(y1 - (y1 - y0) * 0.35) - 0.003, y1 - (y1 - y0) * 0.35, 0.02], [z1 - lean + 0.002, y0], [z0 - lean - 0.004, y0], [z0 - f(y1 - (y1 - y0) * 0.4) - 0.004, y1 - (y1 - y0) * 0.4, 0.03]], 0.005, 3), w, mat, { b: w * 0.24, seg: 2 });
   if (pad) k.side(rnd([[z0 + 0.007, y1 - 0.016], [z1 - 0.007, y1 - 0.016], [z1 - lean - 0.004, y0 + 0.010], [z0 - lean + 0.005, y0 + 0.010]], 0.006, 3), w + 0.0022, pad, { b: 0.0025 });
 }
+// 手机壳的颜色
+export const CASES = [['黑色', 0x15171a], ['珊瑚橙', 0xff6a4d], ['海湾蓝', 0x1f7a8c], ['柠檬黄', 0xf2c230], ['薄荷绿', 0x6fc3a4], ['樱花粉', 0xe89ab0]];
+// 手机不是武器，只是借用「手里拿着东西」这一套
+export const PHONE = { id: 'phone', kind: 'phone', hold: { cls: 'phone', tilt: 0 } };
+const PHONE_X = -0.012, PHONE_Y = 0.026;      // 手机在手心里的位置
 const MODEL = {
   // 手枪「海鸥」：不锈钢套筒、深色枪身
   pistol() {
@@ -314,6 +319,16 @@ const MODEL = {
     k.turn([[0.0333, 0.580], [0.0338, 0.581], [0.0338, 0.585], [0.0333, 0.586]], 0, [0x7c2420, 0.5, 0, 0], { up: true, seg: 22 });
     return k.geo();
   },
+  // 手机：+x 一面是屏幕，+y 是顶上；壳是白的，颜色由每一台自己定
+  phone() {
+    const k = new Kit(), CASE = [0xffffff, 0.55, 0, 7], GLASS = [0x05070a, 0.10, 0.2, 6], R = (z, y, w, h, r) => rnd([[z - w, y - h], [z + w, y - h], [z + w, y + h], [z - w, y + h]], r, 5), X = PHONE_X;
+    k.side(R(0, 0, 0.0375, 0.0765, 0.012), 0.0095, CASE, { b: 0.0024, x: X, seg: 2 });
+    k.side(R(0, 0, 0.0352, 0.0742, 0.010), 0.0016, GLASS, { b: 0.0004, x: X + 0.0047 });
+    k.side(R(0.0185, 0.0520, 0.0125, 0.0175, 0.006), 0.0024, DARK, { b: 0.0008, x: X - 0.0055 });
+    for (const y of [0.0600, 0.0440]) k.side(ring(0.0185, y, 0.0058, 16), 0.0020, LENS, { b: 0.0006, x: X - 0.0070 });
+    k.side(R(-0.0375, 0.030, 0.0012, 0.009, 0.0008), 0.0030, CASE, { b: 0.0005, x: X });
+    return k.geo(0, PHONE_Y);
+  },
   // 猎刀：刀尖朝 +y，刀刃朝 +z
   knife() {
     const k = new Kit();
@@ -328,10 +343,8 @@ const cache = {};
 export const gunGeo = id => cache[id] || (cache[id] = MODEL[id]());
 export const GUN_IDS = Object.keys(MODEL);
 
-let mat_ = null;
-export function gunMat() {
-  if (mat_) return mat_;
-  return (mat_ = patched('gun', `
+let mat_ = null, ph_ = null;
+const GUN_FRAG = `
 vec3 p = vLoc; int k_ = int(vM.z + 0.5);
 rough_ = vM.x; metal_ = vM.y;
 float px_ = length(fwidth(p));
@@ -350,19 +363,31 @@ if (k_ == 1) {
 } else {
   diffuseColor.rgb *= 0.92 + 0.16 * vn(p.zy * 70.0 + p.x * 40.0);
   rough_ += 0.12 * (vn(p.zy * 38.0) - 0.5);
-}`, { vertexColors: true }, {
-    vert: 'vM = aM;', pre: 'varying vec3 vM;',
-    post: sh => { sh.vertexShader = 'attribute vec3 aM; varying vec3 vM;\n' + sh.vertexShader; roomLit(sh); },
-  }));
-}
+}`;
+const GUN_OPT = {
+  vert: 'vM = aM;', pre: 'varying vec3 vM;',
+  post: sh => { sh.vertexShader = 'attribute vec3 aM; varying vec3 vM;\n' + sh.vertexShader; roomLit(sh); },
+};
+export const gunMat = () => mat_ || (mat_ = patched('gun', GUN_FRAG, { vertexColors: true }, GUN_OPT));
+// 手机单独一种：壳的颜色跟着每一台走，屏幕自己发光（桌面、图标、底下一排）
+const phoneMat = () => ph_ || (ph_ = patched('gun-phone', GUN_FRAG + `
+if (int(vM.z + 0.5) == 6) {
+  vec2 s_ = vec2(-vLoc.z / 0.0352, (vLoc.y - ${PHONE_Y.toFixed(4)}) / 0.0742), g_ = vec2(s_.x * 2.0 + 2.0, (s_.y + 0.12) * 4.6), i_ = floor(g_), f_ = abs(fract(g_) - 0.5);
+  vec3 w_ = mix(vec3(1.0, 0.42, 0.20), vec3(0.20, 0.12, 0.42), smoothstep(-0.9, 0.8, s_.y));
+  float t_ = step(max(f_.x, f_.y), 0.33) * step(abs(s_.x), 0.98) * (i_.y >= -4.0 && i_.y <= -1.0 && i_.y != -3.0 ? 1.0 : 0.0);
+  w_ = mix(w_, 0.35 + 0.65 * cos(6.283 * (h21(i_ + 3.7) + vec3(0.0, 0.33, 0.67))), t_);
+  float e_ = step(max(abs(s_.x), abs(s_.y)), 0.985);
+  glow = w_ * w_ * e_ * mix(0.55, 0.85, uNight); diffuseColor.rgb = vec3(0.012);
+}`, { vertexColors: true }, GUN_OPT));
 
 // ---------- 手里拿的武器 ----------
 export class Guns {
   constructor(scene) {
-    const mat = gunMat();
-    this.sets = {};
+    const mat = gunMat(), white = new T.Color(1, 1, 1);
+    this.sets = {}; this.col = new T.Color();
     for (const id of GUN_IDS) {
-      const max = id === 'pistol' ? 40 : 14, m = new T.InstancedMesh(gunGeo(id), mat, max);
+      const max = id === 'pistol' ? 40 : 14, ph = id === 'phone', m = new T.InstancedMesh(gunGeo(id), ph ? phoneMat() : mat, max);
+      if (ph) for (let i = 0; i < max; i++) m.setColorAt(i, white);
       m.instanceMatrix.setUsage(T.DynamicDrawUsage);
       m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true; m.count = 0; m.visible = false; m.matrixAutoUpdate = false; m.renderOrder = 3;      // 在店里的房间之后画
       scene.add(m);
@@ -371,9 +396,10 @@ export class Guns {
   }
   begin() { for (const k in this.sets) this.sets[k].n = 0; }
   // e：4×4 矩阵（按列）
-  put(id, e) {
+  put(id, e, c) {
     const s = this.sets[id];
     if (!s || s.n >= s.max) return;
+    if (c !== undefined && s.m.instanceColor) { s.m.setColorAt(s.n, this.col.setHex(c).convertSRGBToLinear()); s.m.instanceColor.needsUpdate = true; }
     s.m.instanceMatrix.array.set(e, s.n++ * 16);
   }
   end() {

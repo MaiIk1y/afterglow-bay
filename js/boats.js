@@ -3,7 +3,7 @@
 import { U, patched } from './materials.js';
 import { SEA, QZ, QX, BEACH, seaY, waterAt, offshore } from './sea.js';
 import { collideCircle, groundAt } from './world.js';
-import { BERTHS, AFLOAT, halfWidth, toBoat, fromBoat, dockFloor, boatFloor, BF } from './deck.js';
+import { BERTHS, SLIPS, boatLen, AFLOAT, halfWidth, toBoat, fromBoat, dockFloor, boatFloor, BF } from './deck.js';
 import { clamp, damp, lerp, rand, pick, d2 } from './util.js';
 import { Ropes } from './harbor.js';
 import { GLASS_MAT } from './carmodel.js';
@@ -18,7 +18,7 @@ export const BT = {
   jetski: { cn: '飞鱼', kind: '水上摩托', eng: 'jet', max: 27, acc: 9, turn: 1.75, grip: 2.3, mass: 0.35, hp: 70, k: 46, yl: 5, lift: 0.10, trim: 0.12, bank: 0.22, vt: 4, vec: 0.5, price: 16000, p: [[0x1c6fd0, WHITE], [0xd8341c, 0x16171a], [0xf2c014, 0x16171a], [0x1fa58a, WHITE], [0x16171a, 0xe0641c], [WHITE, 0xd21f6a]] },
   dinghy: { cn: '小螃蟹', kind: '橡皮艇', eng: 'ob', max: 16, acc: 5.5, turn: 1.4, grip: 1.9, mass: 0.4, hp: 60, k: 46, yl: 4, lift: 0.10, trim: 0.16, bank: 0.14, vt: 3.5, vec: 0.5, price: 9000, p: [[0x8d9298, 0x2b2f36], [0x2b2f36, 0xd8341c], [0xd8d6cf, 0x1c4f8a], [0xe0641c, 0x16171a]] },
   runabout: { cn: '浪花 21', kind: '快艇', eng: 'mv6', max: 24, acc: 5.6, turn: 1.15, grip: 1.7, mass: 1.1, hp: 110, k: 34, yl: 3.2, lift: 0.18, trim: 0.13, bank: 0.24, vt: 5, vec: 0.35, price: 42000, p: [[0x1c4f8a, 0xc9b48a], [0xa81e22, WHITE], [0x16171a, 0xb9bfc4], [0x1f7f86, 0xf0ead8], [WHITE, 0x2b5f9a]] },
-  classic: { cn: '红桃木 28', kind: '木壳游艇', eng: 'mv8', max: 22, acc: 4.6, turn: 0.95, grip: 1.7, mass: 1.8, hp: 110, k: 30, yl: 2.8, lift: 0.18, trim: 0.11, bank: 0.2, vt: 5, vec: 0.2, price: 128000, p: [[0x5a2410, 0xf0e8d2], [0x5a2410, 0x8f2f25], [0x4a1d0c, 0x1f5a5a]] },
+  classic: { cn: '红桃木 28', kind: '木壳游艇', eng: 'mv8', max: 22, acc: 4.6, turn: 0.95, grip: 1.7, mass: 1.8, hp: 110, k: 30, yl: 2.8, lift: 0.18, trim: 0.11, bank: 0.2, vt: 5, vec: 0.2, price: 128000, stain: 1, p: [[0x7c3a1a, 0xe2d2ae], [0x4a2414, 0x8f2f25], [0xa8743c, 0x1f5a5a]] },
   console: { cn: '黑旗 36', kind: '钓鱼快艇', eng: 'ob3', max: 31, acc: 6.4, turn: 1.0, grip: 1.7, mass: 2.4, hp: 150, k: 26, yl: 2.8, lift: 0.22, trim: 0.11, bank: 0.2, vt: 5, vec: 0.35, price: 165000, p: [[0x23272d, 0x1f2328], [0x1c5f8a, 0x24303a], [0x9fb8b4, 0x2b3a3a], [WHITE, 0x1f3f66]] },
   patrol: { cn: '巡逻艇', kind: '水警', eng: 'ob3', max: 32, acc: 7.2, turn: 1.05, grip: 1.8, mass: 2.8, hp: 220, k: 26, yl: 2.8, lift: 0.22, trim: 0.11, bank: 0.2, vt: 5, vec: 0.35, police: true, p: [[0xe9ebec, 0x1b3f8f]] },
   gofast: { cn: '箭鱼 40', kind: '竞速快艇', eng: 'mv8r', max: 40, acc: 8, turn: 0.8, grip: 1.6, mass: 3.2, hp: 130, k: 24, yl: 2.4, lift: 0.26, trim: 0.09, bank: 0.2, vt: 7, vec: 0.25, price: 320000, p: [[0xe9ebec, 0xc8161d], [0x16171a, 0xf2a014], [0xf2c014, 0x16171a], [0x1230a0, 0xf3f2ee], [0xe0520c, 0x16171a]] },
@@ -102,7 +102,7 @@ if (m == 7) {
   float y = P.y, k = vS.z, aa = fwidth(y) + 1e-4, big = step(0.8, k);
   vec3 af = vB.a < 0.34 ? vec3(0.13, 0.018, 0.014) : vB.a < 0.67 ? vec3(0.012, 0.02, 0.045) : vec3(0.02, 0.022, 0.024);
   col = mix(af, mix(vB.rgb, vec3(0.75), big), smoothstep(k * 0.35 - aa, k * 0.35 + aa, y));
-  col = mix(col, vA, smoothstep(k - aa, k + aa, y));
+  col = mix(col, vA.rgb, smoothstep(k - aa, k + aa, y));
   float gr = (1.0 - smoothstep(k * 0.2, k * 3.4 + 0.12, y)) * vn(vec2(P.z * 1.7, y * 3.0));
   col = mix(col, vec3(0.06, 0.06, 0.035), 0.5 * gr);
   rough_ = 0.16 + 0.25 * gr;
@@ -113,7 +113,7 @@ if (m == 7) {
     col *= 1.0 - 0.16 * nr * max(aline(fract(P.z / 9.0) - 0.5, 0.004), aline(fract(y / 2.6) - 0.5, 0.008));
   }
 } else if (m == 8 || m == 9 || m == 10) {
-  col = (m == 8 ? vA : vB.rgb) * mix(vec3(1.0), col * 1.35, 0.35); rough_ = m == 10 ? 0.92 : 0.2;
+  col = (m == 8 ? vA.rgb : vB.rgb) * mix(vec3(1.0), col * 1.35, 0.35); rough_ = m == 10 ? 0.92 : 0.2;
   if (m == 10) { float wv = sin(P.x * 900.0) * sin(P.z * 900.0); col *= 0.94 + 0.06 * wv * nr; }
 } else if (m == 1) rough_ = 0.72;
 else if (m == 0) rough_ = 0.2;
@@ -131,10 +131,11 @@ else if (m == 2) {
 else if (m == 5) rough_ = 0.85;
 else if (m == 6) { glow = col * (0.06 + 3.2 * uNight * on); rough_ = 0.3; }
 else if (m == 11) {
-  // 上了好多层清漆的木头
+  // 上了好多层清漆的木头；木壳游艇的木色跟着配色走
+  if (vA.a > 0.5) col *= vA.rgb / vec3(0.2016, 0.0423, 0.0103);
   float gn = vn(vec2(P.x * 30.0 + P.y * 34.0, P.z * 1.3)), g2 = vn(vec2(P.x * 90.0 + P.y * 70.0, P.z * 4.0));
   col *= 0.62 + 0.62 * gn + 0.16 * g2 * nr; rough_ = 0.1;
-} else if (m == 12) { rough_ = 0.78; col *= 0.95 + 0.1 * vn(P.xz * 9.0); }
+} else if (m == 12) { rough_ = 0.78; if (vA.a > 0.5) col = vB.rgb; col *= 0.95 + 0.1 * vn(P.xz * 9.0); }
 else if (m == 13) { glow = (col + vec3(0.01, 0.03, 0.04)) * (0.35 + 0.9 * uNight) * max(on, 0.15); col *= 0.1; rough_ = 0.08; }
 else if (m == 14) { float w1 = step(0.5, fract((P.x + P.y) * 40.0)) * nr; col = vec3(0.012 + 0.01 * w1); rough_ = 0.22; }
 else if (m == 15) {
@@ -147,9 +148,9 @@ else if (m == 15) {
 }
 if (vS.y > 0.01) { col = mix(col, vec3(0.012) * (0.6 + 0.8 * vn(P.xz * 3.0)), vS.y); rough_ = mix(rough_, 0.92, vS.y); metal_ *= 1.0 - vS.y; glow *= 1.0 - vS.y; }
 diffuseColor.rgb = col * mix(1.0, kAO, 0.3);`;
-const FL = '\n#if __VERSION__ >= 300\n#define FLATV flat varying\n#else\n#define FLATV varying\n#endif\n', VARY = 'varying vec4 vBc; FLATV float vMt; FLATV vec3 vA; FLATV vec4 vB; FLATV vec4 vS;\n';
+const FL = '\n#if __VERSION__ >= 300\n#define FLATV flat varying\n#else\n#define FLATV varying\n#endif\n', VARY = 'varying vec4 vBc; FLATV float vMt; FLATV vec4 vA; FLATV vec4 vB; FLATV vec4 vS;\n';
 const boatMat = () => patched('boat', FRAG, {}, {
-  vert: 'vBc = aC; vMt = aM.x; vA = iA.rgb; vB = iB; vS = iS;',
+  vert: 'vBc = aC; vMt = aM.x; vA = iA; vB = iB; vS = iS;',
   post: sh => {
     sh.vertexShader = sh.vertexShader.replace('#include <uv_pars_vertex>', FL + 'attribute vec4 aC, aM, iA, iB, iS;\n' + VARY + '#include <uv_pars_vertex>');
     sh.fragmentShader = sh.fragmentShader.replace('#include <uv_pars_fragment>', FL + VARY + 'float kAO = 1.0;\n#include <uv_pars_fragment>')
@@ -185,11 +186,11 @@ export class Boat {
     this.home = { x, z, h, a: o.a || '' }; this.ctl = { thr: 0, steer: 0, hb: false }; this.driver = null; this.ai = null;
     this.mesh = new T.Object3D(); this.mesh.rotation.order = 'YXZ';
     if (t.bar) { for (const [m, e] of [[polRed, 1], [polBlue, -1]]) { const b = new T.Mesh(polGeo, m); b.position.set(e * t.bar[0], t.bar[1], t.bar[2]); this.mesh.add(b); } G.scene.add(this.mesh); }
-    this.A = new Float32Array(4); this.B = new Float32Array(4); this.setPaint(o.paint || pick(t.p));
+    this.A = new Float32Array(4); this.B = new Float32Array(4); this.pi = Number.isInteger(o.paint) && t.p[o.paint] ? o.paint : Math.floor(Math.random() * t.p.length); this.setPaint(Array.isArray(o.paint) ? o.paint : t.p[this.pi]);
     this.ph = rand(0, 9); this.lit = o.lit ?? ((type === 'superyacht' || type === 'cruiser' || t.fixed) ? 1 : Math.random() < 0.18 ? 1 : 0);
     this.reset(x, z, h);
   }
-  setPaint(p) { this.paint = p; const a = Array.isArray(p) ? p : [p, WHITE]; lin3(a[0], this.A, 0); lin3(a[1], this.B, 0); this.B[3] = (this.id * 0.377) % 1; }
+  setPaint(p) { this.paint = p; const a = Array.isArray(p) ? p : [p, WHITE]; lin3(a[0], this.A, 0); lin3(a[1], this.B, 0); this.A[3] = this.t.stain ? 1 : 0; this.B[3] = (this.id * 0.377) % 1; }
   reset(x, z, h) {
     this.x = x; this.z = z; this.h = h; this.vx = this.vz = this.vy = this.vf = this.slip = this.av = this.yr = 0; this.steer = 0;
     this.y = seaY(x, z); this.pitch = this.roll = 0; this.live = false; this.moored = true; this.mx = x; this.mz = z; this.still = 0;
@@ -197,7 +198,7 @@ export class Boat {
     this.siren = false; this.wet = 0; this.wk = 0; this.sp = 0; this.engineWarm = false; this.aground = 0; this.ctl.thr = this.ctl.steer = 0; this.ctl.hb = false;
   }
   get speed() { return hypot(this.vx, this.vz); }
-  wake() { this.live = true; this.moored = false; this.still = 0; }
+  wake() { this.live = true; this.moored = false; this.still = 0; this.ropes = null; }
   repair() { this.hp = this.t.hp; }
   makeWreck() { this.wreck = 1; this.lit = 0; }
 
@@ -391,7 +392,7 @@ export class Fleet {
     this.mat = boatMat(); this.glassMat = GLASS_MAT.clone(); this.glassMat.color.setHex(0x1a262c).convertSRGBToLinear(); this.glassMat.transmission = 0.80; this.ropes = new Ropes(G);
     const cap = {}; for (const b of this.list) cap[b.type] = (cap[b.type] || 0) + 1;
     for (const k of KINDS) this.sets[k] = BT[k].geo.map((g, l) => {
-      const n = (k === 'sails' ? cap.sailer : cap[k] || 0) + 8, m = new T.InstancedMesh(g, this.mat, n); m.frustumCulled = false; m.castShadow = l === 0; m.receiveShadow = true; m.count = 0; m.instanceMatrix.setUsage(T.DynamicDrawUsage);
+      const n = (k === 'sails' ? cap.sailer : cap[k] || 0) + 16, m = new T.InstancedMesh(g, this.mat, n); m.frustumCulled = false; m.castShadow = l === 0; m.receiveShadow = true; m.count = 0; m.instanceMatrix.setUsage(T.DynamicDrawUsage);
       const at = s => { const a = new T.InstancedBufferAttribute(new Float32Array(n * 4), 4); a.setUsage(T.DynamicDrawUsage); g.setAttribute(s, a); return a; };
       m.userData = { A: at('iA'), B: at('iB'), S: at('iS'), n }; G.scene.add(m);
       if (g.userData.glass) { const w = new T.InstancedMesh(g.userData.glass, this.glassMat, 1); w.instanceMatrix = m.instanceMatrix; w.frustumCulled = false; w.renderOrder = 2; w.count = 0; w.receiveShadow = false; m.userData.w = w; G.scene.add(w); }
@@ -406,6 +407,29 @@ export class Fleet {
     if (b.driver && b.driver !== this.G.player) this.G.peds.remove(b.driver);
     b.driver = null; b.active = false; b.gone = true; const k = AFLOAT.indexOf(b); if (k >= 0) AFLOAT.splice(k, 1);
   }
+
+  // ---------- 自己的船：用手机买，停在各个码头的空泊位上；沉了保险公司赔 ----------
+  get mine() { return this.G.save.prop.boats; }
+  // 还空着、停得下这种船的泊位（a 指定哪个码头）；先用小的，大泊位留给大船
+  slips(type, a) { const l = boatLen(type); return SLIPS.filter(s => l >= s.min && l <= s.max && (!a || s.a === a) && !this.mine.some(o => o.at === s.id)).sort((p, q) => p.max - q.max); }
+  boatOf(o) { return this.list.find(b => b.own === o) || null; }
+  buy(type, paint, a) { const s = this.slips(type, a)[0]; if (!s) return null; const o = { type, paint, at: s.id, hp: 1 }; this.mine.push(o); this.dock(o); return o; }
+  // 换到别的码头
+  shift(o, a) { const s = this.slips(o.type, a)[0]; if (!s) return false; o.at = s.id; this.dock(o); return true; }
+  // 停回自己的泊位；船还没造出来（刚进游戏、刚买、沉过）就造一条
+  dock(o) {
+    let b = this.boatOf(o), s = SLIPS.find(q => q.id === o.at); if (!s) { s = this.slips(o.type)[0]; if (!s) return null; o.at = s.id; }
+    const q = s.at(o.type), l = boatLen(o.type); if (b && b === this.G.playerCar) this.G.pc.exit(true);
+    for (const c of this.list) if (c !== b && c.kind !== 'owned' && !c.ai && c !== this.G.playerCar && !c.gone && d2(c.x, c.z, q.x, q.z) < ((l + c.t.len) * 0.36) ** 2) { c.kind = 'moored'; c.reset(c.home.x, c.home.z, c.home.h); }
+    if (!b) { b = this.add(o.type, q.x, q.z, q.h, { kind: 'owned', paint: o.paint, a: s.a }); b.own = o; }
+    else { b.home = { x: q.x, z: q.z, h: q.h, a: s.a }; b.reset(q.x, q.z, q.h); b.ropes = null; }
+    b.hp = max(1, clamp(o.hp, 0, 1) * b.t.hp); return b;
+  }
+  // 进游戏的时候：存档里的船都放好
+  own() { if (this.ok) for (const o of this.mine) if (o.hp > 0) this.dock(o); }
+  stash() { for (const o of this.mine) { const b = this.boatOf(o); if (b && !b.gone && !b.sunk) o.hp = b.dead ? 1 : clamp(b.hp / b.t.hp, 0.05, 1); } }
+  // 保险赔一条新的要交多少
+  fee(o) { return max(300, Math.round(BT[o.type].price * 0.03 / 50) * 50); }
   // 载入时预热：每种船各画一条
   warm(on) {
     if (!this.ok) return;
@@ -433,6 +457,7 @@ export class Fleet {
     // 沉了的、被开走扔在远处的船：看不见的时候放回原来的泊位
     if ((this.rt = (this.rt || 0) - dt) < 0) {
       this.rt = 2;
+      for (const b of this.list.slice()) if (b.own && b.gone) { b.own.hp = 0; this.remove(b); G.hud.toast(`你的「${b.t.cn}」沉了，保险公司会赔一条新的，用手机领`, 'warn'); G.persist(); }
       for (const b of this.list) if (b !== G.playerCar && !b.ai && b.dd > 330 * 330 && b.kind !== 'owned' && (b.gone || b.kind === 'stolen') && d2(b.home.x, b.home.z, p.x, p.z) > 330 * 330) { b.kind = 'moored'; b.driver = null; b.reset(b.home.x, b.home.z, b.home.h); }
     }
     polRed.color.setRGB(Math.floor(G.clock * 6) % 2 ? 0.2 : 1, 0.03, 0.03); polBlue.color.setRGB(0.03, 0.06, Math.floor(G.clock * 6) % 2 ? 1 : 0.2);

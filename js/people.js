@@ -1,4 +1,5 @@
 // 人物：行人 AI、走路、车撞人。模型和渲染在 people/render.js，动作在 people/pose.js，外观搭配在 people/looks.js
+import { CASES, PHONE } from './guns.js';
 import { ROOMS, roomOf, roomRoute } from './indoor.js';
 import { NX, NZ, colAt, rowAt } from './city.js';
 import { clamp, damp, dampAngle, rand, pick, chance, d2 } from './util.js';
@@ -136,6 +137,7 @@ function moveChar(ch, dx, dz, spd, dt, turn = 10) {
 // 行人 AI
 export function updatePed(ch, dt, G) {
   const blocks = G.W.blocks;
+  if (ch.phc !== undefined && ch.wp && ch.state !== 'walk' && ch.state !== 'browse') ch.wp = null;      // 出事了，手机收起来
   if (ch.kind === 'clerk' && ch.state !== 'down' && ch.state !== 'getup') { G.rooms.staff.tick(ch, dt); return; }
   switch (ch.state) {
     case 'fight': G.arms.brawl(ch, dt); break;
@@ -351,6 +353,7 @@ export class PedManager {
       if (!b) continue;
       if (!force && r < 80 && G.inView(x, z)) continue;
       const ch = new Char(randomLook());
+      if (chance(0.10)) { ch.wp = PHONE; ch.phc = Math.floor(Math.random() * CASES.length); }      // 边走边看手机的人
       const k = Math.floor(Math.random() * 4);
       const c0 = corner(b, k), c1 = corner(b, (k + 1) % 4), u = Math.random();
       ch.place(c0[0] + (c1[0] - c0[0]) * u, c0[1] + (c1[1] - c0[1]) * u);

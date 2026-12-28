@@ -13,7 +13,7 @@ const T = window.THREE;
 const manhattan = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.z - b.z);
 // 交车点（旧港七号仓）：位置在城市布局里定，Missions 建好时填进来
 const DOCK = { x: 0, z: 0, district: '旧港码头 7 号仓', label: '交车点' };
-const INFO = {
+export const INFO = {
   courier: { title: '同城急送', brief: '取件，然后在时限内送达。' },
   ride: { title: '晚霞约车', brief: '开车接上乘客，平稳送到目的地。' },
   race: { title: '街头竞速', brief: '按顺序冲过所有检查点。需要开车来。' },

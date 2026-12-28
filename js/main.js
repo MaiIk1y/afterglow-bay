@@ -30,6 +30,7 @@ import { Fleet, boatsReady } from './boats.js';
 import { Shop } from './shop.js';
 import { Staff } from './staff.js';
 import { Dealer } from './dealer.js';
+import { Phone } from './phone.js';
 import { newBag, okBag } from './goods.js';
 import { Rooms } from './rooms.js';
 import { Arsenal, WEAPONS, newWeapons } from './weapons.js';
@@ -56,12 +57,14 @@ const ACH = {
   homeowner: '有家了：买下第一套房子', skyhigh: '云端：买下全城最高的那一层',
   florist: '移动花店：给路人送出十束花',
   robber: '不劳而获：打劫一家店',
-  owner: '提车：在名车馆买下一台车', hyper: '四十分之一：买下白虹',
+  owner: '提车：买下一台新车', hyper: '四十分之一：买下白虹',
+  boss: '老板：盘下第一门生意',
+  captain: '船长：买下第一条船', yacht: '海上的家：买下晚霞号',
 };
 const NEUTRAL = {
   mx: 0, my: 0, thr: 0, steer: 0, sprint: false, jump: false, hb: false, lookX: 0, lookY: 0,
   jumpEdge: false, enter: false, action: false, horn: false, map: false, pause: false, cam: false, time: false, radio: false, zoom: 0,
-  fire: false, fireEdge: false, aim: false, aimEdge: false, reload: false, wheel: false, slot: 0, phone: false, nu: false, nd: false, nl: false, nr: false, ok: false,
+  fire: false, fireEdge: false, aim: false, aimEdge: false, reload: false, wheel: false, slot: 0, phone: false, nu: false, nd: false, nl: false, nr: false, ok: false, back: false, dpx: 0, dpy: 0,
 };
 
 // 一天的关键帧：时刻、天顶、地平线、日光色、日光强度、天光、地面反光、天光强度、夜晚程度
@@ -279,6 +282,7 @@ function boot(hot) {
     try {
       const o = {};
       for (const k of SAVE_KEYS) o[k] = G.save[k];
+      if (G.fleet) G.fleet.stash();
       o.garage = Object.assign({}, G.save.garage, { out: G.garage.outside() });      // 停在外面的自家车也记下来
       localStorage.setItem(KEY, JSON.stringify(o));
     } catch (e) { /* 存储不可用时不保存 */ }
@@ -430,6 +434,7 @@ function boot(hot) {
     G.state = kind; G.deathT = 3.4; G.bustT = 0;
     G.arms.reset();
     if (G.missions.active) G.missions.cancel();
+    G.phone.hide(); G.arms.phone(false);
     G.hud.banner(title, sub, color, 3.2);
     G.sfx.fail();
   }
@@ -734,6 +739,7 @@ function boot(hot) {
       G.shop.update(dt, ctl, st);
       G.estate.update(dt, ctl);
       G.dealer.update(dt, ctl);
+      G.phone.update(dt, st);
       // 快喷车行：喷漆、修车、清通缉（接任务的提示优先）
       const gz = W.places.garage, p = G.playerPos;
       if (G.playerCar && !G.claimed && !G.hud.talking && d2(p.x, p.z, gz.x, gz.z) < gz.r * gz.r) {
@@ -892,7 +898,7 @@ function boot(hot) {
   const pause = on => {
     if (on) {
       if (G.paused || G.state === 'title') return;
-      G.garage.show(false); G.shop.hide();
+      G.garage.show(false); G.shop.hide(); G.phone.hide();
       G.paused = true;
       toggleMap(false);
       $('storyLine').textContent = G.story.status();
@@ -910,7 +916,7 @@ function boot(hot) {
       G.sfx.resume();
     }
   };
-  G.input.onUnlock = () => { if (G.state !== 'title' && !G.paused && !G.mapOpen && !G.garageOpen && !G.settingsOpen && !G.busy) pause(true); };
+  G.input.onUnlock = () => { if (G.state !== 'title' && !G.paused && !G.mapOpen && !G.garageOpen && !G.settingsOpen && !G.busy && !G.phone.on) pause(true); };
   document.addEventListener('visibilitychange', () => { if (document.hidden && G.state !== 'title') pause(true); });
   const startBtn = $('startBtn');
   startBtn.addEventListener('click', () => {
@@ -1036,7 +1042,9 @@ function boot(hot) {
     G.missions.cancel();
     G.nav.waypoint = null;
     G.garage.show(false);
+    G.phone.hide(); G.phone.jobs.length = 0;
     for (const c of G.cars) if (c.kind === 'owned') c.kind = 'stolen';
+    for (const b of G.boats.slice()) if (b.own) G.fleet.remove(b);
     if (G.state !== 'title') {
       if (G.playerCar) G.pc.exit(true);
       G.pc.spawn(S.x, S.z, S.h);
@@ -1096,6 +1104,8 @@ function boot(hot) {
   delete G.save.garage.back;
   G.shop = new Shop(G);
   G.dealer = new Dealer(G, scene, W, q.shadows);
+  G.ach = ACH; G.ui = { map: toggleMap, settings: openSettings, pause };
+  G.phone = new Phone(G); G.fleet.own();
 
   const isTouchUI = () => document.body.classList.contains('touch');
   // 标题画面：用镜头平移把起点放到面板以外的可见区域中央，开始游戏后慢慢回正
@@ -1108,7 +1118,8 @@ function boot(hot) {
       const r = titlePanel.getBoundingClientRect();
       if (r.width < W * 0.8) tx = W / 2 - (r.right + W) / 2;
       else ty = H / 2 - Math.max(80, r.top) / 2;
-    } else if (G.shop.open) tx = -$('shop').getBoundingClientRect().right / 2;      // 价目单挡住左边：画面往右让
+    } else if (G.phone.on) tx = G.phone.reach / 2;      // 手机在右边：画面往左让
+    else if (G.shop.open) tx = -$('shop').getBoundingClientRect().right / 2;      // 价目单挡住左边：画面往右让
     const k = dt > 0 ? 1 - Math.exp(-2.5 * dt) : 1;
     voX += (tx - voX) * k; voY += (ty - voY) * k;
     if (Math.abs(voX) + Math.abs(voY) > 0.5) camera.setViewOffset(W, H, voX, voY, W, H);
@@ -1128,7 +1139,7 @@ function boot(hot) {
       else if (G.shop.open) G.shop.hide();
       else if (G.mapOpen) toggleMap(false);
       else if (G.state === 'play' || G.paused) pause(!G.paused);
-    } else if (st.map && G.state === 'play' && !G.paused && !G.garageOpen && !G.busy) toggleMap(!G.mapOpen);
+    } else if (st.map && G.state === 'play' && !G.paused && !G.garageOpen && !G.busy) { G.phone.hide(); toggleMap(!G.mapOpen); }
     const running = !G.paused && !G.mapOpen && !G.garageOpen;
     // 换电台（只在车里）
     if (st.radio && running && G.state === 'play' && G.playerCar) {

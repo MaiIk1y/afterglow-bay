@@ -9,6 +9,9 @@ export const FLOAT_Y = -0.6;    // 浮码头的面（比海面高 0.6 米）
 export const DECKS = [];
 // 泊位：船的中心、朝向、种类；a 哪个码头；mine = 留给玩家买的船
 export const BERTHS = [];
+// 玩家的船能停的空泊位：id、哪个码头 a、能停多长的船（min ~ max 米）、at(种类) 停进来以后船的中心和朝向
+export const SLIPS = [];
+export const boatLen = t => LEN[t];
 export const DOCK_LAMPS = [], DOCK_PILES = [], DOCK_SIGNS = [];
 // 码头上的东西：k 种类（crates 鱼筐、pots 蟹笼、net 渔网、drums 油桶、buoys 浮球、coil 缆绳、bench 长椅、power 岸电桩、gate 门架、hut 售票亭）
 export const DOCK_PROPS = [];
@@ -42,7 +45,10 @@ const WID = { jetski: 1.16, dinghy: 1.95, runabout: 2.44, gofast: 2.75, console:
         if ((i + (sd > 0 ? 1 : 0)) % 2 === 0) DOCK_PROPS.push(dir === 'x' ? { k: 'power', x: p, z: q0 - sd * 0.2, y: FLOAT_Y, ry: sd > 0 ? PI : 0 } : { k: 'power', x: q0 - sd * 0.2, z: p, y: FLOAT_Y, ry: sd > 0 ? -PI / 2 : PI / 2 });
         if (i === n) continue;
         for (const e of [-1, 1]) {
-          if (R() > full) continue;
+          if (R() > full) {
+            const at = t => { const m = p + sgn * G / 2 + e * (WID[t] / 2 + 0.68), q = q0 + sd * (1.1 + LEN[t] / 2); return dir === 'x' ? { x: m, z: q, h: sd > 0 ? 0 : PI } : { x: q, z: m, h: sd > 0 ? PI / 2 : -PI / 2 }; };
+            SLIPS.push({ id: `${a}${i}${sd > 0 ? 'r' : 'l'}${e > 0 ? 'b' : 'a'}`, a, min: 0, max: flen + 3.5, at }); continue;
+          }
           const T = types(i), t = pk(T), L = LEN[t], m = p + sgn * G / 2 + e * (WID[t] / 2 + 0.55 + R() * 0.25), q = q0 + sd * (0.95 + L / 2 + R() * 0.3);
           if (dir === 'x') berth(a, t, m, q, sd > 0 ? 0 : PI); else berth(a, t, q, m, sd > 0 ? PI / 2 : -PI / 2);
         }
@@ -59,7 +65,7 @@ const WID = { jetski: 1.16, dinghy: 1.95, runabout: 2.44, gofast: 2.75, console:
     deck(-214.4, z - 1.9, -95, z + 1.9, FLOAT_Y, 'float', 'x'); deck(-218.6, 134, -214.4, 266, FLOAT_Y, 'float', 'z');
     fingers('marina', 'x', z, 1.9, -103, 10, -1, 10, i => (i < 2 ? ['runabout', 'dinghy', 'jetski', 'runabout'] : i < 5 ? ['runabout', 'classic', 'console', 'gofast', 'sailer'] : ['sailer', 'sailer', 'console', 'gofast', 'sailer', 'classic']), 0.8);
     const X = t => -218.6 - 0.75 - LEN[t] / 2;
-    for (const [t, q, o] of [['superyacht', 142.5], ['superyacht', 157.5], ['cruiser', 169], ['cruiser', 175.6], ['superyacht', 187], ['cruiser', 198.5], ['cruiser', 205.1], ['cruiser', 211.7], ['superyacht', 224, { mine: 1 }], ['cruiser', 236.5, { mine: 1 }], ['cruiser', 243.5, { mine: 1 }], ['superyacht', 256, { mine: 1 }]]) berth('marina', t, X(t), q, -PI / 2, o);
+    for (const [t, q, o] of [['superyacht', 142.5], ['superyacht', 157.5], ['cruiser', 169], ['cruiser', 175.6], ['superyacht', 187], ['cruiser', 198.5], ['cruiser', 205.1], ['cruiser', 211.7], ['superyacht', 224, { mine: 1 }], ['cruiser', 236.5, { mine: 1 }], ['cruiser', 243.5, { mine: 1 }], ['superyacht', 256, { mine: 1 }]]) { berth('marina', t, X(t), q, -PI / 2, o); if (o) SLIPS.push({ id: 'marinaB' + q, a: 'marina', min: 14, max: LEN[t] + 0.5, at: k => ({ x: X(k), z: q, h: -PI / 2 }) }); }
     for (const b of BERTHS) if (b.a === 'marina' && b.x < -219) { const w = b.type === 'superyacht' ? 0.55 : 0.4, y1 = SEA_Y + (b.type === 'superyacht' ? 0.73 : 0.44) + 0.03; plank(-219.75, b.z - w, -218.5, b.z + w, y1, FLOAT_Y + 0.02, 'x'); }
     for (let x = -83.2; x <= -51; x += 6.44) for (const e of [-2.42, 2.42]) if (!(e > 0 && x > -64.5)) DOCK_PILES.push([x, z + e, 0.13, 'wood', 1.36]);
     // 售票亭：木栈桥边上搭出来的一块平台
@@ -80,7 +86,7 @@ const WID = { jetski: 1.16, dinghy: 1.95, runabout: 2.44, gofast: 2.75, console:
     for (let k = 0, x = -72.5 - i * 1.3; x > -121; x -= 3.4 + R() * 2.4, k++) { const e = (k + i) % 2 ? 1 : -1; if (DOCK_LAMPS.some(l => Math.abs(l[0] - x) < 1 && Math.abs(l[1] - z - e * 1.5) < 0.6)) continue; DOCK_PROPS.push({ k: kinds[(k * 2 + i * 4 + (R() < 0.3 ? 1 : 0)) % 9], x, z: z + e * 1.38, y, ry: (R() - 0.5) * 0.5 + (e > 0 ? PI : 0) }); }
     DOCK_SIGNS.push({ text: `${i + 1} 号渔码头`, sub: 'OLD HARBOUR · PIER ' + (i + 1), x: -64.4, y: 2.15, z: z - 3.4, w: 2.3, h: 0.62, ry: PI / 2, bg: '#1f5a5a', fg: '#f4f1ea' }); DOCK_PROPS.push({ k: 'post', x: -64.5, z: z - 3.4, y: 0, ry: PI / 2, w: 2.3, h: 1.84 });
     for (let k = 0; k < 3; k++) for (const sd of [-1, 1]) {
-      if (R() > 0.72) continue;
+      if (R() > 0.72) { SLIPS.push({ id: `fish${i}${k}${sd > 0 ? 'r' : 'l'}`, a: 'fish', min: 4, max: 15, at: t => ({ x: -81.5 - k * 16.6, z: z + sd * (2.5 + WID[t] / 2), h: PI / 2 }) }); continue; }
       const t = R() < 0.82 ? 'trawler' : pk(['sailer', 'dinghy', 'console']), x = -81.5 - k * 16.6 + (R() - 0.5) * 0.8;
       berth('fish', t, x, z + sd * (2 + 0.5 + WID[t] / 2), R() < 0.5 ? PI / 2 : -PI / 2);
     }
@@ -92,7 +98,7 @@ const WID = { jetski: 1.16, dinghy: 1.95, runabout: 2.44, gofast: 2.75, console:
     const x = 800;
     deck(x - 1.3, QZ - 0.6, x + 1.3, 1008, 0, 'gang', 'z', FLOAT_Y); deck(x - 1.9, 1008, x + 1.9, 1104, FLOAT_Y, 'float', 'z'); deck(x - 22, 1104, x + 22, 1108, FLOAT_Y, 'float', 'x');
     fingers('river', 'z', x, 1.9, 1016, 8, 1, 10, i => (i < 3 ? ['runabout', 'console', 'classic', 'dinghy'] : ['sailer', 'sailer', 'console', 'gofast', 'runabout', 'sailer']), 0.66);
-    for (const [t, q, o] of [['cruiser', 784], ['cruiser', 791], ['cruiser', 809, { mine: 1 }], ['cruiser', 816]]) { berth('river', t, q, 1108 + 0.75 + LEN[t] / 2, 0, o); plank(q - 0.4, 1107.9, q + 0.4, 1109.15, FLOAT_Y + 0.02, SEA_Y + 0.47, 'z'); }
+    for (const [t, q, o] of [['cruiser', 784], ['cruiser', 791], ['cruiser', 809, { mine: 1 }], ['cruiser', 816]]) { berth('river', t, q, 1108 + 0.75 + LEN[t] / 2, 0, o); if (o) SLIPS.push({ id: 'riverB' + q, a: 'river', min: 14, max: LEN[t] + 0.5, at: k => ({ x: q, z: 1108.75 + LEN[k] / 2, h: 0 }) }); plank(q - 0.4, 1107.9, q + 0.4, 1109.15, FLOAT_Y + 0.02, SEA_Y + 0.47, 'z'); }
     DOCK_SIGNS.push({ text: '河口码头', sub: 'RIVER MOUTH MARINA', x: x - 3.9, y: 2.25, z: QZ - 3.6, w: 2.9, h: 0.78, ry: PI, bg: '#14233d', fg: '#f4e9d0' }); DOCK_PROPS.push({ k: 'post', x: x - 3.9, z: QZ - 3.5, y: 0, ry: PI, w: 2.9, h: 1.86 });
     lamps('z', x, 1012, 1102, FLOAT_Y); for (let q = 1010; q < 1104; q += 13) DOCK_PILES.push([x - 1.8, q, 0.18, 'steel']);
     for (const e of [-21, -7, 7, 21]) DOCK_PILES.push([x + e, 1104.2, 0.2, 'steel']);
@@ -110,7 +116,7 @@ const WID = { jetski: 1.16, dinghy: 1.95, runabout: 2.44, gofast: 2.75, console:
     const z = 440;
     DOCK_SIGNS.push({ text: '摩托艇码头', sub: 'JET SKI DOCK', x: -54.9, y: 1.62, z: z - 2.9, w: 2.4, h: 0.68, ry: PI / 2, bg: '#e0641c', fg: '#ffffff' }); DOCK_PROPS.push({ k: 'post', x: -55, z: z - 2.9, y: -0.75, ry: PI / 2, w: 2.4, h: 2.03 });
     deck(-102, z - 1.6, -56.5, z + 1.6, FLOAT_Y, 'float', 'x');
-    for (let i = 0; i < 7; i++) for (const sd of [-1, 1]) if (R() < 0.8) berth('jet', 'jetski', -80 - i * 3.1, z + sd * (1.6 + 0.5 + 1.65), sd > 0 ? PI : 0);
+    for (let i = 0; i < 7; i++) for (const sd of [-1, 1]) if (R() < 0.8) berth('jet', 'jetski', -80 - i * 3.1, z + sd * (1.6 + 0.5 + 1.65), sd > 0 ? PI : 0); else SLIPS.push({ id: `jet${i}${sd > 0 ? 'r' : 'l'}`, a: 'jet', min: 0, max: 3.6, at: () => ({ x: -80 - i * 3.1, z: z + sd * 3.75, h: sd > 0 ? PI : 0 }) });
     for (let x = -100; x < -70; x += 9) DOCK_PILES.push([x, z - 1.5, 0.16, 'steel']);
     lamps('x', z, -62, -100, FLOAT_Y, 18);
   }
