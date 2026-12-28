@@ -342,5 +342,5 @@ def one(name, out, npy, spp):
     print(name, '面 %d → %d，陈列 %d → %d，三角形 %d + %d，光照图 %d×%d，%d KB，%.0f 秒' % (len(Q), sum(q['vis'] for q in Q), len(dq), sum(q['vis'] for q in dq), meta['r']['ni'] // 3, meta['d']['ni'] // 3, LW, lh, os.path.getsize(p) // 1024, time.time() - t0), flush=True)
 
 if __name__ == '__main__':
-    out, npy = sys.argv[1:3]; spp = int(sys.argv[3]) if len(sys.argv) > 3 else 128; os.makedirs(out, exist_ok=True); slim()
+    out, npy = sys.argv[1:3]; spp = int(sys.argv[3]) if len(sys.argv) > 3 else 128; os.makedirs(out, exist_ok=True); slim(); WIDE = True; DENOISE = clean; CLAMP = 5      # 小灯泡的反射会留下一颗颗亮点：压住过亮的，再把孤立的点剔掉
     for n in sys.argv[4:] or list(rooms.SPOT): one(n, out, npy, spp)
