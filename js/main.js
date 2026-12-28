@@ -1207,7 +1207,7 @@ function boot(hot) {
       at(-12, v.end + 6, 0, v.end - 12); at(8, -12, 0, 8);
     }
     V.push([24, 3, 238, 42, 3, 218]);      // 名车馆门口
-    renderer.setViewport(0, 0, 64, 36); G.rooms.warm(true); G.fleet.warm(true); G.dealer.warm(true);
+    renderer.setViewport(0, 0, 64, 36); G.rooms.warm(true); G.fleet.warm(true); G.dealer.warm(true); G.people.warm(true);
     G.shark.mesh.visible = true; G.shark.mesh.position.set(-90, 1, 270);
     for (const [x, y, z, lx, ly, lz] of V) {
       camera.position.set(x, y, z); camera.lookAt(lx, ly, lz);
@@ -1218,7 +1218,7 @@ function boot(hot) {
       cullChunks(camera.position, scene.fog.far);
       renderer.render(scene, camera);
     }
-    renderer.setViewport(0, 0, innerWidth, innerHeight); G.rooms.warm(false); G.fleet.warm(false); G.dealer.warm(false);
+    renderer.setViewport(0, 0, innerWidth, innerHeight); G.rooms.warm(false); G.fleet.warm(false); G.dealer.warm(false); G.people.warm(false);
     camera.position.copy(p0); camera.quaternion.copy(q0);
     G.shark.reset();
     G.focus.x = f0.x; G.focus.z = f0.z; applySky();

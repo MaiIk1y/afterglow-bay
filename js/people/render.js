@@ -288,6 +288,8 @@ export class People {
     for (let i = max - 1; i >= 0; i--) this.free.push(i);
     this.fr = new T.Frustum(); this.pm = new T.Matrix4(); this.sp = new T.Sphere(); this.t = 0;
   }
+  // 载入时预热：头发、帽子这些材质连同投影用的先编译好
+  warm(on) { for (const m of this.meshes) m.visible = on; }
   alloc(ch) {
     if (ch.slot >= 0) return true;
     if (!this.free.length) return false;
