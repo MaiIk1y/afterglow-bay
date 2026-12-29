@@ -13,9 +13,9 @@ const OLIVE = 0x4c5640, BLACK = 0x1a1a1c, WHITE = 0xf2f2ee, DARK = 0x26272b;
 const UNIFORM = {
   store: { m: 'm_tee', f: 'f_tee' }, cafe: { m: 'm_tee', f: 'f_tee' }, noodle: { m: 'm_tee', f: 'f_tee' }, bakery: { m: 'm_tee', f: 'f_blouse', c: WHITE }, laundry: { m: 'm_tee', f: 'f_tee' }, gadgets: { m: 'm_hoodie', f: 'f_tee' },
   boutique: { m: 'm_suit', f: 'f_blouse', c: BLACK }, books: { m: 'm_shirt', f: 'f_skirt', free: 1 }, salon: { m: 'm_tee', f: 'f_tee', c: BLACK }, pharmacy: { m: 'm_shirt', f: 'f_blouse', c: WHITE }, florist: { m: 'm_shirt', f: 'f_dress', free: 1 },
-  agency: { m: 'm_suit', f: 'f_blouse', free: 1 }, dealer: { m: 'm_suit', f: 'f_blouse', c: BLACK }, gunshop: { m: 'm_shirt', m2: 'm_jacket', c: OLIVE, pat: 'plaid', accent: BLACK },
+  agency: { m: 'm_suit', f: 'f_blouse', free: 1 }, bar: { m: 'm_shirt', f: 'f_blouse', c: BLACK }, dealer: { m: 'm_suit', f: 'f_blouse', c: BLACK }, gunshop: { m: 'm_shirt', m2: 'm_jacket', c: OLIVE, pat: 'plaid', accent: BLACK },
 };
-const TILL = { store: [120, 320], cafe: [80, 220], noodle: [90, 260], boutique: [260, 640], books: [60, 180], salon: [90, 240], laundry: [40, 130], pharmacy: [160, 380], gadgets: [220, 520], bakery: [70, 200], florist: [70, 190], agency: [60, 160], gunshop: [520, 1200], dealer: [900, 2600] };
+const TILL = { store: [120, 320], cafe: [80, 220], noodle: [90, 260], boutique: [260, 640], books: [60, 180], salon: [90, 240], laundry: [40, 130], pharmacy: [160, 380], gadgets: [220, 520], bakery: [70, 200], florist: [70, 190], agency: [60, 160], gunshop: [520, 1200], bar: [180, 460], dealer: [900, 2600] };
 const SCARED = ['别、别开枪！', '好好好，你别激动！', '我只是个看店的！', '有话好好说！'], GIVE = ['都给你，都给你！', '就这么多了，真的！', '拿了就走吧……'], EMPTY = ['已经被你拿空了……', '一分钱都没了，真的！'];
 const lum = c => (c >> 16 & 255) * 0.3 + (c >> 8 & 255) * 0.59 + (c & 255) * 0.11;
 
@@ -45,8 +45,8 @@ export class Staff {
       ch.state = 'idle'; ch.shop = o; ch.fear = 0; ch.give = 0; ch.waveT = 0;
       if (G.people.alloc(ch)) { G.chars.push(ch); S.staff.push(ch); }
     }
-    // 顾客：晚上只有便利店、吃饭喝酒的地方有人
-    const t = G.time % 24, late = t < 8 || t > 21, n = o.guests && o.guests.until > G.clock ? o.guests.n : late && !['store', 'noodle', 'cafe'].includes(o.key) ? 0 : pick([0, 1, 1, 2]);
+    // 顾客：晚上只有便利店、吃饭喝酒的地方有人；酒馆天黑以后才热闹
+    const t = G.time % 24, late = t < 8 || t > 21, n = o.guests && o.guests.until > G.clock ? o.guests.n : o.key === 'bar' ? pick(t < 4 || t > 17.5 ? [1, 2, 3, 3] : [0, 0, 1]) : late && !['store', 'noodle', 'cafe'].includes(o.key) ? 0 : pick([0, 1, 1, 2]);
     o.guests = { n, until: G.clock + 90 };
     for (const q of o.stand.slice(0, n)) {
       const p = { x: 0, z: 0 }; [p.x, p.z] = toWorld(o, q[0], q[1]);

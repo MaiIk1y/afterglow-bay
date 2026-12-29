@@ -277,11 +277,11 @@ export const priceOf = (G, it) => (it.free && it.free(G) ? 0 : Math.max(it.p ? 1
 // 店员说的话
 const HI = {
   dealer: ['欢迎光临，随便看，随便摸。', '您来了，转盘上那台刚擦过。', '喜欢哪台？钥匙都在我这儿。'],
-  gunshop: ['看可以，别乱碰。', '生面孔？钱是熟的就行。', '需要点什么，自己看墙上。'], cafe: ['欢迎，今天的豆子不错。', '坐里面还是带走？'], noodle: ['里面坐！', '几位？随便坐。'],
+  gunshop: ['看可以，别乱碰。', '生面孔？钱是熟的就行。', '需要点什么，自己看墙上。'], cafe: ['欢迎，今天的豆子不错。', '坐里面还是带走？'], noodle: ['里面坐！', '几位？随便坐。'], bar: ['随便坐，吧台有位子。', '今天这桶刚开。', '点唱机要硬币，我这儿能换。'],
   store: ['欢迎光临。', '随便看，冰柜在里面。'], boutique: ['欢迎，新款都在那边。', '喜欢可以试穿。'], books: ['慢慢看，不催你。', '要找什么书？'], salon: ['来啦，坐这边。', '想换个发型？'],
   laundry: ['三号机器坏了，用别的。', '洗衣粉在桌上。'], pharmacy: ['哪里不舒服？', '您好，买点什么？'], gadgets: ['有什么能帮你的？', '这批货刚到。'], bakery: ['刚出炉的！', '早上好……哦，都这个点了。'],
   florist: ['欢迎，送人还是自己养？', '小心别碰倒花桶。'], agency: ['请坐，想看点什么？', '您好，欢迎咨询。'],
 };
 export const hello = o => pick(HI[o.key] || HI.store);
-const ASK = { gunshop: '看上哪把了？', cafe: '喝点什么？', noodle: '吃点什么？', store: '要点什么？', boutique: '想试哪件？试穿不要钱。', books: '找哪一本？', salon: '今天想怎么弄？', laundry: '洗哪一种？', pharmacy: '要什么药？', gadgets: '想看看哪个？', bakery: '要哪个？都是今天做的。', florist: '想要什么花？', agency: '想去哪儿？' };
+const ASK = { gunshop: '看上哪把了？', cafe: '喝点什么？', noodle: '吃点什么？', bar: '喝点什么？', store: '要点什么？', boutique: '想试哪件？试穿不要钱。', books: '找哪一本？', salon: '今天想怎么弄？', laundry: '洗哪一种？', pharmacy: '要什么药？', gadgets: '想看看哪个？', bakery: '要哪个？都是今天做的。', florist: '想要什么花？', agency: '想去哪儿？' };
 export const ask = o => (/房产/.test(o.name) ? '想买什么样的房子？' : /鞋/.test(o.name) ? '你穿多大的？' : ASK[o.key] || ASK.store);

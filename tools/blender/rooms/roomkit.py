@@ -11,13 +11,14 @@ def lin(c):
 def mul(c, k): return tuple(min(1.0, x * k) for x in lin(c))
 def mix(a, b, t): a, b = lin(a), lin(b); return tuple(a[i] + (b[i] - a[i]) * t for i in range(3))
 
+MORTAR = [0x9a9288]      # 砖缝的颜色；深色的砖缝也要深，js/rooms.js 里按砖的亮度自动压暗
 PATTERN = {'plank', 'panelw', 'brick', 'subway', 'tile', 'bigtile', 'marble', 'plaster'}
 BOXF = [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
 
 class Kit:
     def __init__(s, seed=1):
         s.R = random.Random(seed); s.g = {}; s.T = [np.eye(4)]; s.lights = []
-        s.comps = []; s.grp = None; s.ng = 0; s.W = 6.6      # comps：一件一件记下来的零件，mesh.py 导出能走进去的真模型时用
+        MORTAR[0] = 0x9a9288; s.comps = []; s.grp = None; s.ng = 0; s.W = 6.6      # comps：一件一件记下来的零件，mesh.py 导出能走进去的真模型时用
     @contextlib.contextmanager
     def at(s, x=0, y=0, z=0, rz=0, sc=1):
         c, n = math.cos(math.radians(rz)), math.sin(math.radians(rz))
@@ -241,6 +242,42 @@ def rod(s, p, q, r, c, cls='m', n=8):
     with s.group((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, item=True): return _rod(s, p, q, r, c, cls, n)
 Kit.rod = rod
 
+# —— 酒馆用的零件（房间和橱窗都用） ——
+BRASS, OXBLOOD, MINT, PINK, AMBER = 0xb8924a, 0x581b20, 0x18ff8c, 0xff2068, 0xff9a30
+LIQUOR = [0x7a3a10, 0x8a4c16, 0x5a240a, 0x1a3220, 0x274c2c, 0x64787c, 0x7a8886, 0x661618, 0x9a6820, 0x1a3472, 0x24130e, 0xa07c3c, 0x4a1a30, 0x1a3220]
+def tube(k, P, y, r, c, glow=0.15, close=False, sub=5):      # 弯成一条线的霓虹灯管：P 是 (x, z) 的点，中间顺滑地弯过去
+    P = [np.array(p, float) for p in P]; n = len(P); L = []
+    at = (lambda i: P[i % n]) if close else (lambda i: P[max(0, min(n - 1, i))])
+    for i in range(n if close else n - 1):
+        a, b, c_, d = at(i - 1), at(i), at(i + 1), at(i + 2)
+        for j in range(sub): t = j / sub; L.append(0.5 * (2 * b + (c_ - a) * t + (2 * a - 5 * b + 4 * c_ - d) * t * t + (3 * b - a - 3 * c_ + d) * t ** 3))
+    L.append(at(0) if close else P[-1])
+    for a, b in zip(L, L[1:]):
+        if np.hypot(*(b - a)) > 1e-4: k.rod((a[0], y, a[1]), (b[0], y, b[1]), r, c, 'e%g' % glow, 6)
+def liquor(k, x, y, z, h=0.3, q=None, c=None):      # 一瓶酒：瓶身、瓶肩、瓶颈、瓶盖、酒标
+    R = k.R; q = R.randrange(4) if q is None else q; c = c or mul(k.pal(LIQUOR), R.uniform(0.8, 1.15)); lab = k.pal([0xefe6d2, 0xefe6d2, 0x17130f, 0xd8c8a0, 0x7a2a20, 0x23402f]); cap = k.pal([0x17130f, BRASS, 0x7a1a1c, 0xd8d8d4])
+    with k.group(x, y, item=True):
+        if q == 3:      # 方瓶
+            w = 0.038; k.box(x - w, x + w, y - w, y + w, z, z + h * 0.58, c, 'g'); k.cyl(x, y, z + h * 0.58, z + h * 0.68, 0.034, c, 'g', 8, 0.014); k.box(x - w * 0.86, x + w * 0.86, y - w - 0.002, y - w, z + h * 0.14, z + h * 0.44, lab)
+        else:
+            r, b, s = ((0.038, 0.6, 0.76), (0.052, 0.44, 0.62), (0.034, 0.56, 0.8))[q]
+            k.cyl(x, y, z, z + h * b, r, c, 'g', 10); k.cyl(x, y, z + h * b, z + h * s, r, c, 'g', 10, 0.014); k.cyl(x, y, z + h * b * 0.22, z + h * b * 0.76, r + 0.0015, lab, 'm', 10)
+        k.cyl(x, y, z + h * (0.68 if q == 3 else s), z + h * 0.93, 0.013, c, 'g', 6); k.cyl(x, y, z + h * 0.9, z + h, 0.016, cap, 's' if cap == BRASS else 'g', 6)
+def mug(k, x, y, z, full=1.0, a=0.0):      # 一扎啤酒
+    with k.group(x, y, item=True):
+        k.cyl(x, y, z, z + 0.012, 0.043, 0xc8d4d4, 'g', 10); k.cyl(x, y, z + 0.012, z + 0.012 + 0.1 * full, 0.04, 0xc8801c, 'g', 10); k.cyl(x, y, z + 0.012 + 0.1 * full, z + 0.036 + 0.1 * full, 0.043, 0xf6efdc, 'm', 10)
+        P = [(x + math.cos(a) * d, y + math.sin(a) * d, z + e) for d, e in ((0.04, 0.03), (0.075, 0.04), (0.078, 0.085), (0.04, 0.1))]
+        for p, q in zip(P, P[1:]): k.rod(p, q, 0.006, 0xc8d4d4, 'g')
+def cask(k, x, y, z, r, l, tap=True):      # 横躺的小木桶（桶底朝 −y），带木架和龙头
+    for a, b, p, q in ((0, 0.3, 0.84, 0.98), (0.3, 0.7, 0.98, 0.98), (0.7, 1, 0.98, 0.84)):
+        A = [(x + r * p * math.cos(6.2832 * i / 18), y + l * a, z + r * p * math.sin(6.2832 * i / 18)) for i in range(18)]; B = [(x + r * q * math.cos(6.2832 * i / 18), y + l * b, z + r * q * math.sin(6.2832 * i / 18)) for i in range(18)]
+        k.add(A + B, [(i, (i + 1) % 18, 18 + (i + 1) % 18, 18 + i) for i in range(18)], 0x8a5a32, 'w')
+    k.disc(x, y + 0.012, z, r * 0.8, 0x7a4c2a, 'w', 0.02, 18)
+    for a, q in ((0.04, 0.88), (0.27, 0.985), (0.7, 0.985), (0.93, 0.88)):
+        A = [(x + r * (q + e) * math.cos(6.2832 * i / 18), y + l * a + d, z + r * (q + e) * math.sin(6.2832 * i / 18)) for d, e in ((0, 0.02), (0.028, 0.02), (0, -0.03), (0.028, -0.03)) for i in range(18)]
+        k.add(A, [(i, (i + 1) % 18, 18 + (i + 1) % 18, 18 + i) for i in range(18)] + [(36 + i, 36 + (i + 1) % 18, (i + 1) % 18, i) for i in range(18)] + [(18 + i, 18 + (i + 1) % 18, 54 + (i + 1) % 18, 54 + i) for i in range(18)], 0x3a3634, 's')
+    if tap: k.rod((x, y + 0.02, z - r * 0.5), (x, y - 0.09, z - r * 0.5), 0.013, BRASS, 's', 8); k.rod((x, y - 0.075, z - r * 0.5), (x, y - 0.075, z - r * 0.5 - 0.05), 0.011, BRASS, 's', 8); k.box(x - 0.028, x + 0.028, y - 0.062, y - 0.05, z - r * 0.5 + 0.01, z - r * 0.5 + 0.045, BRASS, 's')
+
 PACK = [0xd23b2e, 0xe8a02a, 0xf2d24a, 0x3f8a4a, 0x2f63a8, 0xf4f2ec, 0xf4f2ec, 0xe9e2d2, 0x7a3a86, 0xd86a9a, 0x1f2f55, 0x8a5a34, 0xc8d2da, 0x57a8b8]
 DRINK = [0x8a1f1a, 0x2f6a2a, 0xd88a1f, 0xe8e6de, 0x274a86, 0x3a2416, 0xc8d8d2, 0x8fbf3a, 0xb8c8e0]
 BOOK = [0x6a2a24, 0x2a3a5a, 0xb89a6a, 0x3a5a42, 0xe8e0cc, 0x8a3a2a, 0x222428, 0xc88a3a, 0x5a6a7a, 0xd8d2c4, 0x4a2a4a, 0x9a4a3a]
@@ -274,7 +311,7 @@ def material(cls):
         g = N.new('ShaderNodeNewGeometry'); out = times(src, ramp(noise(3, 40, 5, g.outputs['Position']), 0.7, 1.2)); rough = 0.4
     elif cls == 'plank': out = times(brick(1.4, 0.13, 0.37, 0.004, 0.72, 0x2a1a10), ramp(noise(2, 34, 5), 0.78, 1.18)); rough = 0.35
     elif cls == 'panelw': out = times(brick(0.16, 9.0, 0.0, 0.004, 0.86, 0x2a1a10), ramp(noise(30, 1.6, 5), 0.78, 1.16)); rough = 0.5
-    elif cls == 'brick': out = times(brick(0.24, 0.076, 0.5, 0.009, 0.7, 0x9a9288), ramp(noise(5, 5), 0.8, 1.15)); rough = 0.85
+    elif cls == 'brick': out = times(brick(0.24, 0.076, 0.5, 0.009, 0.7, MORTAR[0]), ramp(noise(5, 5), 0.8, 1.15)); rough = 0.85
     elif cls == 'subway': out = brick(0.2, 0.1, 0.5, 0.004, 0.96, 0xb0b0aa); rough = 0.12
     elif cls == 'tile': out = brick(0.45, 0.45, 0.0, 0.005, 0.95, 0x8a8a86); rough = 0.2
     elif cls == 'bigtile': out = times(brick(0.9, 0.9, 0.0, 0.004, 0.94, 0x77757a), ramp(noise(2.2, 2.2, 8), 0.88, 1.1)); rough = 0.12

@@ -11,7 +11,7 @@ import { clamp, damp, d2 } from './util.js';
 const T = window.THREE;
 
 const ON = 15, OFF = 21, SLOTS = 4, W0 = 6.6, LMAX = 16;
-const CELL = k => k === 26 ? [0, 3280] : [(k % 3) * 1024, Math.floor(k / 3) * 512];
+const CELL = k => k >= 26 ? [(k - 26) * 1024, 3280] : [(k % 3) * 1024, Math.floor(k / 3) * 512];
 
 // ---------- 房间的着色器 ----------
 // 十几种表面：木板、砖、瓷砖、大理石……按米画花纹。名车馆的大厅也用这一套（q 平面坐标、a 一个像素多大、k 哪一种，改 c 和 rough）
@@ -33,7 +33,7 @@ export const SURF = `  #define FADE(f) clamp(1.5 - a * (f) * 1.6, 0.0, 1.0)
   else if (k < 4.5) { c *= ramp_(grain(q * vec2(3.0, 40.0)), 0.7, 1.2, FADE(40.0)); rough = 0.4; }
   else if (k < 5.5) { vec2 b = brick(q, vec2(1.4, 0.13), 0.37, 0.004, a); c = mix(c * mix(1.0, 0.72, b.y) * ramp_(grain(q * vec2(2.0, 34.0) + b.y * 9.0), 0.78, 1.18, FADE(34.0)), vec3(0.023, 0.010, 0.005), b.x); rough = 0.35; }
   else if (k < 6.5) { vec2 b = brick(q, vec2(0.16, 9.0), 0.0, 0.004, a); c = mix(c * mix(1.0, 0.86, b.y) * ramp_(grain(q * vec2(30.0, 1.6) + b.y * 9.0), 0.78, 1.16, FADE(30.0)), vec3(0.023, 0.010, 0.005), b.x); rough = 0.5; }
-  else if (k < 7.5) { vec2 b = brick(q, vec2(0.24, 0.076), 0.5, 0.009, a); c = mix(c * mix(1.0, 0.7, b.y) * ramp_(grain(q * 5.0), 0.8, 1.15, 1.0), vec3(0.32, 0.29, 0.25), b.x); rough = 0.85; }
+  else if (k < 7.5) { vec2 b = brick(q, vec2(0.24, 0.076), 0.5, 0.009, a); c = mix(c * mix(1.0, 0.7, b.y) * ramp_(grain(q * 5.0), 0.8, 1.15, 1.0), vec3(0.32, 0.29, 0.25) * min(1.0, dot(c, vec3(0.2126, 0.7152, 0.0722)) * 7.0), b.x); rough = 0.85; }
   else if (k < 8.5) { vec2 b = brick(q, vec2(0.2, 0.1), 0.5, 0.004, a); c = mix(c * mix(1.0, 0.96, b.y), vec3(0.434, 0.434, 0.402), b.x); rough = 0.12; }
   else if (k < 9.5) { vec2 b = brick(q, vec2(0.45), 0.0, 0.005, a); c = mix(c * mix(1.0, 0.95, b.y), vec3(0.254, 0.254, 0.238), b.x); rough = 0.2; }
   else if (k < 10.5) { vec2 b = brick(q, vec2(0.9), 0.0, 0.004, a); c = mix(c * mix(1.0, 0.94, b.y), vec3(0.184, 0.178, 0.195), b.x) * ramp_(grain(q * 2.2), 0.88, 1.1, 1.0); rough = 0.12; }
@@ -192,7 +192,7 @@ function frontGeo(m, s, K) {
   return g;
 }
 const srgb = v => { v /= 255; return v < 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
-const WALLC = { boutique: 0xe6e0d6, cafe: 0xd8cdb8, noodle: 0xd8c4a0, books: 0x6a4a30, gunshop: 0x6a5440, salon: 0xe2ddd4, florist: 0xdfe4d8 };
+const WALLC = { boutique: 0xe6e0d6, cafe: 0xd8cdb8, noodle: 0xd8c4a0, books: 0x6a4a30, gunshop: 0x6a5440, bar: 0x16302a, salon: 0xe2ddd4, florist: 0xdfe4d8 };
 
 export class Rooms {
   constructor(G, scene, W) {
@@ -296,7 +296,7 @@ export class Rooms {
     u.uS.value = s; u.uLm.value = K.lm; u.uLmS.value.set(m.lm[0], m.lm[1]); u.uCell.value.set(cx, cy); u.uSz.value.set(o.sw, o.H, o.D); u.uAx.value.set(o.ax, o.az, o.nx, o.nz);
     u.uCut.value.set(o.d0, o.d1, 0.86, 0); u.uWin.value.set(o.w0 + 0.03, o.w1 - 0.03, Math.max(0.02, o.hr), o.s.awn ? 2.55 : 2.97); u.uAwn.value = o.s.awn ? 1.05 : 0;
     // 碰撞：家具、两边的橱窗
-    o.sol = m.solid.filter(q => !gone.includes(q)).map(mid);
+    o.gone = gone; o.sol = m.solid.filter(q => !gone.includes(q)).map(mid);
     o.sol.push({ X0: -0.5, X1: o.d0 + 0.03, Y0: 0, Y1: 0.86, Z0: 0, Z1: 3.4, door: true }, { X0: o.d1 - 0.03, X1: o.sw + 0.5, Y0: 0, Y1: 0.86, Z0: 0, Z1: 3.4, door: true });
     for (const q of m.dsolid) { const z = mid(q); if (z.X1 < o.d0 || z.X0 > o.d1) { z.glass = true; o.sol.push(z); } }
     this.light(S, o, m);

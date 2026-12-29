@@ -131,6 +131,7 @@ export class Shop {
     if (o && o.serve && !o.hall) {
       const [X, Y] = toLocal(o, p.x, p.z);
       if (hypot(X - o.serve[0], Y - o.serve[1]) < 1.45) { this.counter(o, ctl); return; }
+      if (o.key === 'bar' && G.juke.serve(o, X, Y, ctl)) return;
     }
     this.gift(ctl); this.fix(ctl);
   }

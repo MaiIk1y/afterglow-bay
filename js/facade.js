@@ -4,7 +4,7 @@
 // 窗玻璃后面的房间：一张用 Blender 渲好的内景图集（js/models/rooms.webp，做法见 tools/blender/rooms）。
 // 顺着视线算出打在盒子形房间的哪一点，再按渲染时那台相机的投影反查贴图：换个角度看会有纵深。
 // p：这点在房间正面上的位置（米，左下角为原点）；sz：房间正面的宽和高；V：视线方向；aT：墙面上 along 增大的方向；
-// wn：墙面朝外的法线；lc、lit：灯的颜色和亮度；amb：白天的天光；id：0–11 店铺，12–15 办公室，16–17 大堂，18–25 住家，26 枪店；seed 决定左右翻不翻
+// wn：墙面朝外的法线；lc、lit：灯的颜色和亮度；amb：白天的天光；id：0–11 店铺，12–15 办公室，16–17 大堂，18–25 住家，26 枪店，27 酒馆；seed 决定左右翻不翻
 export const INTERIOR = `
 uniform sampler2D uRooms; uniform sampler2D uShop; uniform sampler2D uSign; uniform float uKit;
 // 和 js/shops.js 的 uh 一模一样
@@ -36,7 +36,7 @@ float roomPx = 0.006;      // 这个像素盖住墙面多少米（决定用哪�
 vec2 roomDoor = vec2(9.0);      // 店门在 p.x 的哪一段：门后面不摆橱窗陈列
 vec3 interior(vec2 p, vec2 sz, float seed, vec3 V, vec3 aT, vec3 wn, vec3 lc, float lit, vec3 amb, float id){
   vec4 cell; vec3 cam; float D; bool shop_ = id < 11.5 || id > 25.5, flip_ = fract(seed * 5.71) > 0.5;
-  if (id > 25.5) { cell = vec4(0.0, 3280.0, 1024.0, 512.0); cam = vec3(0.5, 0.456, 7.0); D = 5.5; }
+  if (id > 25.5) { cell = vec4((id - 26.0) * 1024.0, 3280.0, 1024.0, 512.0); cam = vec3(0.5, 0.456, 7.0); D = 5.5; }
   else if (id < 11.5) { cell = vec4(mod(id, 3.0) * 1024.0, floor(id / 3.0) * 512.0, 1024.0, 512.0); cam = vec3(0.5, 0.456, 7.0); D = 5.5; }
   else if (id < 17.5) { cell = vec4((id - 12.0) * 512.0, 2048.0, 512.0, 256.0); cam = id < 15.5 ? vec3(0.5, 0.233, 8.0) : vec3(0.5, 0.34, 10.0); D = id < 15.5 ? 7.0 : 9.0; }
   else { cell = vec4((id - 18.0) * 384.0, 2304.0, 384.0, 256.0); cam = vec3(0.5, 0.3, 5.0); D = 4.0; }
@@ -60,7 +60,7 @@ vec3 interior(vec2 p, vec2 sz, float seed, vec3 V, vec3 aT, vec3 wn, vec3 lc, fl
     float el = min(log2(max(roomPx * 768.0 / sz.x, 1.0)), 5.0), ex = e.x * sz.x;
     vec2 em = (0.5 * exp2(el) + 0.5) / vec2(768.0, 240.0);
     if (flip_) e.x = 1.0 - e.x;
-    vec4 w = textureLod(uRooms, ((id > 25.5 ? vec2(0.0, 3792.0) : vec2(mod(id, 4.0) * 768.0, 2560.0 + floor(id / 4.0) * 240.0)) + vec2(clamp(e.x, em.x, 1.0 - em.x), 1.0 - clamp(e.y, em.y, 1.0 - em.y)) * vec2(768.0, 240.0)) / vec2(3072.0, 4032.0), el);
+    vec4 w = textureLod(uRooms, ((id > 25.5 ? vec2((id - 26.0) * 768.0, 3792.0) : vec2(mod(id, 4.0) * 768.0, 2560.0 + floor(id / 4.0) * 240.0)) + vec2(clamp(e.x, em.x, 1.0 - em.x), 1.0 - clamp(e.y, em.y, 1.0 - em.y)) * vec2(768.0, 240.0)) / vec2(3072.0, 4032.0), el);
     float wa_ = w.a;      // 贴图是预乘过透明度的
     w.a *= step(e.y, 1.0) * (1.0 - step(roomDoor.x, ex) * step(ex, roomDoor.y));
     vec3 wc = clamp(w.rgb / max(wa_, 0.02), 0.0, 1.0);

@@ -13,6 +13,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from roomkit import *
 import roomkit as rk, rooms, displays
+from mood import mood
 from mathutils.bvhtree import BVHTree
 from mathutils import Vector
 
@@ -82,7 +83,7 @@ def visible(Q, eyes, most=44):
     for q in Q: V.extend(map(tuple, q['P'])); F.append(tuple(range(n, n + len(q['P'])))); n += len(q['P'])
     T = BVHTree.FromPolygons(V, F); E = np.array(eyes); keep = []; rng = np.random.default_rng(1)
     for q in Q:
-        P, nn = q['P'], q['n']; m = P.mean(0); S = [m] + [m + (p - m) * 0.86 for p in P[:: max(1, len(P) // 4)]]
+        P, nn = q['P'], q['n']; m = P.mean(0); S = [m] + [m + (p - m) * f for f in (0.86, 0.985) for p in P[:: max(1, len(P) // 4)]]      # 0.985：只露出一圈窄边的画框、门框
         L = np.linalg.norm(P - m, axis=1).max()
         if L > 0.6: a, b = P[1] - P[0], P[-1] - P[0]; S += [P[0] + a * u + b * v for u in (0.15, 0.4, 0.65, 0.9) for v in (0.15, 0.5, 0.85)]
         ok = False
@@ -311,7 +312,7 @@ def one(name, out, npy, spp):
                 n = np.zeros(3); n[ax] = sg; u = np.roll(np.abs(n), 1); w = np.cross(n, u); P = np.array([c + n * r + (-u - w) * r, c + n * r + (u - w) * r, c + n * r + (u + w) * r, c + n * r + (-u + w) * r])
                 pr.append(dict(P=P, n=n, c=(0.5, 0.5, 0.5), cls=0, glow=0, uv=None, g=pg, vis=True, s=-1))
     A = bake(Q + pr, k, spp, ((0.75, 0.87, 1), 0.25)); corners([q for q in Q if q['vis'] and q['cls'] != 16])
-    a = np.load(os.path.join(npy, name + '.npy')).astype(np.float32); scale = float(0.34 / (np.median(a.mean(2)) * 0.6 + a.mean() * 0.4))
+    a = np.load(os.path.join(npy, name + '.npy')).astype(np.float32); scale = float(mood(name) / (np.median(a.mean(2)) * 0.6 + a.mean() * 0.4))
     probe = [[round(float(v) * scale, 3) for v in q['tex'].mean((0, 1))] for q in pr]
     # 橱窗陈列：自己一套灯
     dq, dk = [], None
@@ -323,7 +324,7 @@ def one(name, out, npy, spp):
         v = visible(dq, [(x, y, z) for x in np.arange(-1, 7.7, 0.9) for y in (-3, -0.9, 1.6, 3.2) for z in (0.9, 1.7, 2.3)])
         for q, a in zip(dq, v): q['vis'] = bool(a)
         bake(dq, dk, spp, ((0.9, 0.93, 1), 0.45)); corners([q for q in dq if q['vis'] and q['cls'] != 16])
-    ds = 0.85 if name in ('bakery', 'cafe', 'noodle', 'books', 'florist', 'gunshop') else 0.62
+    ds = 0.85 if name in ('bakery', 'cafe', 'noodle', 'books', 'florist', 'gunshop', 'bar') else 0.62
     # 大面的光照图：重新拼紧
     BB = [(q, scale) for q in Q if q['vis'] and q['cls'] != 16 and q['big']] + [(q, ds) for q in dq if q['vis'] and q['cls'] != 16 and q['big']]
     LW = 256; wall = dict(nm=(4, 4)); lh = pack([q for q, _ in BB] + [wall], LW); lm = np.zeros((lh, LW, 3), np.uint8)

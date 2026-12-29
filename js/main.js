@@ -9,6 +9,7 @@ import { Traffic } from './ai.js';
 import { FX } from './fx.js';
 import { Sfx, VOL_DEFAULT } from './audio.js';
 import { Radio, STATIONS } from './radio.js';
+import { Jukebox } from './jukebox.js';
 import { Weather } from './weather.js';
 import { Garage } from './garage.js';
 import { Estate } from './homes.js';
@@ -249,7 +250,7 @@ function boot(hot) {
   G.weather = new Weather(G, qName);
   G.weather.setMode(save.weather);
   if (save.weather !== 'auto') G.weather.force(save.weather);
-  G.radio = new Radio(G.sfx);
+  G.radio = new Radio(G.sfx); G.juke = new Jukebox(G);
   G.radio.unlock(save.bag.rec);
   G.radio.station = save.radio;
   G.radio.onSong = (i, title) => { if (G.playerCar && i >= 0) G.hud.radio(STATIONS[i].name, title); };
@@ -887,7 +888,7 @@ function boot(hot) {
       sea: clamp(1 - Math.min(Math.abs(cp.x + 66), Math.abs(cp.z - 996), Math.abs(cp.z + 915), Math.abs(cp.x - 1850)) / 130, 0, 1) || (offshore(cp.x, cp.z) > 0 ? 0.8 : 0),
     });
     // 电台只在车里放；暂停时也接着放，方便在设置里试音量
-    G.radio.update(!!pc && G.state === 'play');
+    G.radio.update(!!pc && G.state === 'play'); G.juke.update();
   };
 
   // ---------- 界面：开始、暂停、地图、设置 ----------

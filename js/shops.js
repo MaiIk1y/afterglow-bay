@@ -5,7 +5,7 @@ import { BOX0 } from './geo.js';
 const T = window.THREE;
 
 // 内景编号（和 tools/blender/rooms 的顺序一致）
-const I = { store: 0, boutique: 1, cafe: 2, noodle: 3, books: 4, salon: 5, laundry: 6, pharmacy: 7, gadgets: 8, bakery: 9, florist: 10, agency: 11, gunshop: 26 };
+const I = { store: 0, boutique: 1, cafe: 2, noodle: 3, books: 4, salon: 5, laundry: 6, pharmacy: 7, gadgets: 8, bakery: 9, florist: 10, agency: 11, gunshop: 26, bar: 27 };
 // 招牌：0 木板漆字（上面三盏小射灯），1 灯箱，2 立体发光字，3 霓虹；遮阳篷：0 没有，1 单色，2 条纹；门：0 靠左，1 居中，2 靠右
 // 框：0 铝本色，1 深色金属，2 木头（用店面颜色）；r 是橱窗下面矮墙的高度
 const S = (n, k, face, panel, text, sign, awn, a1, a2, door, frame, r, font = 0) => ({ n, k: I[k], face, panel, text, sign, awn, a1, a2, door, frame, r, font });
@@ -41,14 +41,14 @@ export const SHOPS = [
   S('湾畔餐馆  DINER', 'cafe', 0xb8bcc0, 0xf2f0ea, 0xb8261f, 1, 2, 0xb02a26, 0xf4f2ea, 1, 0, 0.5, 1),
   S('眼镜店  OPTICAL', 'pharmacy', 0x34383e, 0x22335a, 0xf4f6f8, 2, 0, 0, 0, 1, 1, 0.3),
   S('宠物乐园  PETS', 'store', 0xb0aca4, 0xe89a2f, 0x3a2412, 0, 0, 0, 0, 2, 0, 0.3, 3),
-  S('夜莺酒馆  BAR', 'noodle', 0x2a1f2a, 0x1a141c, 0x7affc8, 3, 0, 0, 0, 0, 2, 0.6, 3),
+  S('夜莺酒馆  BAR', 'bar', 0x2a1f2a, 0x1a141c, 0x7affc8, 3, 0, 0, 0, 0, 2, 0.6, 3),
   // 枪店：不进 32 选 1 的轮换，由 shopAt 从自助洗衣店里挑几家换成它
   S('铁锚枪械  GUNS', 'gunshop', 0x2b2e2a, 0x1d201b, 0xf0c050, 2, 0, 0, 0, 1, 1, 0.5),
   S('老猎手户外  HUNTING', 'gunshop', 0x4a3420, 0x2e3d28, 0xf0e2bc, 0, 1, 0x33422c, 0, 0, 2, 0.55, 2),
 ];
 
 // 灯光偏暖的店（按内景编号）
-export const WARM_SHOP = [0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 0]; WARM_SHOP[I.gunshop] = 1;
+export const WARM_SHOP = [0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 0]; WARM_SHOP[I.gunshop] = WARM_SHOP[I.bar] = 1;
 export const ROOM_KEY = {}; for (const k in I) ROOM_KEY[I[k]] = k;      // 内景编号 → 名字（js/models/rooms/名字.bin）
 
 // 整数哈希：GLSL 里有一模一样的一份（facade.js 的 uh）
