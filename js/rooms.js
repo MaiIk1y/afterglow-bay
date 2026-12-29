@@ -163,6 +163,47 @@ async function loadKind(name) {
   return (KINDS[name] = K);
 }
 
+// 被拿走的家具在墙上、地上留着烘进去的黑影：把那一块的光换成从四周亮处匀过去的样子。同一种店拿走同样几件的共用一张
+function relit(K, gone) {
+  const all = K.alt || (K.alt = new Map()), key = gone.map(q => q.slice(0, 6).join()).sort().join('|'); if (all.has(key)) return all.get(key);
+  const { m, room: { g, idx } } = K, W = m.lm[0], D = K.lm.image.data.slice(), P = g.position.array, L = g.aLm.array, A = g.aAnc.array, lit = g.aLit.array;
+  // 屋子的墙和地：不跟家具走、有整面那么大的方块。每一面记下图里的位置，横、竖各对着屋里的哪个方向
+  if (!K.faces) {
+    K.faces = [];
+    for (let t = 0; t + 5 < idx.length; t += 3) if (idx[t] === idx[t + 3] && A[idx[t]] === -32768 && lit[idx[t] * 4 + 3] === 255) {
+      const V = [idx[t], idx[t + 1], idx[t + 2], idx[t + 5]], lo = [], hi = []; for (let c = 0; c < 3; c++) { const q = V.map(i => P[i * 3 + c]); lo.push(Math.min(...q)); hi.push(Math.max(...q)); }
+      if (lo.some((v, c) => hi[c] - v > 1 && hi[c] - v < [6500, 5400, 3300][c]) || lo[2] > 3300) continue;
+      const U = V.map(i => [L[i * 2] / 32, L[i * 2 + 1] / 32]), at = [0, 1].map(k => Math.floor(Math.min(...U.map(q => q[k])))), sz = [0, 1].map(k => Math.ceil(Math.max(...U.map(q => q[k]))) - at[k]), ax = lo.findIndex((v, c) => hi[c] - v < 1);
+      // 图里走一格，屋里走多少米
+      const dir = [0, 1].map(k => { const a = V.findIndex((v, i) => i && Math.abs(U[i][1 - k] - U[0][1 - k]) < 1e-3), c = [0, 1, 2].findIndex(c => c !== ax && Math.abs(P[V[a] * 3 + c] - P[V[0] * 3 + c]) > 1), s = (P[V[a] * 3 + c] - P[V[0] * 3 + c]) / 1000 / (U[a][k] - U[0][k]); return [c, P[V[0] * 3 + c] / 1000 + (at[k] + 0.5 - U[0][k]) * s, s]; });
+      K.faces.push({ at, sz, ax, z: lo[ax] / 1000, dir });
+    }
+  }
+  for (const { at: [x0, y0], sz: [w, h], ax, z, dir } of K.faces) {
+    const S = new Uint8Array(w * h);
+    const mark = (q, v, e, n) => {
+      if (z < q[ax * 2] - n || z > q[ax * 2 + 1] + n) return;
+      const r = [0, 1].map(k => { const [c, o, s] = dir[k], a = (q[c * 2] - e - o) / s, b = (q[c * 2 + 1] + e - o) / s; return [Math.max(0, Math.ceil(Math.min(a, b))), Math.min((k ? h : w) - 1, Math.floor(Math.max(a, b)))]; });
+      for (let y = r[1][0]; y <= r[1][1]; y++) for (let x = r[0][0]; x <= r[0][1]; x++) S[y * w + x] = v;
+    };
+    // 2 还被别的家具挡着：不拿来当亮处，也不换；1 要换的
+    for (const q of m.solid) if (!gone.includes(q)) mark(q, 2, 0.05, 0.16);
+    for (const q of gone) mark(q, 1, 0.2, 0.25);
+    const N = []; let fix = 0; for (let i = 0; i < w * h; i++) if (S[i]) { N.push(i); fix += S[i] === 1; }
+    if (!fix || N.length === w * h) continue;
+    const C = new Float32Array(w * h * 4), px = i => ((y0 + Math.floor(i / w)) * W + x0 + i % w) * 4;
+    for (let i = 0; i < w * h; i++) if (!S[i]) { const d = px(i); C[i * 4] = D[d]; C[i * 4 + 1] = D[d + 1]; C[i * 4 + 2] = D[d + 2]; }
+    // 先按上下左右最近的亮处估一个，再来回抹匀
+    const sweep = (o, a, n, b, l) => { for (let j = 0; j < l; j++) for (let i = 0, d = 0, s = -1, k = o + j * b; i < n; i++, k += a) if (!S[k]) { s = k * 4; d = 0; } else if (s >= 0) { const q = 1 / (++d * d); C[k * 4] += C[s] * q; C[k * 4 + 1] += C[s + 1] * q; C[k * 4 + 2] += C[s + 2] * q; C[k * 4 + 3] += q; } };
+    sweep(0, 1, w, w, h); sweep(w - 1, -1, w, w, h); sweep(0, w, h, 1, w); sweep((h - 1) * w, -w, h, 1, w);
+    for (const i of N) { const q = C[i * 4 + 3] || 1; for (let c = 0; c < 3; c++) C[i * 4 + c] /= q; }
+    const near = new Int32Array(N.length * 4); N.forEach((i, k) => { const x = i % w; near.set([x ? i - 1 : i, x < w - 1 ? i + 1 : i, i >= w ? i - w : i, i < w * (h - 1) ? i + w : i].map(v => v * 4), k * 4); });
+    for (let t = 0; t < 50; t++) for (let k = 0; k < N.length; k++) { const i = N[k] * 4, l = near[k * 4], r = near[k * 4 + 1], u = near[k * 4 + 2], d = near[k * 4 + 3]; for (let c = 0; c < 3; c++) C[i + c] += 1.75 * ((C[l + c] + C[r + c] + C[u + c] + C[d + c]) / 4 - C[i + c]); }
+    for (const i of N) if (S[i] === 1) { const d = px(i); for (let c = 0; c < 3; c++) D[d + c] = Math.max(0, Math.min(255, Math.round(C[i * 4 + c]))); }
+  }
+  const t = new T.DataTexture(D, W, m.lm[1], T.RGBAFormat); t.minFilter = t.magFilter = T.LinearFilter; t.needsUpdate = true; all.set(key, t); return t;
+}
+
 // 正面墙朝屋里的一侧：窗下矮墙、门头、两边的柱子、门两边的挡板。直接按这家店的真实尺寸搭
 function frontGeo(m, s, K) {
   const P = [], A = [], C = [], L = [], I = [], F = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]], sh = [0.8, 1.02, 0.75, 1, 1.05, 1];
@@ -293,10 +334,10 @@ export class Rooms {
       gq.geometry = g; gq.matrix.copy(B); gq.matrixWorldNeedsUpdate = true;
     }
     const [cx, cy] = CELL(o.k);
-    u.uS.value = s; u.uLm.value = K.lm; u.uLmS.value.set(m.lm[0], m.lm[1]); u.uCell.value.set(cx, cy); u.uSz.value.set(o.sw, o.H, o.D); u.uAx.value.set(o.ax, o.az, o.nx, o.nz);
+    u.uS.value = s; u.uLm.value = gone.length ? relit(K, gone) : K.lm; u.uLmS.value.set(m.lm[0], m.lm[1]); u.uCell.value.set(cx, cy); u.uSz.value.set(o.sw, o.H, o.D); u.uAx.value.set(o.ax, o.az, o.nx, o.nz);
     u.uCut.value.set(o.d0, o.d1, 0.86, 0); u.uWin.value.set(o.w0 + 0.03, o.w1 - 0.03, Math.max(0.02, o.hr), o.s.awn ? 2.55 : 2.97); u.uAwn.value = o.s.awn ? 1.05 : 0;
     // 碰撞：家具、两边的橱窗
-    o.gone = gone; o.sol = m.solid.filter(q => !gone.includes(q)).map(mid);
+    o.sol = m.solid.filter(q => !gone.includes(q)).map(mid);
     o.sol.push({ X0: -0.5, X1: o.d0 + 0.03, Y0: 0, Y1: 0.86, Z0: 0, Z1: 3.4, door: true }, { X0: o.d1 - 0.03, X1: o.sw + 0.5, Y0: 0, Y1: 0.86, Z0: 0, Z1: 3.4, door: true });
     for (const q of m.dsolid) { const z = mid(q); if (z.X1 < o.d0 || z.X0 > o.d1) { z.glass = true; o.sol.push(z); } }
     this.light(S, o, m);
