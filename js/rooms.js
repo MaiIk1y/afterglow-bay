@@ -90,7 +90,7 @@ void main(){
   // 法线用屋里的坐标算：世界坐标离原点上千米，精度不够，镜子里会全是杂点
   vec3 n = normalize(cross(dFdx(vP), dFdy(vP))) * (uAx.y * uAx.z - uAx.x * uAx.w), an = abs(n);
   vec3 vw = normalize(vW - uCam), v = vec3(dot(vw.xz, uAx.xy), dot(vw.xz, uAx.zw), vw.y);
-  vec2 q = an.z > 0.6 ? vP.xy : an.y > an.x ? vP.xz : vP.yz;
+  vec2 q = an.z > 0.6 ? vP.xy : an.y > an.x * 1.04 ? vP.xz : vP.yz;
   float a = max(length(dFdx(q)), length(dFdy(q))), k = vK.x, rough = 0.65; vec3 c = vC;
 ${SURF}  vec3 L = vK.y > 0.5 ? texture2D(uLm, vLm / uLmS).rgb : vL, col;
   if (k > 15.5) { c = c * L.r * 12.0; c = mix(c, 0.6 + 0.4 * (1.0 - exp(-(c - 0.6) / 0.4)), step(0.6, c)); col = shade(c, vP.y); }

@@ -39,7 +39,7 @@ export function carItem(k, tab, d) {
 const hallMat = u => patched('hall', `
 vec3 p_ = hallPos(vWP), nw_ = normalize(cross(dFdx(vWP), dFdy(vWP))), n = vec3(nw_.z, nw_.x, nw_.y), an = abs(n);
 if (uPass > 0.5 && p_.z < 0.03) discard;      // 画倒影的时候地板自己不画
-vec2 q = an.z > 0.6 ? p_.xy : an.y > an.x ? p_.xz : p_.yz;
+vec2 q = an.z > 0.6 ? p_.xy : an.y > an.x * 1.04 ? p_.xz : p_.yz;
 float a = max(length(dFdx(q)), length(dFdy(q))), k = vK, rough = 0.65, day = 1.0 - uNight; vec3 c = vC;
 ${SURF}
 bool flr = n.z > 0.9 && p_.z < 0.03; if (flr && abs(k - 10.0) < 0.5) c *= 0.5;      // 地板：抛光的灰色大砖

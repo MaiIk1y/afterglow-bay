@@ -271,11 +271,11 @@ def mug(k, x, y, z, full=1.0, a=0.0):      # 一扎啤酒
 def cask(k, x, y, z, r, l, tap=True):      # 横躺的小木桶（桶底朝 −y），带木架和龙头
     for a, b, p, q in ((0, 0.3, 0.84, 0.98), (0.3, 0.7, 0.98, 0.98), (0.7, 1, 0.98, 0.84)):
         A = [(x + r * p * math.cos(6.2832 * i / 18), y + l * a, z + r * p * math.sin(6.2832 * i / 18)) for i in range(18)]; B = [(x + r * q * math.cos(6.2832 * i / 18), y + l * b, z + r * q * math.sin(6.2832 * i / 18)) for i in range(18)]
-        k.add(A + B, [(i, (i + 1) % 18, 18 + (i + 1) % 18, 18 + i) for i in range(18)], 0x8a5a32, 'w')
-    k.disc(x, y + 0.012, z, r * 0.8, 0x7a4c2a, 'w', 0.02, 18)
+        k.add(A + B, [(18 + i, 18 + (i + 1) % 18, (i + 1) % 18, i) for i in range(18)], 0x8a5a32, 'w')
+    k.disc(x, y + 0.012, z, r * 0.8, 0x7a4c2a, 'w', 0.02, 18); b = [(x + r * 0.84 * math.cos(6.2832 * i / 18), y + l - 0.014, z + r * 0.84 * math.sin(6.2832 * i / 18)) for i in range(18)]; k.add(b, [tuple(range(17, -1, -1))], 0x7a4c2a, 'w')      # 前后桶底
     for a, q in ((0.04, 0.88), (0.27, 0.985), (0.7, 0.985), (0.93, 0.88)):
         A = [(x + r * (q + e) * math.cos(6.2832 * i / 18), y + l * a + d, z + r * (q + e) * math.sin(6.2832 * i / 18)) for d, e in ((0, 0.02), (0.028, 0.02), (0, -0.03), (0.028, -0.03)) for i in range(18)]
-        k.add(A, [(i, (i + 1) % 18, 18 + (i + 1) % 18, 18 + i) for i in range(18)] + [(36 + i, 36 + (i + 1) % 18, (i + 1) % 18, i) for i in range(18)] + [(18 + i, 18 + (i + 1) % 18, 54 + (i + 1) % 18, 54 + i) for i in range(18)], 0x3a3634, 's')
+        k.add(A, [(18 + i, 18 + (i + 1) % 18, (i + 1) % 18, i) for i in range(18)] + [(i, (i + 1) % 18, 36 + (i + 1) % 18, 36 + i) for i in range(18)] + [(54 + i, 54 + (i + 1) % 18, 18 + (i + 1) % 18, 18 + i) for i in range(18)], 0x3a3634, 's')
     if tap: k.rod((x, y + 0.02, z - r * 0.5), (x, y - 0.09, z - r * 0.5), 0.013, BRASS, 's', 8); k.rod((x, y - 0.075, z - r * 0.5), (x, y - 0.075, z - r * 0.5 - 0.05), 0.011, BRASS, 's', 8); k.box(x - 0.028, x + 0.028, y - 0.062, y - 0.05, z - r * 0.5 + 0.01, z - r * 0.5 + 0.045, BRASS, 's')
 
 PACK = [0xd23b2e, 0xe8a02a, 0xf2d24a, 0x3f8a4a, 0x2f63a8, 0xf4f2ec, 0xf4f2ec, 0xe9e2d2, 0x7a3a86, 0xd86a9a, 0x1f2f55, 0x8a5a34, 0xc8d2da, 0x57a8b8]
