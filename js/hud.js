@@ -348,7 +348,7 @@ export class HUD {
     g.clearRect(0, 0, W, W);
     g.save();
     g.beginPath(); g.arc(c, c, c - 1, 0, Math.PI * 2); g.clip();
-    g.fillStyle = MAPC.field; g.fillRect(0, 0, W, W);
+    g.fillStyle = MAPC.water; g.fillRect(0, 0, W, W);      // 地图画布外面全是海
     g.translate(c, c); g.rotate(a); g.scale(k / this.map.S, k / this.map.S);
     g.drawImage(this.map.cv, -(p.x - this.map.X0) * this.map.S, -(p.z - this.map.Z0) * this.map.S);
     g.restore();

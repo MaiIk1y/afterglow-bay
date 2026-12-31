@@ -1,5 +1,7 @@
 // 导航：在道路网上找最短路线（单行路只能顺着开），给小地图和大地图画路线
 import { NET } from './roads.js';
+import { CITY } from './city.js';
+import { HARBORS } from './deck.js';
 import { Beam } from './missions.js';
 import { clamp } from './util.js';
 
@@ -53,6 +55,36 @@ export function route(sx, sz, tx, tz, sy, ty) {
   return pts.filter((p, i) => i === 0 || dist(p[0], p[1], pts[i - 1][0], pts[i - 1][1]) > 0.5);
 }
 
+// 在海上：直接指过去。岛大致是个长方形，被岛挡住就从外面的角上绕；目标在岸上，先到最近的码头，再走马路
+const ISLE = [CITY.seaX + 14, -900, 1836, CITY.quayZ - 14], CORNER = [[-190, 1130], [1980, 1130], [1980, -1040], [-190, -1040]];
+const inland = (x, z) => x > ISLE[0] && x < ISLE[2] && z > ISLE[1] && z < ISLE[3];
+function blocked(ax, az, bx, bz) {
+  let t0 = 0, t1 = 1; const dx = bx - ax, dz = bz - az;
+  for (const [p, q] of [[-dx, ax - ISLE[0]], [dx, ISLE[2] - ax], [-dz, az - ISLE[1]], [dz, ISLE[3] - az]]) {
+    if (Math.abs(p) < 1e-9) { if (q < 0) return false; continue; }
+    const r = q / p; if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; } else { if (r < t0) return false; if (r < t1) t1 = r; }
+  }
+  return t1 > t0;
+}
+const length = L => { let n = 0; for (let i = 1; i < L.length; i++) n += dist(L[i - 1][0], L[i - 1][1], L[i][0], L[i][1]); return n; };
+export function seaRoute(ax, az, bx, bz) {
+  if (!blocked(ax, az, bx, bz)) return [[ax, az], [bx, bz]];
+  let best = null, bl = Infinity;
+  const seen = CORNER.map(c => [blocked(ax, az, c[0], c[1]), blocked(c[0], c[1], bx, bz)]);
+  for (let i = 0; i < 4; i++) if (!seen[i][0]) for (const s of [0, 1, -1, 2]) {      // 从角 i 出发，再沿着岛边走 0、1、2 个角
+    const L = [[ax, az]], n = Math.abs(s), e = Math.sign(s) || 1; let j = i; L.push(CORNER[j]);
+    for (let k = 0; k < n; k++) { j = (j + e + 4) % 4; L.push(CORNER[j]); }
+    if (seen[j][1]) continue; L.push([bx, bz]); const l = length(L); if (l < bl) { bl = l; best = L; }
+  }
+  return best || [[ax, az], [bx, bz]];
+}
+function boatRoute(ax, az, bx, bz, ty) {
+  if (!inland(bx, bz)) return seaRoute(ax, az, bx, bz);
+  let best = null, bl = Infinity;
+  for (const h of HARBORS) { const L = seaRoute(ax, az, h.px ?? h.x, h.pz ?? h.z), l = length(L) + dist(h.x, h.z, bx, bz) * 1.35; if (l < bl) { bl = l; best = [L, h]; } }
+  return best[0].concat(route(best[1].x, best[1].z, bx, bz, undefined, ty));
+}
+
 // 导航状态：当前目标（自己标的点优先，其次是任务目标）和路线
 // 自己标的导航点用青色（粉色留给任务联系人阿梅）
 export const WP_COLOR = 0x38d6ff;
@@ -98,10 +130,8 @@ export class Nav {
       this.key = key; this.t = 0.3;
       this.color = hex(t.color);
       if (dist(p.x, p.z, t.x, t.z) < 12) { this.path = null; this.len = 0; return; }
-      const path = route(p.x, p.z, t.x, t.z, p.y, t.y);
-      let len = 0;
-      for (let i = 1; i < path.length; i++) len += dist(path[i - 1][0], path[i - 1][1], path[i][0], path[i][1]);
-      this.path = path; this.len = len;
+      const c = G.playerCar, sea = c ? c.isBoat : (G.pc.on || G.player.swim) && !inland(p.x, p.z);
+      this.path = sea ? boatRoute(p.x, p.z, t.x, t.z, t.y) : route(p.x, p.z, t.x, t.z, p.y, t.y); this.len = length(this.path);
     }
   }
 }

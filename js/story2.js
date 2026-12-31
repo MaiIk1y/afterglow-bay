@@ -230,31 +230,32 @@ class Ch9 extends Act {
     if (q.dead || q.gone || !q.driver || q.driver.slain) { let k = 0; while (this.dropped() < this.need) { const a = k++ * 1.7; this.crates.push(new Float(this, q.x + sin(a) * (7 + k * 2), q.z + cos(a) * (7 + k * 2))); } this.stage = 3; return; }
     if (gun && gun.gm.mode === 'wait' && d < 95 && this.leg > 2) G.gang.rouse(p.x, p.z, 1, gun);
     if (this.leg >= RUN.length) { if (d > 260) { this.boatGone(q); this.stage = 3; } else this.sail(q, dt, -1300, -800, q.t.max); return; }
-    const [x, z, drop] = RUN[this.leg], v = clamp(27 - (d - 90) * 0.09, 15, 36);
+    const [x, z, drop] = RUN[this.leg], v = !this.dropped() && d > 250 ? 5 : clamp(27 - (d - 90) * 0.09, 15, 36);      // 还没扔第一箱：不知道有人跟着，慢悠悠地晃
     this.sail(q, dt, x, z, v);
     if (near(q, { x, z }, 26)) { if (drop) { const c = new Float(this, q.x - sin(q.h) * 7, q.z - cos(q.h) * 7); this.crates.push(c); G.sfx.splash(0.6); if (this.dropped() === 1) G.hud.toast('他扔了一箱！开过去就能捞起来'); } this.leg++; }
-    if (d > 430) { this.lost = (this.lost || 0) + dt; this.text = '快跟丢了，加速！'; if (this.lost > 9) this.M.fail('快艇跑得没影了'); } else this.lost = 0;
+    if (d > (this.dropped() ? 450 : 620)) { this.lost = (this.lost || 0) + dt; this.text = '快跟丢了，加速！'; if (this.lost > 12) this.M.fail('快艇跑得没影了'); } else this.lost = 0;
   }
   dropped() { return this.got + this.crates.length; }
   boatGone(q) { const F = this.G.fleet; if (!q.gone && q !== this.G.playerCar) { for (const c of this.G.gang.list) if (c.gm && c.gm.boat === q) c.gm.out = true; q.keep = false; F.remove(q); } }
-  // 捞到第三箱：两条船从外海包过来
+  // 捞到第三箱：两条船从前面包过来
   ambush() {
     const G = this.G, p = G.playerPos; if (this.hunt.length) return;
     for (const e of [-1, 1]) {
-      let x = 0, z = 0; for (let k = 0; k < 24; k++) { const a = -PI / 2 + e * rand(0.5, 1.2); x = p.x + sin(a) * 210; z = p.z + cos(a) * 210; if (waterAt(x, z) > -90 && x < -150) break; }
-      const b = this.boat('runabout', x, z, atan2(p.x - x, p.z - z), { paint: e > 0 ? 2 : 0 }); this.pilot(b); b.vx = sin(b.h) * 14; b.vz = cos(b.h) * 14; b.side = e; this.hunt.push(b);
+      let x = 0, z = 0; const h0 = G.playerCar ? G.playerCar.h : -PI / 2; for (let k = 0; k < 40; k++) { const a = h0 + e * rand(0.3, 0.7 + k * 0.06); x = p.x + sin(a) * 185; z = p.z + cos(a) * 185; if (waterAt(x, z) > -90 && x < -150) break; }
+      const b = this.boat('runabout', x, z, atan2(p.x - x, p.z - z), { paint: e > 0 ? 2 : 0 }); this.pilot(b); b.vx = sin(b.h) * 14; b.vz = cos(b.h) * 14; b.side = e; b.tune = 1.36; this.hunt.push(b);
       G.gang.add(0, -1.5, 0, { gun: e > 0 ? 'smg' : 'pistol', boat: b, fixed: true, view: 90, look: tideLook(), hp: 90 });
     }
-    G.gang.rouse(); this.phone('老张', ['有两条船从外海朝你过去了！捞完赶紧往回跑！']);
+    G.gang.rouse(); this.phone('老张', ['有两条船朝你冲过去了！捞完赶紧往回跑！']);
   }
   chase(dt) {
     const G = this.G, p = G.playerPos, me = G.playerCar, home = this.stage === 5 || (this.stage === 4 && dist(p.x, p.z, this.S.pier.x, this.S.pier.z) < 210);
     for (const b of this.hunt) {
       if (b.gone || b.dead) continue;
       if (home) { this.sail(b, dt, b.x - 300, b.z + b.side * 60, 22); if (d2(b.x, b.z, p.x, p.z) > 230 * 230) this.boatGone(b); continue; }
-      // 不撞，绕到旁边 15 米左右并排开火
-      const h = me ? me.h : 0, d = dist(b.x, b.z, p.x, p.z), lead = me ? clamp(d / 30, 0, 1.6) : 0, x = p.x + (me ? me.vx * lead : 0) + cos(h) * b.side * 15, z = p.z + (me ? me.vz * lead : 0) - sin(h) * b.side * 15;
-      this.sail(b, dt, x, z, d > 60 ? 26 : clamp((me ? me.speed : 0) + (d - 16) * 0.4, 3, 25), 5);
+      // 不撞：轮流靠到旁边 15 米左右并排开火，另一条在后面跟着；追得急的时候比你快一点点，直着跑能慢慢甩开
+      const up = this.hunt.filter(o => !o.dead && !o.gone).length < 2 || (this.tm % 20 < 10) === (b.side > 0), h = me ? me.h : 0, d = dist(b.x, b.z, p.x, p.z), lead = me ? clamp(d / 30, 0, 1.6) : 0;
+      const bx = up ? cos(h) * b.side * 15 : cos(h) * b.side * 26 - sin(h) * 44, bz = up ? -sin(h) * b.side * 15 : -sin(h) * b.side * 26 - cos(h) * 44, x = p.x + (me ? me.vx * lead : 0) + bx, z = p.z + (me ? me.vz * lead : 0) + bz, e = dist(b.x, b.z, p.x + bx, p.z + bz);
+      this.sail(b, dt, x, z, d > 95 ? 33.5 : clamp((me ? me.speed : 0) + (e - 8) * 0.4, 3, 31.4), 5);
     }
   }
   open() {

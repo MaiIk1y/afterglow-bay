@@ -117,7 +117,7 @@ export class Act {
     const s = spots[0]; for (const c of G.cars.slice()) if (d2(c.x, c.z, s.x, s.z) < r * r && c !== G.playerCar && !c.mission && (c.kind === 'parked' || c.kind === 'traffic' || c.kind === 'wreck')) G.removeCar(c);
     return s;
   }
-  boat(type, x, z, h, o = {}) { const b = this.G.fleet.add(type, x, z, h, Object.assign({ kind: 'mission', lit: 1 }, o)); this.boats.push(b); return b; }
+  boat(type, x, z, h, o = {}) { const b = this.G.fleet.add(type, x, z, h, Object.assign({ kind: 'mission', lit: 1 }, o)); b.temp = true; this.boats.push(b); return b; }
   // 船上安排一个开船的
   pilot(b, look) { const d = new Char(look || tideLook(), 'driver'); d.state = 'seated'; d.car = b; d.seatSide = 1; d.visible = !b.t.inside; if (this.G.peds.add(d)) b.driver = d; b.ai = { mission: true, v: 0.8, pts: [[b.x, b.z]], i: 0 }; b.wake(); return d; }
 
@@ -125,11 +125,11 @@ export class Act {
   sail(b, dt, x, z, v, gap = 0) {
     const F = this.G.fleet, A = b.ai; if (!A || b.dead || b.gone || b.sunk) { b.ctl.thr = 0; return; }
     if (!b.driver || b.driver.slain) { b.ctl.thr = 0; b.ctl.steer = 0.3; return; }
-    const dx = x - b.x, dz = z - b.z, d = hypot(dx, dz); A.pts[0][0] = x; A.pts[0][1] = z; A.v = clamp(v / b.t.max, 0, 1);
+    const dx = x - b.x, dz = z - b.z, d = hypot(dx, dz); A.pts[0][0] = x; A.pts[0][1] = z; const M = b.t.max * (b.tune || 1); A.v = clamp(v / b.t.max, 0, 1);
     if (!b.far && F.unstick(b, dt)) return;
     if ((A.hT = (A.hT || 0) - dt) <= 0) { A.hT = 0.35; const h = atan2(dx, dz); A.off = d > 14 && !b.far ? F.heading(b, h, d - 6) - h : 0; }
     const a = wrap(atan2(dx, dz) + (A.off || 0) - b.h), want = d < gap ? 0 : abs(a) > 1.3 ? min(v, 13) : v;
-    b.ctl.steer = clamp(-a * 1.9, -1, 1); b.ctl.hb = false; b.ctl.thr = b.vf > want + 5 ? -0.5 : b.vf > want + 0.6 ? 0 : clamp(0.25 + (want - b.vf) * 0.3 + want / b.t.max * 0.5, 0, 1);
+    b.ctl.steer = clamp(-a * 1.9, -1, 1); b.ctl.hb = false; b.ctl.thr = b.vf > want + 5 ? -0.5 : b.vf > want + 0.6 ? 0 : clamp(0.25 + (want - b.vf) * 0.3 + want / M * 0.5, 0, 1);
     // 前面有船：让一让
     if (!b.far) { const s = sin(b.h), c = cos(b.h); for (const o of F.list) { if (o === b || o.gone) continue; const ox = o.x - b.x, oz = o.z - b.z, fw = ox * s + oz * c, sd = ox * c - oz * s, R = (b.t.len + o.t.len) * 0.6 + b.speed * 0.8; if (fw < 1 || fw > R || abs(sd) > (o.t.len * 0.4 + b.t.wid)) continue; b.ctl.steer = sd > 0 ? 0.8 : -0.8; if (fw < R * 0.45) b.ctl.thr = min(b.ctl.thr, 0.15); } }
   }

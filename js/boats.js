@@ -227,9 +227,9 @@ export class Boat {
     const F = seaY(x0 + s * a, z0 + co * a), K = seaY(x0 - s * a, z0 - co * a), Lh = seaY(x0 + co * b, z0 - s * b), Rh = seaY(x0 - co * b, z0 + s * b), w = (F + K + Lh + Rh) / 4;
     const wv = dt > 0 && this.wl !== undefined ? clamp((w - this.wl) / dt, -7, 7) : 0; this.wl = w;
     this.steer = damp(this.steer, this.dead ? 0 : c.steer, t.yl * 1.6, dt);
-    const thr = this.dead ? 0 : c.thr, sp = abs(vf) / t.max, inW = this.y - w < t.dr * 0.7, vf0 = vf;
+    const tn = this.tune || 1, thr = this.dead ? 0 : c.thr, sp = abs(vf) / (t.max * tn), inW = this.y - w < t.dr * 0.7, vf0 = vf;
     if (inW) {
-      if (thr > 0.01) vf += t.acc * thr * (vf < 0 ? 1.4 : max(0, 1 - sp * sp)) * dt;
+      if (thr > 0.01) vf += t.acc * tn * thr * (vf < 0 ? 1.4 : max(0, 1 - sp * sp)) * dt;
       else if (thr < -0.01) vf -= t.acc * (vf > 0.5 ? 0.95 : 0.5 * max(0, 1 + vf / (t.max * 0.24))) * -thr * dt;
       // 松油门：小船很快慢下来（从滑行状态落回水里），大船要滑很远
       const dr = (0.10 + 0.5 / (1 + t.mass * 0.35)) * (1 - min(1, abs(thr))) + (c.hb && !this.dead ? 0.55 : 0);
@@ -458,7 +458,8 @@ export class Fleet {
     if ((this.rt = (this.rt || 0) - dt) < 0) {
       this.rt = 2;
       for (const b of this.list.slice()) if (b.own && b.gone) { b.own.hp = 0; this.remove(b); G.hud.toast(`你的「${b.t.cn}」沉了，保险公司会赔一条新的，用手机领`, 'warn'); G.persist(); }
-      for (const b of this.list) if (b !== G.playerCar && !b.ai && b.dd > 330 * 330 && b.kind !== 'owned' && (b.gone || b.kind === 'stolen') && d2(b.home.x, b.home.z, p.x, p.z) > 330 * 330) { b.kind = 'moored'; b.driver = null; b.reset(b.home.x, b.home.z, b.home.h); }
+      for (const b of this.list.slice()) if (b.temp && b.kind !== 'mission' && b !== G.playerCar && G.pc.on !== b && (b.gone || b.dd > 300 * 300)) this.remove(b);      // 任务里临时放的船没有泊位：用完就收走
+      for (const b of this.list) if (b !== G.playerCar && !b.ai && b.dd > 330 * 330 && b.kind !== 'owned' && (b.gone || b.kind === 'stolen') && !b.temp && d2(b.home.x, b.home.z, p.x, p.z) > 330 * 330) { b.kind = 'moored'; b.driver = null; b.reset(b.home.x, b.home.z, b.home.h); }
     }
     polRed.color.setRGB(Math.floor(G.clock * 6) % 2 ? 0.2 : 1, 0.03, 0.03); polBlue.color.setRGB(0.03, 0.06, Math.floor(G.clock * 6) % 2 ? 1 : 0.2);
   }
