@@ -101,6 +101,7 @@ body.cine #hud>*:not(#cine):not(#say):not(#banner):not(#paper){opacity:0!importa
 body.reading #paper{opacity:1;visibility:visible}
 #paper canvas{max-width:100%;max-height:68vh;transform:translateY(6vh) rotate(-3deg) scale(.96);box-shadow:0 22px 70px rgba(0,0,0,.65);transition:transform .35s cubic-bezier(.2,.8,.3,1)}
 body.reading #paper canvas{transform:rotate(-1deg)}
+body #paper.flat canvas{transform:none;border-radius:16px}
 #paper p{position:absolute;right:5vw;bottom:13vh;margin:0;font-weight:700;font-size:16px;text-shadow:0 2px 0 rgba(0,0,0,.5);opacity:0;transition:opacity .3s}
 #paper p kbd{margin-right:8px}
 body.reading #paper.ok p{opacity:1}

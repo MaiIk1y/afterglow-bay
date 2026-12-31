@@ -10,7 +10,7 @@ import { vcMat } from './materials.js';
 import { addBox, removeBox, groundAt } from './world.js';
 import { seaY } from './sea.js';
 import { releaseCar } from './missions.js';
-import { drawPaper } from './papers.js';
+import { drawPaper, LIVE } from './papers.js';
 const T = window.THREE, { sin, cos, atan2, hypot, abs, min, max, PI } = Math;
 
 export const GOLD = 0xfff1c0, RED = 0xff5a46;
@@ -128,7 +128,7 @@ export class Act {
   // ---------- 摊开一张纸看 ----------
   // 边看边说几句；说完按 E 放下，再接着往下
   read(kind, lines, done) {
-    const P = $('paper'); drawPaper(this.G, kind, P.querySelector('canvas')); P.classList.remove('ok'); this.sheet = { done, ok: false }; this.G.busy = true; document.body.classList.add('cine', 'reading'); this.G.sfx.tone(1900, 0.05, 0.03, 'triangle', 0); this.G.sfx.tone(1300, 0.09, 0.03, 'triangle', 0.05);
+    const P = $('paper'), cv = P.querySelector('canvas'); drawPaper(this.G, kind, cv, 0); P.classList.remove('ok'); P.classList.toggle('flat', !!LIVE[kind]); P.querySelector('p').lastChild.textContent = LIVE[kind] || '放下'; this.sheet = { done, ok: false, kind, cv, t: 0, dt: 0 }; this.G.busy = true; document.body.classList.add('cine', 'reading'); this.G.sfx.tone(1900, 0.05, 0.03, 'triangle', 0); this.G.sfx.tone(1300, 0.09, 0.03, 'triangle', 0.05);
     this.talk(lines, () => { if (this.sheet) { this.sheet.ok = true; P.classList.add('ok'); } });
   }
   fold() { const S = this.sheet; if (!S) return; this.sheet = null; this.G.busy = false; document.body.classList.remove('cine', 'reading'); if (S.done) S.done(); }
@@ -199,6 +199,7 @@ export class Act {
       if (F.t > 1.25) { this.fd = null; document.getElementById('fade').classList.remove('on'); if (!this.film) G.busy = false; if (F.done) F.done(); if (this.M.active !== this) return; }
     }
     if (this.film) this.roll(dt);
+    { const s = this.sheet; if (s && LIVE[s.kind]) { s.t += dt; if ((s.dt += dt) > 0.07) { s.dt = 0; drawPaper(G, s.kind, s.cv, s.t); } } }
     if (this.sheet && this.sheet.ok && G.raw && (G.raw.action || G.raw.enter || G.raw.back)) { this.fold(); if (this.M.active !== this) return; }
     // 剧情人物：有人走近就看过去
     for (const c of this.folk) if (c.state === 'goto' && (c.goT = (c.goT || 0) + dt) > 7) { c.goT = 0; if (c.onArrive) c.onArrive(c); } else if (c.state === 'idle' && !c.still) { const t = near(p, c, 9) ? atan2(p.x - c.x, p.z - c.z) : c.h0; c.h += wrap(t - c.h) * (1 - Math.exp(-5 * dt)); }

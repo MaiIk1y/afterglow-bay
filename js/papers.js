@@ -83,7 +83,7 @@ function photo(g, W, H) {
 // ---------- 提车单 ----------
 function slip(g, W, H) {
   const R = seeded(9), INK = '#26324a', RD = '#c5271e'; stock(g, W, H, '#f3f1e8', '#9aa4b4', R, 40);
-  g.fillStyle = INK; g.textAlign = 'left'; g.textBaseline = 'middle'; g.font = `900 46px ${HAN}`; g.fillText('霞光名车馆', 60, 84); g.font = `500 17px ${NUM}`; g.fillText('XIAGUANG MOTOR HALL', 62, 122);
+  g.fillStyle = INK; g.textAlign = 'left'; g.textBaseline = 'middle'; g.font = `900 46px ${HAN}`; g.fillText('霞光名车馆', 60, 84); g.font = `500 17px ${NUM}`; g.fillText('AFTERGLOW MOTORS', 62, 122);
   g.textAlign = 'right'; g.font = `900 50px ${HAN}`; g.fillText('提 车 单', W - 60, 84); g.fillStyle = RD; g.font = `700 25px ${NUM}`; g.fillText('No. 000317', W - 62, 124);
   g.strokeStyle = INK; g.lineWidth = 3; g.beginPath(); g.moveTo(56, 152); g.lineTo(W - 56, 152); g.stroke(); g.lineWidth = 1; g.beginPath(); g.moveTo(56, 158); g.lineTo(W - 56, 158); g.stroke();
   const rows = [['车型', '流星 GT'], ['颜色', '曜石黑'], ['车款', '$165,000，已付全款'], ['提车人', '周先生（代提）'], ['提车时间', '明天上午，开门就到'], ['送到哪里', '东湾码头，有船来接'], ['备注', '别留手印。别问是谁的。']], y0 = 176, rh = (H - 176 - 96) / rows.length;
@@ -97,9 +97,38 @@ function slip(g, W, H) {
   g.fillStyle = 'rgba(38,50,74,.7)'; g.textAlign = 'left'; g.font = `400 19px ${HAN}`; g.fillText('第二联 · 客户留存', 62, H - 50); creases(g, W, H, [0.5], [0.36, 0.7]);
 }
 
-export const KINDS = { chart: [1200, 780, chart], photo: [1060, 780, photo], slip: [900, 780, slip] };
-export function drawPaper(G, kind, cv) {
-  const [W, H, fn] = KINDS[kind]; cv.width = W; cv.height = H; const g = cv.getContext('2d'); g.save(); fn(g, W, H, G); g.restore(); return cv;
+export // ---------- 小雷电脑上的定位器画面：会动，t 是打开以后的秒数 ----------
+const TX0 = -1010, TZ0 = -140, TW = 2520;      // 屏幕上看得到的范围（米）
+const TRACK = [[1203, 1004], [1206, 1052], [1150, 1118], [820, 1142], [300, 1138], [-120, 1120], [-330, 1010], [-470, 850], [YACHT.x, YACHT.z]];
+let night = null;
+function dark(G, W, H) {      // 把游戏里的地图染成屏幕上的青绿色
+  if (night) return night; const c = (night = document.createElement('canvas')); c.width = W; c.height = H; const q = c.getContext('2d'), M = G.hud.map, k = W / TW, s = M.S;
+  q.fillStyle = '#06171c'; q.fillRect(0, 0, W, H); const x = (M.X0 - TX0) * k, z = (M.Z0 - TZ0) * k; q.drawImage(M.cv, x, z, M.cv.width / s * k, M.cv.height / s * k);
+  const D = q.getImageData(0, 0, W, H), a = D.data, p = (round(max(x + 6, 2)) + round(H * 0.3) * W) * 4, w0 = a[p], w1 = a[p + 1], w2 = a[p + 2];
+  for (let i = 0; i < a.length; i += 4) { const l = (a[i] * 0.3 + a[i + 1] * 0.55 + a[i + 2] * 0.15) / 255, sea = hypot(a[i] - w0, a[i + 1] - w1, a[i + 2] - w2) < 26 || (a[i] < 12 && a[i + 1] < 30); if (sea) { a[i] = 6; a[i + 1] = 27; a[i + 2] = 34; } else { a[i] = 12 + l * 40; a[i + 1] = 46 + l * 92; a[i + 2] = 50 + l * 84; } }
+  q.putImageData(D, 0, 0); return c;
+}
+function track(g, W, H, G, t = 99) {
+  const k = W / TW, px = x => (x - TX0) * k, pz = z => (z - TZ0) * k, C = '#6ff2cf', A = '#ffc861'; g.drawImage(dark(G, W, H), 0, 0);
+  g.strokeStyle = 'rgba(111,242,207,.10)'; g.lineWidth = 1; for (let x = 0; x < W; x += 60) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); } for (let y = 0; y < H; y += 60) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+  // 走过的路：越来越长，点跟着往前跑
+  const L = []; let all = 0; for (let i = 0; i + 1 < TRACK.length; i++) { L.push(hypot(TRACK[i + 1][0] - TRACK[i][0], TRACK[i + 1][1] - TRACK[i][1])); all += L[i]; }
+  const u = min(1, max(0, (t - 0.6) / 6.4)), e = u * u * (3 - 2 * u); let left = all * e, x = TRACK[0][0], z = TRACK[0][1]; g.setLineDash([12, 9]); g.strokeStyle = A; g.lineWidth = 4; g.beginPath(); g.moveTo(px(x), pz(z));
+  for (let i = 0; i < L.length && left > 0; i++) { const q = min(1, left / L[i]); x = TRACK[i][0] + (TRACK[i + 1][0] - TRACK[i][0]) * q; z = TRACK[i][1] + (TRACK[i + 1][1] - TRACK[i][1]) * q; g.lineTo(px(x), pz(z)); left -= L[i]; } g.stroke(); g.setLineDash([]);
+  const X = px(x), Y = pz(z), stop = e >= 1; for (let i = 0; i < 3; i++) { const q = (t * 0.7 + i / 3) % 1; g.strokeStyle = `rgba(255,200,97,${(1 - q) * 0.8})`; g.lineWidth = 3; g.beginPath(); g.arc(X, Y, 8 + q * 46, 0, PI * 2); g.stroke(); } g.fillStyle = A; g.beginPath(); g.arc(X, Y, 9, 0, PI * 2); g.fill();
+  g.textBaseline = 'middle'; g.textAlign = 'left'; const tag = (s, a, b, c = C, f = 20) => { g.font = `700 ${f}px ${HAN}`; const w = g.measureText(s).width; g.fillStyle = 'rgba(4,20,24,.78)'; g.fillRect(a - 8, b - f * 0.8, w + 16, f * 1.6); g.fillStyle = c; g.fillText(s, a, b); };
+  tag('东湾码头', px(1230) + 14, pz(975)); tag('金沙海滩', px(-20), pz(470)); if (e > 0.02) tag('流星 GT', X + 22, Y - 30, A, 22);
+  if (stop) { g.strokeStyle = '#ff6a55'; g.lineWidth = 4; g.setLineDash([10, 7]); g.beginPath(); g.arc(X, Y, 66, 0, PI * 2); g.stroke(); g.setLineDash([]); tag('不动了', X - 34, Y + 92, '#ff8d7a', 24); }
+  // 上下两条栏
+  g.fillStyle = 'rgba(4,16,20,.92)'; g.fillRect(0, 0, W, 58); g.fillRect(0, H - 50, W, 50); g.fillStyle = C; g.font = `900 25px ${HAN}`; g.fillText('车辆定位 · 03 号', 26, 30); g.textAlign = 'right'; g.font = `700 20px ${HAN}`; g.fillText('小雷的电脑', W - 120, 30); for (let i = 0; i < 4; i++) { g.globalAlpha = i < 3 || (t * 2 | 0) % 2 ? 1 : 0.25; g.fillRect(W - 96 + i * 18, 42 - (i + 1) * 7, 11, (i + 1) * 7); } g.globalAlpha = 1;
+  g.textAlign = 'left'; g.font = `500 20px ${NUM}`; g.fillText(stop ? '信号稳定　离金沙海滩 530 米　已停留' : '正在移动　海上　快放 60 倍', 26, H - 24); if (stop) { const m = Math.floor((t - 7) * 60); g.fillText(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`, 26 + g.measureText('信号稳定　离金沙海滩 530 米　已停留').width + 14, H - 24); }
+  g.strokeStyle = '#0c1a1e'; g.lineWidth = 22; g.strokeRect(0, 0, W, H); g.strokeStyle = 'rgba(111,242,207,.35)'; g.lineWidth = 2; g.strokeRect(12, 12, W - 24, H - 24);
+}
+
+const KINDS = { chart: [1200, 780, chart], photo: [1060, 780, photo], slip: [900, 780, slip], track: [1200, 760, track] };
+export const LIVE = { track: '合上电脑' };      // 会动的画面（要一直重画）→ 看完按 E 的提示
+export function drawPaper(G, kind, cv, t) {
+  const [W, H, fn] = KINDS[kind]; if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; } const g = cv.getContext('2d'); g.clearRect(0, 0, W, H); g.save(); fn(g, W, H, G, t); g.restore(); return cv;
 }
 
 // 屋里桌上的那一张：w 米宽，平放，转 rot

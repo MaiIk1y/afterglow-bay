@@ -1,14 +1,16 @@
 // 主线第二幕（第七到十二章）：大飞进去了，他背后的走私老板潮爷找上门来。
 // 莺姐的酒馆、七号仓、海上捞货、海景别墅、名车馆、外海的大游艇——把枪、船、房子、车馆都用进故事里。
 import { rand, clamp, d2, dist } from './util.js';
-import { CAST, tideLook } from './people/looks.js';
+import { CAST, tideLook, thugLook } from './people/looks.js';
 import { Act, Pile, Float, near, GOLD, RED } from './act.js';
 import { toWorld, FLOOR } from './indoor.js';
 import { curbSpot } from './homesite.js';
 import { NET } from './roads.js';
-import { DOCK_POS, roadSpot, spawnRunner } from './missions.js';
+import { DOCK_POS, roadSpot, spawnRunner, hpPct } from './missions.js';
 import { waterAt } from './sea.js';
 import { Sheet, loadDuo } from './papers.js';
+import { HALL } from './dealersite.js';
+import { Barge } from './barge.js';
 const { sin, cos, atan2, hypot, abs, min, max, PI } = Math;
 
 // ---------- 第七章 · 夜莺酒馆：潮爷是谁；门口来了一车人 ----------
@@ -272,6 +274,44 @@ class Ch9 extends Act {
   end() { for (const c of this.crates) c.remove(); this.crates.length = 0; if (this.own && this.own.kind === 'mission') this.own.kind = 'moored'; }
 }
 
+// ---------- 开车时的追兵：从身后追上来，或者从前面的路口插进来 ----------
+// 顺着导航线往前一百来米，那附近的路口（没有导航线就在身边随便找）
+function cutIn(G, minD) {
+  const p = G.playerPos, P = G.nav.path; let x = p.x, z = p.z, L = 105;
+  if (P) for (let i = 0; i + 1 < P.length && L > 0; i++) { const dx = P[i + 1][0] - x, dz = P[i + 1][1] - z, l = Math.hypot(dx, dz) || 1, k = Math.min(1, L / l); x += dx * k; z += dz * k; L -= l; }
+  return roadSpot(G, x, z, 20, 85, p, (a, b) => dist(a, b, p.x, p.z) > minD) || roadSpot(G, p.x, p.z, minD, 160);
+}
+class Tail {
+  // max 一共来几辆；two 同时最多几辆；first、gap 第一辆和后面每辆隔几秒；cut 第几辆从路口插进来；make(n) 给出 { type, paint, look, gun, keep }
+  constructor(A, o) { this.A = A; this.G = A.G; this.o = o; this.list = []; this.n = 0; this.t = o.first; this.path = []; this.off = false; }
+  get live() { return this.list.filter(c => c.active && !c.dead && c.ai && c.ai.mode === 'hunt'); }
+  near(r) { const p = this.G.playerPos; return this.live.filter(c => dist(c.x, c.z, p.x, p.z) < r).length; }
+  marks() { return this.live.map(c => ({ x: c.x, z: c.z, r: 1, small: true, foe: true, color: RED })); }
+  // 你刚开过的路上、大约 d 米以前的地方（开得还不够远、那儿有车挡着就先不来）
+  behind(d) {
+    let q = null, L = 0; const T = this.path; for (let i = T.length - 1; i > 0; i--) { L += dist(T[i].x, T[i].z, T[i - 1].x, T[i - 1].z); if (L > d) { q = T[i - 1]; break; } }
+    return q && !this.G.cars.some(c => dist(c.x, c.z, q.x, q.z) < 7) ? { x: q.x, z: q.z, y: q.y, h: q.h } : null;
+  }
+  // 每帧：v 是你开的车，left 是离目的地多远
+  step(dt, v, left) {
+    const G = this.G, o = this.o, p = G.playerPos, T = this.path, q = T[T.length - 1];
+    if (!q || dist(q.x, q.z, p.x, p.z) > 4) { T.push({ x: p.x, z: p.z, y: v.y, h: atan2(v.vx, v.vz) }); if (T.length > 40) T.shift(); }
+    if (!this.off && (this.t -= dt) <= 0 && this.n < o.max && this.live.length < o.two && left > 170) {
+      const cut = this.n === o.cut, s = cut ? cutIn(G, 75) : this.behind(52); this.t = s ? o.gap : 0.5;
+      if (s) {
+        const n = this.n++, k = o.make(n), c = spawnRunner(G, s, k.type, k.paint, k.look, k.keep ? { mode: 'hunt', fast: 23, gap: k.keep } : { mode: 'hunt', fast: 23 });
+        if (!cut) { const u = Math.min(20, v.speed + 2); c.vx = sin(s.h) * u; c.vz = cos(s.h) * u; } this.list.push(c); this.A.cars.push(c);
+        if (k.gun) { G.gang.add(-0.38, -0.1, 0, { car: c, gun: k.gun, look: k.look, hp: 80, view: 60 }); G.gang.rouse(); } if (o.came) o.came(n);
+      }
+    }
+    // 甩远了就不追了
+    for (const c of this.live) if (dist(c.x, c.z, p.x, p.z) > (o.lose || 260)) { c.lostT = (c.lostT || 0) + dt; if (c.lostT > 4) this.drop(c); } else c.lostT = 0;
+  }
+  drop(c) { for (const o of this.G.chars) if (o.car === c && o.gm) o.gm.out = true; this.G.removeCar(c); }
+  // 快到地方了：掉头走人。真有人在追才返回 true
+  quit() { const L = this.live, p = this.G.playerPos; this.off = true; for (const c of L) { c.ai.mode = 'flee'; c.ai.gap = 0; c.ai.flee = p; } if (L.length) for (const o of this.G.gang.list) if (o.car) o.gm.mode = 'wait'; return L.length > 0; }
+}
+
 // ---------- 第十章 · 看房：装成买家进潮爷的别墅，找三样东西；下山的时候有人追 ----------
 // 三样东西放在屋里哪（房间坐标，米）：哪张纸、多高、多宽、转多少、看的时候说什么
 const CLUES = [
@@ -282,7 +322,7 @@ const CLUES = [
 class Ch10 extends Act {
   constructor(M, S) {
     super(M, S);
-    const G = this.G; this.quiet = true; this.got = 0; this.away = 0; this.hunt = []; this.h = G.estate.by.cliff; this.own = G.estate.owns('cliff'); this.dest = G.W.places.paper; loadDuo();
+    const G = this.G; this.quiet = true; this.got = 0; this.away = 0; this.tail = null; this.h = G.estate.by.cliff; this.own = G.estate.owns('cliff'); this.dest = G.W.places.paper; loadDuo();
     const g = (this.g = M.givers.find(o => o.id === 'takedown')); g.char.visible = false; this.mei = this.person(CAST.mei, g.x, g.z, g.h); this.mei.kind = 'passenger';
     const redo = this.from === 'out';      // 上次已经把东西拿到了：直接从别墅门口开始
     this.talk(redo ? [
@@ -317,7 +357,7 @@ class Ch10 extends Act {
     return [];
   }
   back() { const v = this.v; return [{ x: v.x, z: v.z, y: v.y, r: 2.6, color: 0xff5fa2, label: '车' }]; }
-  chasers() { return this.hunt.filter(c => c.active && !c.dead && c.ai).map(c => ({ x: c.x, z: c.z, r: 1, small: true, foe: true, color: RED })); }
+  chasers() { return this.tail ? this.tail.marks() : []; }
   door() { const [x, z] = toWorld(this.h, this.h.spot.in[0], this.h.spot.in[1]); return { x, z, y: this.h.base + FLOOR }; }
   step(dt) {
     const G = this.G, s = this.stage, h = this.h, p = G.playerPos, me = this.mei; if (near(p, h.out, 3.4)) G.claimed = true;      // 办正事的时候，门口不弹「看房」
@@ -342,7 +382,8 @@ class Ch10 extends Act {
       const D = this.door(); if (this.ask(D, 1.15, s === 5 ? '先出去' : '出门')) G.estate.leave();
       G.claimed = true;      // 正在找东西：床、衣柜先不管
     } else if (s === 7) {
-      if (this.pickup(me, dt)) { this.stage = 8; this.v = G.playerCar; this.away = 0; this.wave = 0; this.waveT = 2.5; this.trail = []; }
+      if (this.pickup(me, dt)) { this.stage = 8; this.v = G.playerCar; this.away = 0; this.tail = new Tail(this, { max: 4, two: 2, first: 2.5, gap: 9, cut: 1, came: n => this.warn(n),
+        make: n => ({ type: n % 2 ? 'thunder' : 'shanmao', paint: 0x0d0e11, look: tideLook(), gun: n % 2 ? null : n ? 'smg' : 'pistol', keep: n % 2 ? 0 : 9 }) }); }      // 有枪手的咬在后面打，没枪手的往上撞
     } else if (s === 8) this.flight(dt);
   }
   // 人在车上才算数；下了车给一会儿时间回来
@@ -393,24 +434,16 @@ class Ch10 extends Act {
     if (this.mei.state !== 'seated') this.ride(this.mei, this.v); this.text = '上车！';
     this.later(0.4, () => G.hud.sub('这边！快上车！', '阿梅'));
   }
-  // 下山：两辆车追上来，从车窗里开枪
+  // 下山：追上来的车从车窗里开枪
+  warn(n) {
+    if (n) return; this.talk([['阿梅', '他们追上来了！开快点！'], ['阿梅', '你开你的，我抄车牌。']]);
+    this.later(5.5, () => { if (this.stage === 8) this.G.hud.toast('开着车也能还手：按住右键或者按 V 瞄准，左键开火'); });
+  }
   flight(dt) {
-    const G = this.G, p = G.playerPos; if (!this.stay(dt, '')) return;
-    const live = this.hunt.filter(c => c.active && !c.dead && c.ai && c.ai.mode === 'hunt'), left = dist(p.x, p.z, this.dest.x, this.dest.z), T = this.trail, q = T[T.length - 1];
-    if (!q || dist(q.x, q.z, p.x, p.z) > 4) { T.push({ x: p.x, z: p.z, y: this.v.y, h: atan2(this.v.vx, this.v.vz) }); if (T.length > 40) T.shift(); }
-    if ((this.waveT -= dt) <= 0 && this.wave < 4 && live.length < 2 && left > 170) {
-      const s = this.wave === 1 ? cutIn(G, 75) : behind(G, T, 52); this.waveT = this.wave < 1 ? 5 : 12; if (!s) this.waveT = 0.5;
-      if (s) {
-        const n = this.wave++, c = spawnRunner(G, s, n % 2 ? 'thunder' : 'shanmao', 0x0d0e11, tideLook(), n % 2 ? { mode: 'hunt', fast: 23 } : { mode: 'hunt', fast: 23, gap: 9 }); if (n !== 1) { const v = Math.min(20, this.v.speed + 2); c.vx = sin(s.h) * v; c.vz = cos(s.h) * v; } this.hunt.push(c); this.cars.push(c);      // 有枪手的咬在后面打，没枪手的往上撞
-        if (n % 2 === 0) { G.gang.add(-0.38, -0.1, 0, { car: c, gun: n ? 'smg' : 'pistol', look: tideLook(), hp: 80, view: 60 }); G.gang.rouse(); }
-        if (this.wave === 1) { this.talk([['阿梅', '他们追上来了！开快点！'], ['阿梅', '你开你的，我抄车牌。']]); this.later(5.5, () => { if (this.stage === 8) G.hud.toast('开着车也能还手：按住右键或者按 V 瞄准，左键开火'); }); }
-      }
-    }
-    // 甩远了就不追了
-    for (const c of live) if (dist(c.x, c.z, p.x, p.z) > 260) { c.lostT = (c.lostT || 0) + dt; if (c.lostT > 4) { for (const o of G.chars.slice()) if (o.car === c && o.gm) o.gm.out = true; G.removeCar(c); } } else c.lostT = 0;
+    const G = this.G, p = G.playerPos, T = this.tail; if (!this.stay(dt, '')) return; const left = dist(p.x, p.z, this.dest.x, this.dest.z); T.step(dt, this.v, left);
     // 报社门口全是记者和摄像头：快到了他们就掉头走
-    if (left < 75 && live.length) { for (const c of live) { c.ai.mode = 'flee'; c.ai.gap = 0; c.ai.flee = p; } for (const o of G.gang.list) o.gm.mode = 'wait'; this.later(0.6, () => G.hud.sub('他们掉头了！报社门口全是摄像头，他们不敢来。', '阿梅')); }
-    this.text = live.some(c => dist(c.x, c.z, p.x, p.z) < 85) ? '甩开后面的车，把阿梅送到晚霞日报社' : '把阿梅送到晚霞日报社';
+    if (left < 75 && !T.off && T.quit()) this.later(0.6, () => G.hud.sub('他们掉头了！报社门口全是摄像头，他们不敢来。', '阿梅'));
+    this.text = T.near(85) ? '甩开后面的车，把阿梅送到晚霞日报社' : '把阿梅送到晚霞日报社';
     if (near(this.v, this.dest, 13) && this.v.speed < 3) this.finish();
   }
   finish() {
@@ -427,17 +460,93 @@ class Ch10 extends Act {
   end() { this.g.char.visible = true; this.g.char.x = this.g.x; }
 }
 
-// 追兵从哪儿冒出来：顺着导航线往前一百来米，那附近的路口（没有导航线就在身边随便找）
-function cutIn(G, minD) {
-  const p = G.playerPos, P = G.nav.path; let x = p.x, z = p.z, L = 105;
-  if (P) for (let i = 0; i + 1 < P.length && L > 0; i++) { const dx = P[i + 1][0] - x, dz = P[i + 1][1] - z, l = Math.hypot(dx, dz) || 1, k = Math.min(1, L / l); x += dx * k; z += dz * k; L -= l; }
-  return roadSpot(G, x, z, 20, 85, p, (a, b) => dist(a, b, p.x, p.z) > minD) || roadSpot(G, p.x, p.z, minD, 160);
-}
-
-// 从身后追上来：你刚开过的路上、大约 d 米以前的地方（车不够长、那儿有车挡着就先不来）
-function behind(G, trail, d) {
-  let q = null, L = 0; for (let i = trail.length - 1; i > 0; i--) { L += dist(trail[i].x, trail[i].z, trail[i - 1].x, trail[i - 1].z); if (L > d) { q = trail[i - 1]; break; } }
-  return q && !G.cars.some(c => dist(c.x, c.z, q.x, q.z) < 7) ? { x: q.x, z: q.z, y: q.y, h: q.h } : null;
+// ---------- 第十一章 · 展厅里的车：替潮爷提车，车里藏了定位器；一路上不能刮花 ----------
+const QUAY = { x: 1201, z: 982.5 };      // 东湾码头：把车停在跳板前面
+class Ch11 extends Act {
+  constructor(M, S) {
+    super(M, S); const redo = this.from === 'car'; this.quiet = true; this.away = 0; this.tail = null; this.said = 0; HALL.deadT = HALL.robT = 0;
+    this.talk(redo ? [
+      ['小雷', '我又求哥们开了一张单子，就说上一辆……被海鸥砸了。'], ['小雷', '这回慢点开。我求你。'],
+    ] : this.again ? [
+      ['小雷', '车还在展厅里等着呢。去吧。'],
+    ] : [
+      ['小雷', '单子改好了，提车人写的是你。车就在霞光名车馆。'],
+      ['小雷', '我哥们在后备箱里塞了个定位器。车开到哪儿，我电脑上都看得见。'],
+      ['你', '所以我提了车，直接给他们送去？'],
+      ['小雷', '对。东湾码头，有人接。你只管装成送车的。'],
+      ['小雷', '千万别刮花！刮花了他们会蹲下来仔细看，一看就露馅了。'],
+    ], () => { if (redo) this.fade(() => this.keys()); else { this.stage = 1; this.text = '去霞光名车馆提车'; } }, '小雷在说话');
+  }
+  get v() { return this.gt; }
+  targets() {
+    const s = this.stage, v = this.gt;
+    if (s === 1) { if (this.G.rooms.cur !== HALL) return [{ x: HALL.x, z: HALL.z, y: 0, r: 1.4, color: GOLD, label: '霞光名车馆' }]; const [x, z] = toWorld(HALL, ...HALL.serve); return [{ x, z, y: HALL.base + FLOOR, r: 0.9, low: 0.6, color: GOLD, label: '提车' }]; }
+    if (s === 3) return this.G.playerCar === v ? [{ x: QUAY.x, z: QUAY.z, r: 4.5, color: GOLD, label: '东湾码头' }, ...this.tail.marks()] : [{ x: v.x, z: v.z, y: v.y, r: 2.6, color: 0xff5fa2, label: '流星 GT' }, ...this.tail.marks()];
+    return [];
+  }
+  step(dt) {
+    const G = this.G, s = this.stage; if (this.barge && s < 5) this.barge.update(dt);
+    if (s === 1) {
+      if (G.rooms.cur !== HALL || !HALL.serve) return; const [x, z] = toWorld(HALL, ...HALL.serve);
+      if (this.ask({ x, z, y: HALL.base + FLOOR }, 1.9, '把提车单递过去')) {
+        this.stage = 2; this.talk([
+          ['销售', '流星 GT，曜石黑，全款付清……名字也对。'],
+          ['销售', '单子上写着「别留手印」，我们擦了一上午。'],
+          ['你', '我开的时候，尽量不碰方向盘。'],
+          ['销售', '……先生，您开慢点。真的，求您了。'],
+        ], () => this.fade(() => this.keys()), '销售在说话');
+      }
+    } else if (s === 3) this.haul(dt);
+    else if (s >= 5 && this.barge) { this.barge.v = Math.max(-3.4, this.barge.v - dt * 0.7); this.barge.lift = Math.min(1, this.barge.lift + dt * 0.45); this.barge.update(dt); this.barge.carry(this.gt, 0.3, 2.2, 0); for (const [c, a, b] of this.crew) { const p = this.barge.at(a, b); c.x = p.x; c.z = p.z; c.y = p.y; } }
+  }
+  // 车已经停在门口，人坐进去
+  keys() {
+    const G = this.G; this.mark('car'); this.stage = 3; if (G.playerCar) G.pc.exit(true);
+    const c = (this.gt = this.car('liuxing', 0x08080a, 9.1, 233.5, PI)); G.pc.spawn(11.4, 233.5, PI); G.pc.enterCar(c); this.text = '把车送到东湾码头';
+    this.barge = new Barge(G, QUAY.x, 1001.3, PI); this.props.push(this.barge);
+    this.men = [[-3.1, 5.2, 0.35], [3.3, 5.6, -0.5]].map(([x, z, h]) => this.person(tideLook(), QUAY.x + x, QUAY.z + z, PI + h)); for (const m of this.men) m.still = true;
+    this.tail = new Tail(this, { max: 3, two: 1, first: 13, gap: 13, cut: 1, lose: 190, came: n => this.warn(n), make: n => ({ type: ['lumen', 'thunder', 'lumen'][n], paint: [0x7a2a12, 0x4a1f5c, 0x20462e][n], look: thugLook() }) });
+    this.later(1.2, () => this.phone('小雷', ['定位器亮了！我这儿看得一清二楚。', '东湾码头在城东，沿着导航走。……你刚才是不是压线了？']));
+  }
+  warn(n) {
+    const G = this.G; if (n === 0) this.phone('小雷', ['后面那辆车跟了你三个路口了……是偷车的！', '别让他们碰到车！开快点！']);
+    else this.later(1, () => G.hud.sub(n === 1 ? '又来一辆！这车怎么这么招人？' : '还有？！他们是开了个群吗？', '小雷'));
+  }
+  haul(dt) {
+    const G = this.G, v = this.gt, p = G.playerPos, T = this.tail, k = hpPct(v), left = dist(v.x, v.z, QUAY.x, QUAY.z);
+    if (!v.active || v.dead || v.drowned) return this.M.fail('车毁了');
+    if (k < 50) return this.M.fail('车撞成这样，他们不会收了');
+    if (G.playerCar !== v) { this.text = '回到车上！'; if ((this.away += dt) > 40) this.M.fail('车被人开走了'); return; }
+    this.away = 0; T.step(dt, v, left); this.text = `把车送到东湾码头　车况 ${k}%`;
+    if (k < 85 && this.said < 1) { this.said = 1; G.hud.sub('我听见「咣」的一声！你撞哪儿了？', '小雷'); } else if (k < 65 && this.said < 2) { this.said = 2; G.hud.sub('别撞了别撞了！再撞他们就不收了！', '小雷'); }
+    if (left < 120 && !T.off && T.quit()) this.later(0.5, () => G.hud.sub('他们看见码头上那几个人，掉头就跑。', '小雷'));
+    if (near(v, QUAY, 5.5) && v.speed < 2) { if (G.wanted >= 1) { G.prompt = '有警察跟着，先把他们甩掉再来'; return; } this.hand(k); }
+  }
+  hand(k) {
+    this.stage = 4; this.gt.ctl.thr = 0; this.talk([
+      ['潮爷的人', '怎么是你？老周呢？'], ['你', '拉肚子。'], ['潮爷的人', '又拉肚子？'], ['你', '他爱吃生蚝。'],
+      ['潮爷的人', k >= 97 ? '……车不错，跟新的一样。钥匙给我。' : k >= 80 ? '这儿怎么蹭了一道？……算了，海上看不出来。钥匙给我。' : '你是开来的，还是滚来的？……算了，要赶潮水。钥匙给我。'],
+    ], () => this.fade(() => this.sail_()), '潮爷的人在说话');
+  }
+  // 车上了驳船，慢慢开走
+  sail_() {
+    const G = this.G, B = this.barge, me = G.player; if (G.playerCar) G.pc.exit(true); this.stage = 5; this.text = ''; this.gt.sleep = true; this.gt.driver = null; this.gt.kind = 'mission'; G.pc.spawn(QUAY.x + 2.2, QUAY.z + 2.5, 0); me.h = 0;
+    this.crew = [[this.men[0], -2.3, 4.6], [this.men[1], 2.6, -2.6]]; for (const [c] of this.crew) { c.h = c.h0 = PI; }
+    this.shoot(t => { const c = this.gt; return [QUAY.x - 19 + t * 0.25, 3.7 + t * 0.12, QUAY.z + 11 + t * 0.7, c.x + 0.5, 1.1, c.z - Math.max(0.6, 5.5 - t * 1.2), 44]; });      // 从水面上看过去：岸上的你、甲板上的车
+    this.later(1.5, () => G.hud.sub('十六万五，就这么开走了。', '你')); this.later(4.4, () => G.hud.sub('方向盘上的手印，我可没擦。', '你'));
+    this.later(7.6, () => this.fade(() => { this.cut(); G.busy = true; this.stage = 6; this.watch(); }));
+  }
+  watch() {
+    this.read('track', [
+      ['小雷', '信号出海了……往西，贴着南边绕过去……'],
+      ['小雷', '停了。金沙海滩外面，五百来米，一动不动。'],
+      ['你', '跟海图上那个红圈，一模一样。'],
+      ['小雷', '「夜潮号」就在那儿。潮爷也在。'],
+    ], () => this.talk([
+      ['小雷', '老张说，明天傍晚退潮，是上船最好的时候。'], ['小雷', '大家都去码头。我也去……我在岸上给你们加油。'],
+    ], () => this.M.win(10000, '找到「夜潮号」了'), '小雷在说话'));
+  }
+  end() { if (this.gt) { const i = this.cars.indexOf(this.gt); if (i >= 0) this.cars.splice(i, 1); if (this.G.playerCar === this.gt) this.gt.kind = 'stolen'; else if (this.gt.active) this.G.removeCar(this.gt); } }
 }
 
 export const ACT2 = [
@@ -445,4 +554,5 @@ export const ACT2 = [
   { title: '七号仓的夜班', at: 'bar', K: Ch8 },
   { title: '黑水', at: 'pier', K: Ch9 },
   { title: '看房', at: 'takedown', K: Ch10 },
+  { title: '展厅里的车', at: 'race', K: Ch11 },
 ];
