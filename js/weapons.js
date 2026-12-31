@@ -107,6 +107,7 @@ export class Arsenal {
     this.last = 'fist'; this.cool = 0; this.rel = 0; this.bloom = 0; this.hip = 0; this.want = 0; this.tog = false; this.scopeK = 0; this.zoomK = 1; this.combo = 1;
     this.cam = { aim: 0, fov: 48, dist: 2.1, side: 0.68, scope: 0, kick: 0, kickY: 0 };
     this.pt = { x: 0, y: 0, z: 0, d: 50, what: '', ch: null };
+    this.props = [];      // 任务里能打坏的东西（货堆）
     this.nades = []; this.rockets = []; this.drops = []; this.gunT = 0; this.noiseT = 0; this.wheel = false; this.inCar = false; this.dirs = [];
     const ch = G.player; this.cur = WEAPONS[this.S.cur] && (this.S.cur === 'fist' || this.S.own[this.S.cur]) ? this.S.cur : 'fist';
     ch.wp = this.cur === 'fist' ? null : WEAPONS[this.cur]; ch.aimH = ch.h; ch.aimP = 0;
@@ -342,6 +343,7 @@ export class Arsenal {
     const G = this.G, fx = G.fx, S = this.shots, cam = G.camera.position, near = d2(h.x, h.z, cam.x, cam.z) < 120 * 120, x = h.x, y = h.y, z = h.z;
     const fall = w.pel ? clamp(1.25 - h.t / 38, 0.15, 1) : w.id === 'sniper' ? 1 : clamp(1.2 - h.t / (w.range * 1.6), 0.45, 1); dmg *= fall;
     if (h.what === 'world') {
+      if (h.box && h.box.prop && by === 'player') h.box.prop.hurt(dmg);
       if (!near) return 0;
       const thin = h.kind === 'thin' || h.kind === 'soft', dirt = h.kind === 'ground' && (onTerrain(x, z) || (x < -15 && z < 850)), c = dirt ? (x < -15 ? PUFF.sand : PUFF.dirt) : PUFF.box;
       if (!dirt) S.hole(x, y, z, h.nx, h.ny, h.nz, thin ? 1 : 0, w.pel ? 0.055 : 0.085);
@@ -577,6 +579,7 @@ export class Arsenal {
       c.wake(); c.vx += ((c.x - x) / l) * 9 * k / Math.max(0.5, c.t.mass); c.vz += ((c.z - z) / l) * 9 * k / Math.max(0.5, c.t.mass); if (o.by === 'player') c.hitByPlayer = G.clock;
       c.damage((o.car ? 65 : (o.dmg || 150) * 0.9) * k, G);
     }
+    for (const q of this.props.slice()) { const d = Math.max(0, hypot(q.x - x, q.y + 0.6 - y, q.z - z) - 0.8); if (d < R) q.hurt((o.dmg || 150) * (1 - d / R) * 2); }
     if (G.shark && G.shark.blast) G.shark.blast(x, z, R);
     this.scare(x, z, 75, 1);
     if (!o.car) for (let i = 0; i < 4; i++) this.shots.hole(x + rand(-1.5, 1.5), groundAt(x, z, false, y) + 0.01, z + rand(-1.5, 1.5), 0, 1, 0, 0, rand(0.2, 0.5));

@@ -180,12 +180,14 @@ export class Missions {
       ch.h = g.h;
       if (!this.active && d2(p.x, p.z, g.x, g.z) < 400) ch.h = Math.atan2(p.x - g.x, p.z - g.z);
     }
-    this.storyBeam.show(mk ? mk.x : 0, 0.15, mk ? mk.z : 0, !!mk && G.state !== 'title', true);
+    const lo = mk && mk.low;      // 屋里的目标：贴着地面一圈微光，不挡视线
+    this.storyBeam.mesh.scale.set(lo ? 0.36 : 1, lo ? lo / 48 : 1, lo ? 0.36 : 1);
+    this.storyBeam.show(mk ? mk.x : 0, mk && mk.y !== undefined ? mk.y : 0.15, mk ? mk.z : 0, !!mk && G.state !== 'title', !lo);
     if (!this.active) {
       this.hideBeams();
       if (G.state !== 'play' || this.cool > 0 || G.hud.talking) return;
-      const r = G.playerCar ? 8.5 : 3.2;
-      if (mk && d2(p.x, p.z, mk.x, mk.z) < r * r) {
+      const r = G.playerCar ? 8.5 : 3.2, mr = mk && mk.foot ? (G.playerCar ? 0 : mk.foot) : r;
+      if (mk && d2(p.x, p.z, mk.x, mk.z) < mr * mr) {
         G.prompt = `${G.touchHint('E')}主线 · 第 ${mk.n} 章「${mk.title}」`;
         G.claimed = true;
         if (G.inp.action) G.story.start(this, mk);
@@ -207,15 +209,15 @@ export class Missions {
     if (!this.active) return;
     const t = a.targets();
     const main = t.find(x => !x.small);
-    if (main) { this.beam.color(main.color || 0xffcf4a); this.beam.mesh.scale.set(main.r / 4.5, 1, main.r / 4.5); this.beam.show(main.x, main.y ?? 0.1, main.z); }
+    if (main) { this.beam.color(main.color || 0xffcf4a); this.beam.mesh.scale.set(main.r / 4.5, main.low ? main.low / 70 : 1, main.r / 4.5); this.beam.show(main.x, main.y ?? 0.1, main.z, true, !main.low); }
     else this.beam.show(0, 0, 0, false);
     let k = 0;
     for (const s of t) {
-      if (!s.small || k >= this.smalls.length) continue;
+      if (!s.small || s.foe || k >= this.smalls.length) continue;
       const b = this.smalls[k++];
       b.color(s.color || 0xffcf4a);
-      b.mesh.scale.set(s.r / 4.5, 1, s.r / 4.5);
-      b.show(s.x, 0.1, s.z, true, false);
+      b.mesh.scale.set(s.r / 4.5, s.low ? s.low / 30 : 1, s.r / 4.5);
+      b.show(s.x, s.y ?? 0.1, s.z, true, false);
       b.mat.uniforms.uA.value = 0.4;
     }
     for (; k < this.smalls.length; k++) this.smalls[k].show(0, 0, 0, false);

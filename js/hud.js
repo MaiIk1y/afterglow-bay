@@ -139,7 +139,9 @@ const GOLD = '#fff1c0', LOCKUP = '#8fb3c9';
 const WHO = {
   海伯: '#ffcf4a', 你: '#fff6ea', 大飞: '#ff6a4d', 小雷: '#ff8a5c', 阿梅: '#ff5fa2', 老K: '#b97cff',
   打手: '#9aa3ad', 广播: '#7ee0e8', 五金铺老板: '#c9b48a', 胖姐: '#7bd84f',
+  莺姐: '#ff7d8c', 老张: '#6fc3e6', 潮爷: '#e8e2cf', 销售: '#c9b48a',
 };
+const whoC = w => WHO[(w || '').replace('（电话）', '')];
 // 导航路线：深色描边 + 目标颜色
 function strokeRoute(g, path, to, w0, w1, col) {
   g.beginPath();
@@ -205,7 +207,7 @@ export class HUD {
     setTimeout(() => el.remove(), 3200);
   }
   // 旁边的人随口说的话：一行小字幕，不打断操作
-  sub(text, who = '') { $('subW').textContent = who; $('subT').textContent = text; $('sub').classList.add('show'); this.subT = 1.6 + text.length * 0.1; }
+  sub(text, who = '') { $('subW').textContent = who; $('subW').style.color = whoC(who) || ''; $('subT').textContent = text; $('sub').classList.add('show'); this.subT = 1.6 + text.length * 0.1; }
   banner(title, sub = '', color = '', dur = 3) {
     $('bTitle').textContent = title;
     $('bSub').textContent = sub;
@@ -230,7 +232,7 @@ export class HUD {
       if (l) {
         this.line = l; this.sayAge = 0;
         this.sayDur = 1.8 + l[1].length * 0.11;
-        box.style.setProperty('--wc', WHO[l[0]] || 'var(--sun)');
+        box.style.setProperty('--wc', whoC(l[0]) || 'var(--sun)');
         $('sayWho').textContent = l[0];
         $('sayText').textContent = l[1];
         $('sayHint').textContent = this.G.input.touchMode ? '点「互动」跳过' : '按 E 跳过';
@@ -385,7 +387,7 @@ export class HUD {
     const blink = Math.floor(G.clock * 4) % 2;
     for (const car of G.cars.concat(G.fleet.cops)) if (car.kind === 'police' && car.active && !car.dead && car.ai) dot(car.x, car.z, 3.6 * s, G.wanted >= 1 ? (blink ? '#ff3b3b' : '#3b6bff') : '#7fa0ff', !!G.save.bag.gear.scan, '#10202b');
     for (const o of G.traffic.officers) dot(o.x, o.z, 2.6 * s, '#3b6bff');
-    for (const t of M.targets()) dot(t.x, t.z, (t.small ? 4 : 6) * s, t.small ? rgba(t.color || 0xffcf4a, 0.55) : hex(t.color || 0xffcf4a), !t.small, '#10202b');
+    for (const t of M.targets()) if (t.foe) dot(t.x, t.z, 3 * s, '#ff5a46', false, '#10202b'); else dot(t.x, t.z, (t.small ? 4 : 6) * s, t.small ? rgba(t.color || 0xffcf4a, 0.55) : hex(t.color || 0xffcf4a), !t.small, '#10202b');
     if (nav && nav.waypoint) dot(nav.waypoint.x, nav.waypoint.z, 5.5 * s, WPC, true, '#10202b');
     // 玩家箭头
     const h = G.playerCar ? G.playerCar.h : G.player.h;

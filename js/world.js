@@ -69,7 +69,7 @@ export function layout() {
   const net = buildNet();
   const L = {
     blocks: [], cellBlk: [], bld: { tower: [], normal: [], house: [], rib: [], villa: [] }, props: [],
-    trees: [], palms: [], pines: [], lamps: [], umbrellas: [], slabs: [], grass: [], paving: [], yards: [],
+    trees: [], palms: [], pines: [], lamps: [], masts: [], umbrellas: [], slabs: [], grass: [], paving: [], yards: [],
     ponds: [], boxes: [], parking: [], signs: [], kerbs: [], places: { givers: [] }, outer: [], net,
   };
   let curK = 'mid';
@@ -319,6 +319,9 @@ export function layout() {
           for (let row = 0; row < 4; row++) containers(x2, z + row * 2.5, 1 + Math.floor(R() * 3));
         }
       }
+      // 高杆灯：立在集装箱之间的过道口，夜里照着堆场；七号仓的灯挂在墙上，照着门前的院子
+      for (let z = b.z0 + 33.6, q = 0; z < b.z1 - 6; z += 30, q++) for (let x2 = b.x0 + 6.4 + (q % 2) * 15.5; x2 < b.x1 - 4; x2 += 46.5) if (!hasDock || Math.abs(x2 - DOCK.x) > 27 || z > DOCK.z + 18) { L.masts.push({ x: x2, z, h: 13 }); col(x2 - 0.16, z - 0.16, x2 + 0.16, z + 0.16, 13); }
+      if (hasDock) for (const e of [-14, 14]) L.masts.push({ x: DOCK.x + e, z: b.z0 + 24.1, h: 9.4, wall: 1 });
     } else if (kind === 'park') {
       const big = b.i1 > b.i0 || b.j1 > b.j0;
       L.grass.push(box(b.x0, b.z0, b.x1, b.z1));
@@ -1012,7 +1015,15 @@ export function buildWorld(scene, quality) {
   // 灯头的光晕（夜里才看得见，正对镜头）
   inst(scene, new T.PlaneGeometry(1, 1), haloMat(), L.lamps.map(l => ({ x: l.x + l.dx * 1.6, y: l.y || 0, z: l.z + l.dz * 1.6, c: 0xffd9a8 })), (o, l) => { o.position.set(l.x, l.y + 6.2, l.z); o.scale.set(4.2, 4.2, 4.2); }, false, false);
   // 路灯照到地面、墙脚的光：画在一张俯视图上，地面和墙的着色器去查
-  lampLightMap(L.lamps, det.fronts, L.glows);
+  lampLightMap(L.lamps, det.fronts, L.glows.concat(L.masts.map(l => (l.wall ? { x: l.x, z: l.z + 12, rx: 21, rz: 19, c: '255,232,200', k: 0.4 } : { x: l.x, z: l.z, rx: 27, rz: 27, c: '255,222,176', k: 0.38 }))));
+  // 堆场的高杆灯：杆子、顶上一圈投光灯；墙上的只有一盏大灯
+  const mg = new GeoBuilder(), wg = new GeoBuilder(), c8 = new T.CylinderGeometry(1, 1, 1, 8), STL = 0x8d959b;
+  mg.geo(c8, 0, 0.25, 0, 0.34, 0.5, 0.34, 0x9a9a94); mg.geo(c8, 0, 4.4, 0, 0.13, 8.8, 0.13, STL); mg.geo(c8, 0, 10.8, 0, 0.09, 4.4, 0.09, STL); mg.geo(c8, 0, 12.7, 0, 0.55, 0.06, 0.55, 0x59626a);
+  for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4, sa = Math.sin(a), ca = Math.cos(a), x = sa * 0.62, z = ca * 0.62; mg.box(x, 12.86, z, 0.52, 0.34, 0.2, 0x3a4048, 0, a, 0.7); mg.box(x + sa * 0.09, 12.79, z + ca * 0.09, 0.44, 0.26, 0.06, 0xfff0d0, 2.2, a, 0.7); }
+  wg.box(0, 0, 0.16, 0.12, 0.12, 0.34, STL); wg.box(0, -0.02, 0.42, 0.9, 0.42, 0.22, 0x3a4048, 0, 0, 0.75); wg.box(0, -0.1, 0.5, 0.78, 0.33, 0.06, 0xfff0d0, 2.2, 0, 0.75);
+  inst(scene, mg.build(), vcMat('static'), L.masts.filter(l => !l.wall), (o, l) => o.position.set(l.x, 0, l.z), hi, true);
+  inst(scene, wg.build(), vcMat('static'), L.masts.filter(l => l.wall), (o, l) => o.position.set(l.x, l.h, l.z), false, true);
+  inst(scene, new T.PlaneGeometry(1, 1), haloMat(), L.masts.map(l => ({ x: l.x, y: l.wall ? l.h - 0.1 : 12.8, z: l.z + (l.wall ? 0.7 : 0), c: 0xffe6c0 })), (o, l) => { o.position.set(l.x, l.y, l.z); o.scale.set(6.5, 6.5, 6.5); }, false, false);
 
   // 遮阳伞
   inst(scene, new T.CylinderGeometry(0.05, 0.05, 2.4, 5).translate(0, 1.2, 0), std(0xeeeeee, 0.6), L.umbrellas.map(u => ({ x: u.x, y: u.y, z: u.z })), (o, u) => o.position.set(u.x, u.y, u.z), false, false);

@@ -17,6 +17,7 @@ const UNIFORM = {
 };
 const TILL = { store: [120, 320], cafe: [80, 220], noodle: [90, 260], boutique: [260, 640], books: [60, 180], salon: [90, 240], laundry: [40, 130], pharmacy: [160, 380], gadgets: [220, 520], bakery: [70, 200], florist: [70, 190], agency: [60, 160], gunshop: [520, 1200], bar: [180, 460], dealer: [900, 2600] };
 const SCARED = ['别、别开枪！', '好好好，你别激动！', '我只是个看店的！', '有话好好说！'], GIVE = ['都给你，都给你！', '就这么多了，真的！', '拿了就走吧……'], EMPTY = ['已经被你拿空了……', '一分钱都没了，真的！'];
+const o_ = c => c.shop && c.shop.who;      // 有名有姓的老板：不会吓得举手
 const lum = c => (c >> 16 & 255) * 0.3 + (c >> 8 & 255) * 0.59 + (c & 255) * 0.11;
 
 function clerkLook(o) {
@@ -42,7 +43,7 @@ export class Staff {
     if (!(o.deadT > G.clock)) {
       const ch = new Char(o.look || (o.look = clerkLook(o)), 'clerk'), [x, z] = toWorld(o, o.clerk[0], o.clerk[1]);
       ch.h0 = this.head(o, o.clerk[2], o.clerk[3]); ch.place(x, z, ch.h0); ch.y = o.base + FLOOR;
-      ch.state = 'idle'; ch.shop = o; ch.fear = 0; ch.give = 0; ch.waveT = 0;
+      ch.state = 'idle'; ch.shop = o; ch.fear = 0; ch.give = 0; ch.waveT = 0; if (o.who) ch.safe = true;
       if (G.people.alloc(ch)) { G.chars.push(ch); S.staff.push(ch); }
     }
     // 顾客：晚上只有便利店、吃饭喝酒的地方有人；酒馆天黑以后才热闹
@@ -93,7 +94,7 @@ export class Staff {
     if (o !== this.was) {
       this.was = o;
       const c = o && this.of(o);
-      if (c && !(c.fear > 0) && G.state === 'play') { c.waveT = 1.5; c.wave = 0; if (!(o.hiT > G.clock)) { G.hud.sub(hello(o), '店员'); G.sfx.talk(); } o.hiT = G.clock + 25; }
+      if (c && !(c.fear > 0) && G.state === 'play') { c.waveT = 1.5; c.wave = 0; if (!(o.hiT > G.clock)) { G.hud.sub(hello(o), o.who || '店员'); G.sfx.talk(); } o.hiT = G.clock + 25; }
     }
     // 警铃
     for (let i = this.alarms.length - 1; i >= 0; i--) {
@@ -108,6 +109,7 @@ export class Staff {
   threat(ch, dt) {
     const G = this.G, o = ch.shop;
     if (ch.slain || ch.state === 'down') return;
+    if (o.who) { if (!(o.hiT > G.clock)) { G.hud.sub(pick(['把枪放下，孩子，这儿不兴这个。', '我见过的枪比你见过的酒瓶还多。']), o.who); G.sfx.talk(); } o.hiT = G.clock + 6; return; }
     if (!(ch.fear > 0)) {
       G.hud.sub(pick(o.robT > G.clock ? EMPTY : SCARED), '店员'); G.sfx.talk();
       for (const c of G.peds.peds) if (c.shop === o && c.state === 'browse') { c.state = 'flee'; c.timer = rand(7, 11); c.fx = G.player.x; c.fz = G.player.z; }
@@ -124,7 +126,7 @@ export class Staff {
     G.achieve('robber');
   }
   // 附近开枪、有人倒下：店员吓得举着手不敢动
-  panic(x, z, R) { const D = this.G.dealer; for (const S of D ? [...this.G.rooms.slots, D.slot] : this.G.rooms.slots) for (const c of S.staff) { if (d2(c.x, c.z, x, z) > R * R) continue; if (c.kind === 'clerk') { if (!c.slain) c.fear = Math.max(c.fear, 7); } else if (c.state === 'browse') { c.state = 'walk'; flee(c, x, z, rand(7, 12)); } } }
+  panic(x, z, R) { const D = this.G.dealer; for (const S of D ? [...this.G.rooms.slots, D.slot] : this.G.rooms.slots) for (const c of S.staff) { if (d2(c.x, c.z, x, z) > R * R) continue; if (c.kind === 'clerk') { if (!c.slain && !o_(c)) c.fear = Math.max(c.fear, 7); } else if (c.state === 'browse') { c.state = 'walk'; flee(c, x, z, rand(7, 12)); } } }
   hurt(ch) { ch.fear = 14; }
   killed(ch) { ch.shop.deadT = this.G.clock + 420; }
 }

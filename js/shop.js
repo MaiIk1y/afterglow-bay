@@ -140,7 +140,7 @@ export class Shop {
     if (!c) { G.prompt = '没有人看店'; return; }
     if (c.fear > 0) return;
     if (G.player.aiming) return;
-    if (G.wanted >= 1 && G.policeSeen) { G.prompt = '店员：先把外面的警察甩掉再说'; return; }
+    if (G.wanted >= 1 && G.policeSeen) { G.prompt = `${o.who || '店员'}：先把外面的警察甩掉再说`; return; }
     G.prompt = `${G.touchHint('E')}${o.key === 'agency' ? '咨询' : o.key === 'salon' ? '理发' : '买东西'}：${o.name}`;
     if (!ctl.action) return;
     if (o.robT > G.clock) { G.hud.sub('你还敢来？！走，走！', '店员'); G.sfx.talk(); c.fear = 3; return; }

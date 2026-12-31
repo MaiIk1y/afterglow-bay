@@ -91,6 +91,12 @@ body:not(.playing) #hud{opacity:0}
 #hurt{position:fixed;inset:0;pointer-events:none;z-index:6;opacity:0;background:radial-gradient(ellipse at center,transparent 50%,rgba(210,24,18,.6) 100%)}
 #fade{position:fixed;inset:0;pointer-events:none;z-index:30;background:#04090c;opacity:0;transition:opacity .6s}
 #fade.on{opacity:1}
+/* 剧情镜头：上下黑边，其他界面先收起来 */
+#cine{position:absolute;inset:0;opacity:0;transition:opacity .3s}
+#cine::before,#cine::after{content:"";position:absolute;left:0;right:0;height:10.5vh;background:#04090c}
+#cine::before{top:0}#cine::after{bottom:0}
+body.cine #cine{opacity:1}
+body.cine #hud>*:not(#cine):not(#say):not(#banner){opacity:0!important}
 #fade.flash{background:#fff6ea;opacity:.8;transition:opacity .05s}
 
 /* 武器：准星、命中、瞄准镜、弹药、轮盘 */
@@ -562,6 +568,7 @@ body.phoning #gun{opacity:0!important}
 </section>
 
 <div id="hud">
+  <div id="cine"></div>
   <div id="tl">
     <div id="obj" hidden><span id="objText"></span><b id="objTimer" hidden></b></div>
     <div id="toasts"></div>

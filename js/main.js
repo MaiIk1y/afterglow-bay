@@ -56,7 +56,8 @@ const ACH = {
   rich: '小有积蓄：存款一万',
   food3: '夜宵准时达：三份外卖全部送到',
   collector: '收藏家：车库三个车位都停满',
-  story: '旧港守护者：完成全部主线剧情',
+  story: '旧港守护者：完成主线第一幕',
+  tide: '退潮：完成主线第二幕',
   toys: '一只都不能少：集齐海湾小动物盲盒',
   homeowner: '有家了：买下第一套房子', skyhigh: '云端：买下全城最高的那一层',
   florist: '移动花店：给路人送出十束花',
@@ -713,7 +714,7 @@ function boot(hot) {
     const play = G.state === 'play';
     let ctl = play && !G.busy ? st : NEUTRAL;
     // 对话字幕：按 E 跳到下一句，这次按键就不再用来接任务、开车库
-    if (G.hud.sayTick(dt, ctl.action)) ctl = Object.assign({}, ctl, { action: false });
+    if (G.hud.sayTick(dt, ctl.action || (play && !!st.action && document.body.classList.contains('cine')))) ctl = Object.assign({}, ctl, { action: false });
     G.inp = ctl;
     G.arms.update(dt, ctl);
     if (G.state !== 'title') G.pc.update(dt, ctl);
@@ -1111,6 +1112,7 @@ function boot(hot) {
   G.arms = new Arsenal(G, scene);
   G.rooms = new Rooms(G, scene, W);
   G.rooms.staff = new Staff(G);
+  G.story.settle();
   G.estate = new Estate(G); G.garage.fit();
   for (const s of G.save.garage.back || []) G.garage.keep(s, 0);
   delete G.save.garage.back;

@@ -1,5 +1,6 @@
-// 主线剧情：六章。地产商大飞想把旧港的老街坊赶走，你帮快喷车行的海伯一步步把他扳倒。
-// 每章从白金色光柱开始（海伯、小雷、老K、阿梅那里），对话放字幕，说完就开始任务。
+// 主线剧情。第一幕六章：地产商大飞想把旧港的老街坊赶走，你帮快喷车行的海伯一步步把他扳倒。
+// 第二幕（第七到十二章）在 story2.js：大飞背后的走私老板潮爷。
+// 每章从白金色光柱开始（海伯、小雷、老K、阿梅、莺姐、老张那里），对话放字幕，说完就开始任务。
 // 章节借用任务系统（Missions）显示目标、光柱、导航和计时
 import { NET } from './roads.js';
 import { rand, d2, dist, clamp } from './util.js';
@@ -7,12 +8,15 @@ import { Car } from './vehicles.js';
 import { Char, flee, resumeWalk } from './people.js';
 import { CAST, thugLook } from './people/looks.js';
 import { roadSpot, raceWalk, spawnRunner, addRider, bail, releaseCar, chaseCheck, hpPct, DOCK_POS } from './missions.js';
+import { ACT2 } from './story2.js';
+import { toWorld } from './indoor.js';
 
 // 固定人物的长相在 people/looks.js；手下每次随机换一张脸
 const LOOK = { haibo: CAST.haibo, lei: CAST.lei, mei: CAST.mei, boss: CAST.boss, keeper: CAST.keeper, get thug() { return thugLook(); }, get thug2() { return thugLook(); } };
 const GOLD = 0xfff1c0;
-const CN = ['', '一', '二', '三', '四', '五', '六'];
-const WHO = { haibo: '海伯', race: '小雷', heist: '老K', takedown: '阿梅' };
+const CN = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二'];
+const WHO = { haibo: '海伯', race: '小雷', heist: '老K', takedown: '阿梅', bar: '莺姐', pier: '老张' }, WHERE = { bar: '（街口的夜莺酒馆）', pier: '（旧港渔码头）' };
+const ACT1 = 6;      // 第一幕有几章
 const near = (p, t, r) => d2(p.x, p.z, t.x, t.z) < r * r;
 
 // 第一章 · 初到晚霞湾：帮海伯去旧港的五金铺取零件
@@ -462,17 +466,33 @@ export const CHAPTERS = [
   { title: '七号仓', at: 'heist', K: Ch4 },
   { title: '证人', at: 'takedown', K: Ch5, car: true },
   { title: '晚霞之后', at: 'haibo', K: Ch6, car: true },
+  ...ACT2,
 ];
 
 export class Story {
   constructor(G) {
     this.G = G;
-    this.cool = 0; this.endT = 0; this.hintT = 0;
+    this.cool = 0; this.endT = 0; this.hintT = 0; this.tries = 0; this.lastN = 0; this.ringT = 14;
     const H = G.W.places.haibo;
     const ch = (this.haibo = new Char(LOOK.haibo, 'giver'));
     ch.place(H.x, H.z, H.h);
     ch.state = 'idle';
     if (G.people.alloc(ch)) G.chars.push(ch);
+    // 老张在旧港渔码头的栈桥边上
+    this.bar = null;
+    this.pier = { x: -63.3, z: 876.6, h: Math.PI / 2 };
+    const zh = (this.zhang = new Char(CAST.zhang, 'giver')); zh.place(this.pier.x, this.pier.z, this.pier.h); zh.state = 'idle'; if (G.people.alloc(zh)) G.chars.push(zh);
+  }
+  // 莺姐的酒馆：离海伯最近的那家夜莺酒馆，柜台后面站的是她（店铺建好以后由 main.js 叫一次）
+  settle() {
+    const H = this.G.W.places.haibo, G = this.G;
+    this.bar = G.rooms.shops.filter(o => o.key === 'bar').reduce((a, o) => (d2(o.x, o.z, H.x, H.z) < d2(a.x, a.z, H.x, H.z) ? o : a));
+    this.bar.look = CAST.ying; this.bar.who = '莺姐';
+  }
+  // 莺姐柜台前面站人的地方；店还没打开（离得远）就先指着门口
+  counter(label) {
+    const o = this.bar; if (!o.serve) return { x: o.x - o.nx * 1.2, z: o.z - o.nz * 1.2, r: 1.5, color: GOLD, label };
+    const [x, z] = toWorld(o, o.serve[0], o.serve[1]); return { x, z, y: o.base + 0.04, r: 0.62, low: 0.6, color: GOLD, label };
   }
   get save() { return this.G.save.story; }
   get done() { return this.save.ch > CHAPTERS.length; }
@@ -481,6 +501,8 @@ export class Story {
     if (this.done || this.cool > 0) return null;
     const n = this.save.ch, C = CHAPTERS[n - 1];
     if (C.at === 'haibo') { const H = this.G.W.places.haibo; return { n, title: C.title, x: H.x, z: H.z, giver: null }; }
+    if (C.at === 'bar') { const q = this.counter(); return { n, title: C.title, x: q.x, y: q.y, z: q.z, low: q.low, giver: null, foot: 1.9 }; }
+    if (C.at === 'pier') return { n, title: C.title, x: this.pier.x, z: this.pier.z, giver: null, foot: 3.4 };
     const g = this.G.missions.givers.find(o => o.id === C.at);
     return { n, title: C.title, x: g.x, z: g.z, giver: g.id };
   }
@@ -492,16 +514,20 @@ export class Story {
       if (d2(ch.x, ch.z, H.x, H.z) > 2.25) ch.place(H.x, H.z, H.h);
       ch.h = d2(p.x, p.z, H.x, H.z) < 400 ? Math.atan2(p.x - H.x, p.z - H.z) : H.h;
     }
-    if (this.endT > 0) { this.endT -= dt; if (this.endT <= 0) G.hud.banner('晚霞湾 · 主线完成', '谢谢游玩！城市还在，想去哪就去哪。', '#fff1c0', 6.5); }
+    const zh = this.zhang, Z = this.pier; if (zh.state === 'idle') { if (d2(zh.x, zh.z, Z.x, Z.z) > 2.25) zh.place(Z.x, Z.z, Z.h); zh.h = d2(p.x, p.z, Z.x, Z.z) < 200 ? Math.atan2(p.x - Z.x, p.z - Z.z) : Z.h; }
+    if (this.endT > 0) { this.endT -= dt; if (this.endT <= 0) { if (this.done) G.hud.banner('晚霞湾 · 主线完成', '谢谢游玩！城市还在，想去哪就去哪。', '#fff1c0', 6.5); else G.hud.banner('第一幕 · 完', '旧港保住了。可是海上的事，才刚开头。', '#fff1c0', 6); } }
+    // 第一幕打完了的老存档：海伯打个电话过来，免得不知道还有下文
+    if (this.save.ch === ACT1 + 1 && !G.missions.active && G.state === 'play' && !this.rung && this.endT <= 0 && !G.hud.talking && (this.ringT -= dt) <= 0) { this.rung = true; for (const t of [0, 0.62]) for (let i = 0; i < 4; i++) G.sfx.tone(i % 2 ? 1108 : 880, 0.07, 0.06, 'square', t + i * 0.08); G.hud.say([['海伯（电话）', '有空来我这儿一趟。昨天夜里出了点事，电话里说不方便。']]); }
     if (this.hintT > 0) {
       this.hintT -= dt;
-      if (this.hintT <= 0 && !this.done) G.hud.toast(`下一章：去找${WHO[CHAPTERS[this.save.ch - 1].at]}（地图上的白色光柱）`);
+      if (this.hintT <= 0 && !this.done) { const at = CHAPTERS[this.save.ch - 1].at; G.hud.toast(`下一章：去找${WHO[at]}${WHERE[at] || '（地图上的白色光柱）'}`); }
     }
   }
   start(M, mk) {
     const G = this.G, C = CHAPTERS[mk.n - 1];
     if (C.car && (!G.playerCar || G.playerCar.isBoat)) { G.hud.toast(`${WHO[C.at]}：开辆车来再说。`, 'warn'); M.cool = 2; return; }
     M.giver = { id: 'story', name: C.title, color: GOLD, n: mk.n };
+    this.tries = this.lastN === mk.n ? this.tries + 1 : 0; this.lastN = mk.n;
     M.active = new C.K(M, this);
     if (!M.active) return;
     G.hud.banner(`第${CN[mk.n]}章`, C.title, '#fff1c0', 3);
@@ -509,18 +535,19 @@ export class Story {
   }
   complete(reward, msg) {
     const G = this.G, n = this.save.ch, C = CHAPTERS[n - 1];
-    this.save.ch = n + 1;
+    this.save.ch = n + 1; this.lastN = 0; this.tries = 0;
     G.addMoney(reward);
     G.hud.banner(`第${CN[n]}章完成`, `「${C.title}」${msg}  +$${reward.toLocaleString('en-US')}`, '#fff1c0', 4.2);
     G.sfx.win();
     this.cool = 6;
-    if (n >= CHAPTERS.length) { this.endT = 4.6; G.achieve('story'); }
+    if (n === ACT1) { this.endT = 4.6; this.ringT = 26; G.achieve('story'); }
+    else if (n >= CHAPTERS.length) { this.endT = 4.6; G.achieve('tide'); }
     else this.hintT = 5;
     G.persist();
   }
   // 暂停菜单里显示的进度
   status() {
-    if (this.done) return '主线已完成：大飞落网，旧港保住了';
+    if (this.done) return '主线已完成：潮爷没了，旧港保住了';
     const n = this.save.ch;
     return `主线进度：第 ${n} / ${CHAPTERS.length} 章「${CHAPTERS[n - 1].title}」· 去找${WHO[CHAPTERS[n - 1].at]}`;
   }
