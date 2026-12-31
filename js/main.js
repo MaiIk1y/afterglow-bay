@@ -69,7 +69,7 @@ const ACH = {
 const NEUTRAL = {
   mx: 0, my: 0, thr: 0, steer: 0, sprint: false, jump: false, hb: false, lookX: 0, lookY: 0,
   jumpEdge: false, enter: false, action: false, horn: false, map: false, pause: false, cam: false, time: false, radio: false, zoom: 0,
-  fire: false, fireEdge: false, aim: false, aimEdge: false, reload: false, wheel: false, slot: 0, phone: false, nu: false, nd: false, nl: false, nr: false, ok: false, back: false, dpx: 0, dpy: 0,
+  fire: false, dvFire: false, dvAim: false, dvEdge: false, fireEdge: false, aim: false, aimEdge: false, reload: false, wheel: false, slot: 0, phone: false, nu: false, nd: false, nl: false, nr: false, ok: false, back: false, dpx: 0, dpy: 0,
 };
 
 // 一天的关键帧：时刻、天顶、地平线、日光色、日光强度、天光、地面反光、天光强度、夜晚程度
@@ -1156,7 +1156,7 @@ function boot(hot) {
     } else if (st.map && G.state === 'play' && !G.paused && !G.garageOpen && !G.busy) { G.phone.hide(); toggleMap(!G.mapOpen); }
     const running = !G.paused && !G.mapOpen && !G.garageOpen;
     // 换电台（只在车里）
-    if (st.radio && running && G.state === 'play' && G.playerCar) {
+    if (st.radio && running && G.state === 'play' && G.playerCar && !G.arms.aimKey) {
       G.sfx.init();
       const i = G.radio.next();
       G.save.radio = i;

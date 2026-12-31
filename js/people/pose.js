@@ -499,9 +499,10 @@ function sit(ch, A, t, s) {
   // 骨盆比靠背更往后倒，腰再慢慢直起来
   const p0 = -rk - 0.12;
   eul(L, p0, 0, 0); for (let q = 0; q < 9; q++) R[q] = L[q];
-  chest.p = -rk + 0.03 + 0.008 * br; chest.y = 0; chest.r = 0;
+  chest.p = -rk + 0.03 + 0.008 * br; chest.y = A.hold * A.aimk * clamp((s.ay || 0) * 0.3, -0.45, 0.45); chest.r = 0;
   spineTo(p0, 0, 0, chest);
-  const st = s.steer || 0, look = s.wheel ? clamp(-st * 0.35, -0.4, 0.4) : 0.35 * sm(0.4, 0.9, abs(sin(t * 0.13 + A.seed * 9))) * Math.sign(sin(t * 0.13 + A.seed * 9));
+  const st = s.steer || 0, sk = A.hold * A.aimk, look0 = s.wheel ? clamp(-st * 0.35, -0.4, 0.4) : 0.35 * sm(0.4, 0.9, abs(sin(t * 0.13 + A.seed * 9))) * Math.sign(sin(t * 0.13 + A.seed * 9));
+  const look = lerp(look0, clamp(s.ay || 0, -1.25, 1.25), sk);
   face(BI.neck, BI.spine3, chest.p * 0.45, look * 0.4, 0);
   face(BI.head, BI.neck, 0.03, look, 0);
   for (const sd of [1, -1]) {
@@ -530,6 +531,31 @@ function arms(s, st) {
       ik(o + 1, o + 2, o + 3, sd * 0.115, s.hipY + 0.115, 0.235, -sd * 0.45, 0.7, 0.45, -1);
       turn(o + 3, o + 2, 0.32, sd * 1.15, 0);
     }
+  }
+}
+
+// 坐在车里、船上开枪：靠窗的那只手拿枪伸到窗外（开车的是左手，副驾是右手）；往另一边打就隔着车里打。船和敞篷车没有车窗，直接指过去
+const PV = [0, 0, 0];
+function sideArm(ch, A, s, car, stx) {
+  const H = ch.wp.hold, sd = ch.seatSide > 0 ? 1 : -1, kick = ch.kick || 0, e = (ch.aimP || 0) + 0.045 * kick, ce = cos(e), sa = sin(s.ay), ca = cos(s.ay), k = min(1, A.hold * A.aimk * 1.15);
+  set3(D_, sa * ce, sin(e), ca * ce); set3(U_, -sin(e) * sa, ce, -sin(e) * ca);
+  const o = sd > 0 ? BI.clavL : BI.clavR, q = (o + 1) * 3, sx = P[q], sy = P[q + 1], sz = P[q + 2], r = 0.45 - 0.03 * kick;
+  const out = car.isBoat || (car.t && car.t.style === 'roadster') ? 0 : sm(-0.62, -0.12, sa * sd), hw = ((car.t.wid / 2 - stx) + 0.03) / s.hs;
+  O_[0] = lerp(sx + D_[0] * r, sd * hw + D_[0] * 0.08, out); O_[1] = lerp(sy + 0.03 + D_[1] * r, sy + 0.15 + D_[1] * 0.2, out); O_[2] = lerp(sz + D_[2] * r, sz + 0.17 + 0.17 * ca, out) - D_[2] * 0.02 * kick * out;
+  const g = H.tilt, cg = cos(g), sg = sin(g);
+  set3(V1, U_[1] * D_[2] - U_[2] * D_[1], U_[2] * D_[0] - U_[0] * D_[2], U_[0] * D_[1] - U_[1] * D_[0]);      // 枪的左边
+  set3(V2, cg * D_[0] - sg * U_[0], cg * D_[1] - sg * U_[1], cg * D_[2] - sg * U_[2]);
+  set3(PV, V1[0] * -sd, V1[1] * -sd, V1[2] * -sd);
+  handAt(sd, O_, V2, PV, k, sd > 0 ? -0.5 : 0.5, 0.8, 0.15);
+  const h = (o + 3) * 3; for (let i = 0; i < 3; i++) { GUN[i] = P[h + i] + V2[i] * GF + PV[i] * GP; GUN[3 + i] = V1[i]; GUN[6 + i] = U_[i]; GUN[9 + i] = D_[i]; }
+}
+// 武器的世界矩阵（按列；武器不跟着身高缩放）
+function gunWorld(ch, m, hs) {
+  const g = ch.gunM || (ch.gunM = new Float32Array(16)); g[15] = 1; ch.gunOn = true;
+  for (let r = 0; r < 3; r++) {
+    const a = m[r * 4], b = m[r * 4 + 1], c = m[r * 4 + 2];
+    for (let q = 0; q < 3; q++) g[q * 4 + r] = (a * GUN[3 + q * 3] + b * GUN[4 + q * 3] + c * GUN[5 + q * 3]) / hs;
+    g[12 + r] = a * GUN[0] + b * GUN[1] + c * GUN[2] + m[r * 4 + 3];
   }
 }
 
@@ -615,7 +641,7 @@ export function poseChar(ch, body, data, off, t, dt) {
   A.swim += ((ch.swim && !seated && ch.state !== 'down' ? 1 : 0) - A.swim) * damp(7);
   A.prone += ((ch.swim ? sm(0.5, 1.5, ch.speed) : 0) - A.prone) * damp(4);
   A.climb += ((ch.climbT !== undefined && ch.climbT < 1 ? 1 : 0) - A.climb) * damp(12);
-  A.hold += ((ch.wp && !seated ? 1 : 0) - A.hold) * damp(16);
+  A.hold += ((ch.wp && (!seated || (ch.aiming && ch.wp.side)) ? 1 : 0) - A.hold) * damp(16);
   A.aimk += ((ch.aiming ? 1 : 0) - A.aimk) * damp(ch.aiming ? 15 : 8);
   A.phk = (A.phk || 0) + ((ch.wp && ch.wp.id === 'phone' && !seated && ch.state !== 'down' ? 1 : 0) - (A.phk || 0)) * damp(7);
   A.fight += ((ch.fightT > 0 ? 1 : 0) - A.fight) * damp(9);
@@ -640,7 +666,7 @@ export function poseChar(ch, body, data, off, t, dt) {
     s.floor = ((D ? D.floor : st.y - 0.2) - y) / hs;
     // 腿伸多远：座椅越低腿越直
     s.reach = clamp(0.80 + s.floor * 0.55, 0.52, 0.74);
-    s.steer = car.steer || 0; s.hs = hs;
+    s.steer = car.steer || 0; s.hs = hs; s.ay = wrap((ch.aimH ?? car.h) - car.h);
     s.wheel = null;
     if (sd > 0) {
       const c = D ? D.c : [st.x, st.y + 0.38, st.z + 0.42];
@@ -652,6 +678,7 @@ export function poseChar(ch, body, data, off, t, dt) {
       const fl = bt.floor; for (let k = 0; k < 3; k++) m[k * 4 + 3] = e[k] * x + e[4 + k] * fl + e[8 + k] * z + e[12 + k];
       wheel_[1] = (bt.c[1] - fl) / hs; solve(ch, A, t, null); arms(s, s.steer * 0.6);
     } else solve(ch, A, t, s);
+    if (A.hold > 0.02 && ch.wp && ch.wp.side) { sideArm(ch, A, s, car, st.x); if (A.hold > 0.35) gunWorld(ch, m, hs); }
   } else {
     // 游泳：身体往前趴，绕着胯转，胯刚好在水面下一点
     const pr = A.swim * A.prone, sway = A.swim * (1 - A.prone) * 0.16;
@@ -663,19 +690,11 @@ export function poseChar(ch, body, data, off, t, dt) {
     if (pr + sway > 0.001) { const b = 0.93 * sf * A.swim; m[3] -= s * b; m[11] -= c * b; m[7] += (lerp(0.93, 1.18, pr) - 0.93 * cf) * A.swim; }
     solve(ch, A, t, null);
     feet(m);
-    // 武器的世界矩阵（按列；武器不跟着身高缩放）
-    if (ch.wp && ch.wp.hold && q_.on && A.hold * (1 - A.swim) * (1 - A.climb) > 0.35) {
-      const g = ch.gunM || (ch.gunM = new Float32Array(16)); g[15] = 1; ch.gunOn = true;
-      for (let r = 0; r < 3; r++) {
-        const a = m[r * 4], b = m[r * 4 + 1], c = m[r * 4 + 2];
-        for (let q = 0; q < 3; q++) g[q * 4 + r] = (a * GUN[3 + q * 3] + b * GUN[4 + q * 3] + c * GUN[5 + q * 3]) / hs;
-        g[12 + r] = a * GUN[0] + b * GUN[1] + c * GUN[2] + m[r * 4 + 3];
-      }
-    }
+    if (ch.wp && ch.wp.hold && q_.on && A.hold * (1 - A.swim) * (1 - A.climb) > 0.35) gunWorld(ch, m, hs);
   }
   // 手握多紧：方向盘、枪、棍子、拳头；跑步时松松地握着
   const cls = ch.wp && ch.wp.hold ? ch.wp.hold.cls : '', fist = A.fight > 0.4 || (ch.atk > 0 && ch.atkK !== 'throw'), idle = seated ? (seat_.wheel ? 0.9 : 0.12) : A.swim > 0.5 ? 0 : 0.14 + 0.45 * sm(2, 4.2, A.v), free = cls === 'throw' && ch.atkK === 'throw' && ch.atk > 0.52;
-  const gr = seated ? idle : max(idle, free ? 0 : A.hold * (cls === 'phone' ? 0.50 : 1), fist ? 1 : 0), gl = seated ? idle : max(idle, q_.wl * 0.9, fist && !hold2_(cls) ? 1 : 0), kg = damp(16);
+  const gh = seated ? A.hold * A.aimk : 0, gr = seated ? max(idle, ch.seatSide < 0 ? gh : 0) : max(idle, free ? 0 : A.hold * (cls === 'phone' ? 0.50 : 1), fist ? 1 : 0), gl = seated ? max(idle, ch.seatSide > 0 ? gh : 0) : max(idle, q_.wl * 0.9, fist && !hold2_(cls) ? 1 : 0), kg = damp(16);
   A.gr += (gr - A.gr) * kg; A.gl += (gl - A.gl) * kg; A.fold += ((!seated && (cls === 'bat' || cls === 'knife' || (fist && !cls)) ? 1 : 0) - A.fold) * kg;
   write(data, off, m);
 }

@@ -147,6 +147,7 @@ export class Input {
     const zoom = this.wheel;
     this.wheel = 0;
     let fire = this.fire, aim = this.aim, wheel = h.has('wheel'), dpx = 0, dpy = 0;
+    const dvFire = this.fire, dvAim = this.aim, dvEdge = this.edges.has('fire');      // 开车、开船时开枪：只认鼠标，手柄的扳机是油门和刹车
     if (this.joy.id !== null) {
       mx += this.joy.x; my -= this.joy.y;
       steer += this.joy.x;
@@ -187,7 +188,7 @@ export class Input {
       jumpEdge: this.edges.has('jump'), enter: this.edges.has('enter'), action: this.edges.has('action'),
       horn: this.edges.has('horn'), map: this.edges.has('map'), pause: this.edges.has('pause'),
       cam: this.edges.has('cam'), zoom, time: h.has('time'), radio: this.edges.has('radio'),
-      fire, fireEdge: this.edges.has('fire'), aim, aimEdge: this.edges.has('aimt'), reload: this.edges.has('reload'), wheel, slot: 0, phone: this.edges.has('phone'),
+      fire, dvFire, dvAim, dvEdge, fireEdge: this.edges.has('fire'), aim, aimEdge: this.edges.has('aimt'), reload: this.edges.has('reload'), wheel, slot: 0, phone: this.edges.has('phone'),
       nu: this.edges.has('up'), nd: this.edges.has('down'), nl: this.edges.has('left'), nr: this.edges.has('right'), ok: this.edges.has('ok'), back: this.edges.has('back'), dpx, dpy,      // dpx/dpy：手柄十字键（看手机时用；WASD 还是走路）
     };
     for (let i = 1; i <= 8; i++) if (this.edges.has('s' + i)) st.slot = i;

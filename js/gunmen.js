@@ -6,6 +6,7 @@ import { thugLook } from './people/looks.js';
 import { rayWorld, groundAt, collideCircle, boxesNear } from './world.js';
 import { waterAt } from './sea.js';
 import { AFLOAT, boatCircle, boatFloor, boatRay, fromBoat, toBoat } from './deck.js';
+import { ejectChar } from './player.js';
 import { clamp, damp, dampAngle, rand, chance, pick, d2 } from './util.js';
 const { sin, cos, hypot, atan2, abs, min, max, PI } = Math;
 
@@ -28,9 +29,9 @@ export class Gunmen {
   constructor(G) { this.G = G; this.list = []; this.seen = -99; this.first = -99; this.last = { x: 0, y: 0, z: 0 }; this.sayT = 0; this.nadeT = 8; this.still = { x: 0, z: 0, t: 0 }; }
 
   // o：gun 用什么枪；hp；view 看多远；post 守的地方 [x, z]、leash 离开多远；walk 巡逻的另一头 [x, z]；boat 站在哪条船上（x、z 是船上的坐标）；
-  // idle 不会自己发现人（等剧情叫醒）；nade 会扔手雷；drop 倒下以后掉的东西；boss 打不死
+  // car 坐在哪辆车的副驾上（从车窗开枪，车停下来就下车接着打）；idle 不会自己发现人（等剧情叫醒）；nade 会扔手雷；drop 倒下以后掉的东西；boss 打不死
   add(x, z, h, o = {}) {
-    const G = this.G, ch = new Char(o.look || thugLook(), 'thug'), gun = o.gun || 'pistol', H = HAND[gun], b = o.boat || null;
+    const G = this.G, ch = new Char(o.look || thugLook(), 'thug'), gun = o.gun || 'pistol', H = HAND[gun], b = o.boat || o.car || null;
     let y = o.y;
     if (b) { const w = fromBoat(b, x, z, { x: 0, z: 0 }); x = w.x; z = w.z; h += b.h; }
     ch.place(x, z, h); if (y !== undefined) ch.y = y; else if (!b) ch.y = groundAt(x, z, true, 3);
@@ -38,9 +39,16 @@ export class Gunmen {
     ch.state = 'gun'; ch.hp = o.hp || 100; ch.wp = WEAPONS[gun]; ch.aimH = h; ch.aimP = 0;
     const L = b ? toBoat(b, x, z, { x: 0, z: 0 }) : null;
     ch.gm = { gun, H, mag: H.mag || 0, mode: o.idle ? 'wait' : 'guard', ph: 'stand', t: rand(0, 1.5), seeT: rand(0, 0.3), see: false, aware: 0, tok: false, cyc: 0, sp: null, stag: 0,
-      view: o.view || 30, post: o.post || [x, z], leash: o.leash || 0, walk: o.walk || null, leg: 0, h0: b ? h - b.h : h, boat: b, lx: L && L.x, lz: L && L.z, ly: o.ly, fixed: !!o.fixed, nade: !!o.nade, drop: o.drop || null, boss: !!o.boss, name: o.name || '打手', wet: 0, out: false, kit: o.kit };
+      view: o.view || 30, post: o.post || [x, z], leash: o.leash || 0, walk: o.walk || null, leg: 0, h0: b ? h - b.h : h, boat: b, lx: L && L.x, lz: L && L.z, ly: o.ly, fixed: !!o.fixed, nade: !!o.nade, drop: o.drop || null, boss: !!o.boss, name: o.name || '打手', wet: 0, out: false, kit: o.kit, ride: !!o.car, stop: 0 };
+    if (o.car) { ch.state = 'seated'; ch.car = o.car; ch.seatSide = -1; ch.gm.fixed = true; ch.gm.ly = -0.3; }
     G.chars.push(ch); this.list.push(ch);
     return ch;
+  }
+  // 下车接着打（也可能是车炸了、司机弃车，已经被带下来了）
+  getOut(ch, dmg = 0) {
+    const g = ch.gm; if (ch.state === 'seated') { ejectChar(ch, g.boat, false); this.G.sfx.door(); }
+    ch.kind = 'thug'; ch.car = null; if (ch.state !== 'down') ch.state = 'gun'; ch.hp = max(12, ch.hp - dmg); ch.wp = WEAPONS[g.gun];
+    Object.assign(g, { boat: null, ride: false, fixed: false, post: [ch.x, ch.z], h0: ch.h, sp: null, ph: 'react', t: rand(0.3, 0.8), mode: 'fight' });
   }
   get alive() { return this.list.filter(c => !c.slain && !c.gm.out && !c.gm.boss); }
   get hot() { return this.list.some(c => !c.slain && c.gm.mode === 'fight'); }
@@ -81,7 +89,7 @@ export class Gunmen {
   // 挨了一枪：晃一下，打断瞄准；重的会倒
   hurt(ch, o, dmg) {
     const g = ch.gm; if (g.mode !== 'fight') this.rouse(this.G.playerPos.x, this.G.playerPos.z, 40, ch);
-    g.stag = rand(0.2, 0.38); ch.vx += (o.dx || 0) * 1.2; ch.vz += (o.dz || 0) * 1.2;
+    g.stag = rand(0.2, 0.38); if (g.ride) return; ch.vx += (o.dx || 0) * 1.2; ch.vz += (o.dz || 0) * 1.2;
     if (o.down || (o.kind === 'shot' && chance(dmg > 40 ? 0.4 : 0.12))) { this.free(ch); knockDown(ch, (o.dx || 0) * 2.4, (o.dz || 0) * 2.4, o.down ? 2 : 1.2, rand(1.4, 2.2)); }
     else if ((g.ph === 'peek' || g.ph === 'fire') && g.sp && g.sp.cover && chance(0.35)) this.hide(ch, rand(0.6, 1.3));
   }
@@ -92,7 +100,7 @@ export class Gunmen {
     this.busy = 0; if (!this.list.length) return;      // busy：一帧里只让一个人去找掩体，省得卡
     const G = this.G, p = G.playerPos; this.sayT -= dt; this.nadeT -= dt;
     const L = this.list; let up = 0, tok = 0;
-    for (let i = L.length - 1; i >= 0; i--) { const c = L[i]; if (c.slain) { if (c.slot < 0) L.splice(i, 1); continue; } if (c.gm.mode === 'fight') up++; if (c.gm.tok) tok++; }
+    for (let i = L.length - 1; i >= 0; i--) { const c = L[i]; if (c.slot < 0) { L.splice(i, 1); continue; } if (c.slain) continue; if (c.gm.ride) { if (c.state === 'seated') this.tick(c, dt); else this.getOut(c, 20); } if (c.gm.mode === 'fight') up++; if (c.gm.tok) tok++; }
     this.cap = up > 6 ? 4 : up > 3 ? 3 : up > 1 ? 2 : 1; this.tok = tok;
     // 你蹲在一个地方多久了（有人会朝你扔手雷）
     const s = this.still; if (d2(s.x, s.z, p.x, p.z) > 12) { s.x = p.x; s.z = p.z; s.t = 0; } else s.t += dt;
@@ -165,7 +173,13 @@ export class Gunmen {
     // 站在船上：船不在跟前的时候跟着船走（船在跟前时，脚下的甲板是真的）
     const pin = b && (g.fixed || !AFLOAT.includes(b));
     if (b && b.gone) { g.out = true; return; }
-    if (pin) { const w = fromBoat(b, g.lx, g.lz, q_); ch.x = w.x; ch.z = w.z; ch.vx = b.vx; ch.vz = b.vz; ch.speed = 0; ch.grounded = true; ch.swim = false; ch.fall = 0; const f = AFLOAT.includes(b) ? boatFloor(ch.x, ch.z, ch.y + 1.2, 1.4) : -99; ch.y = f > -90 ? f : b.y + (g.ly ?? 0.5) - g.lz * sin(b.pitch) + g.lx * sin(b.roll); if (b.dead && b.fire < 2) { A.kill(ch, { by: '', kind: 'blast', dx: 0, dz: 0 }); return; } }
+    if (g.ride) {
+      // 车没了、司机没了、停在你旁边：下车
+      if (!b.active) { g.out = true; return; }
+      g.stop = (!b.driver || b.driver.slain || !b.ai || b.speed < 1.4) && hypot(G.playerVel.x, G.playerVel.z) < 6 && d2(b.x, b.z, p.x, p.z) < 34 * 34 ? g.stop + dt : max(0, g.stop - dt * 0.5);
+      if (b.dead || g.stop > 1.2) { this.getOut(ch, b.dead ? 35 : 0); return; }
+    }
+    if (pin) { const w = fromBoat(b, g.lx, g.lz, q_); ch.x = w.x; ch.z = w.z; ch.vx = b.vx; ch.vz = b.vz; ch.speed = 0; ch.grounded = true; ch.swim = false; ch.fall = 0; const f = AFLOAT.includes(b) ? boatFloor(ch.x, ch.z, ch.y + 1.2, 1.4) : -99; ch.y = f > -90 ? f : b.y + (g.ly ?? 0.5) - g.lz * sin(b.pitch || 0) + g.lx * sin(b.roll || 0); if (b.dead && b.fire < 2) { A.kill(ch, { by: '', kind: 'blast', dx: 0, dz: 0 }); return; } }
     if (ch.swim) { ch.aiming = false; ch.wp = null; this.free(ch); g.wet += dt; if (g.wet > 5) g.out = true; moveChar(ch, ch.x - p.x, ch.z - p.z, 1.6, dt); return; }
     if (!ch.wp) { ch.wp = WEAPONS[g.gun]; g.wet = 0; }
     const dx = p.x - ch.x, dz = p.z - ch.z, dy = p.y - ch.y, d = hypot(dx, dz), live = G.state === 'play';
@@ -269,7 +283,7 @@ export class Gunmen {
     const G = this.G, g = ch.gm, H = g.H, b = g.boat, v = b ? hypot(G.playerVel.x - b.vx, G.playerVel.z - b.vz) * 0.7 : hypot(G.playerVel.x, G.playerVel.z), c = G.playerCar;
     // 准头：越远越差，你跑起来更难打中；刚照面的头两秒全打偏
     const early = G.clock - this.first < 1.6 ? 0 : 1, acc = early * clamp(H.acc * (1.28 - d / (H.far * 1.15)) - v * 0.018 - (c ? 0.05 : 0), 0.035, 0.6) * k * (g.boat && g.fixed ? 0.7 : 1) * (this.shown(ch) ? 1 : 0.5);      // 画面外打过来的：准头减半
-    G.arms.npcShot(ch, WEAPONS[g.gun], { acc, dmg: rand(H.dmg[0], H.dmg[1]) * (g.gun === 'shotgun' ? clamp(1.5 - d / 16, 0.35, 1.25) : 1), by: 'thug', ty: this.aimAt() });
+    G.arms.npcShot(ch, WEAPONS[g.gun], { acc, dmg: rand(H.dmg[0], H.dmg[1]) * (g.gun === 'shotgun' ? clamp(1.5 - d / 16, 0.35, 1.25) : 1), by: 'thug', ty: this.aimAt(), hull: c && !c.isBoat ? clamp((H.dmg[0] + H.dmg[1]) * 0.3, 2.5, 7) : 7, wide: c && !c.isBoat ? 2.6 : 1 });      // hull：打在车身上掉多少（车比人经打）
     G.arms.scare(ch.x, ch.z, 45, 0.8);
   }
   // 你老蹲着不动：扔一颗手雷把你逼出来

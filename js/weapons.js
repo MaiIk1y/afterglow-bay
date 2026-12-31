@@ -19,11 +19,11 @@ export const WEAPONS = {
   fist: { cn: '拳头', grp: 1, kind: 'melee', dmg: 15, reach: 1.45, time: 0.44, hit: 0.36, desc: '永远带在身上' },
   bat: { cn: '棒球棍', grp: 1, kind: 'melee', dmg: 44, reach: 1.95, time: 0.80, hit: 0.52, price: 80, desc: '白蜡木，一棍子能把人放倒', hold: { cls: 'bat', tilt: 0 } },
   knife: { cn: '猎刀', grp: 1, kind: 'melee', dmg: 52, reach: 1.55, time: 0.56, hit: 0.44, price: 160, desc: '出手快，近身才够得着', hold: { cls: 'knife', tilt: 0 } },
-  pistol: { cn: '手枪「海鸥」', grp: 2, kind: 'gun', dmg: 27, rof: 5.2, mag: 15, max: 180, rel: 1.6, spA: 0.35, spH: 1.8, blo: 0.55, range: 150, kick: 0.8, cam: 0.012, fov: 47, price: 650, box: [30, 45], desc: '轻便可靠，15 发',
+  pistol: { cn: '手枪「海鸥」', grp: 2, kind: 'gun', side: true, dmg: 27, rof: 5.2, mag: 15, max: 180, rel: 1.6, spA: 0.35, spH: 1.8, blo: 0.55, range: 150, kick: 0.8, cam: 0.012, fov: 47, price: 650, box: [30, 45], desc: '轻便可靠，15 发',
     hold: { cls: 'pistol', tilt: 0.23, sight: 0.0855, left: CUP, mag: [0, -0.09, -0.02], bolt: [0, 0.075, -0.03], muz: [0, 0.0635, 0.156], ej: [-0.013, 0.070, 0.050] } },
-  revolver: { cn: '左轮「铁锚」', grp: 2, kind: 'gun', dmg: 66, rof: 1.9, mag: 6, max: 72, rel: 2.3, spA: 0.25, spH: 2.0, blo: 1.4, range: 170, kick: 1.5, cam: 0.034, fov: 45, price: 1600, box: [12, 60], desc: '六发大威力，后坐力也大',
+  revolver: { cn: '左轮「铁锚」', grp: 2, kind: 'gun', side: true, dmg: 66, rof: 1.9, mag: 6, max: 72, rel: 2.3, spA: 0.25, spH: 2.0, blo: 1.4, range: 170, kick: 1.5, cam: 0.034, fov: 45, price: 1600, box: [12, 60], desc: '六发大威力，后坐力也大',
     hold: { cls: 'pistol', tilt: 0.25, sight: 0.104, left: CUP, mag: [0.02, 0.06, 0.04], bolt: [0, 0.095, -0.01], muz: [0, 0.078, 0.226] } },
-  smg: { cn: '冲锋枪「蜂鸟」', grp: 3, kind: 'gun', dmg: 19, rof: 13, auto: true, mag: 32, max: 384, rel: 1.9, spA: 0.75, spH: 2.4, blo: 0.26, range: 120, kick: 0.45, cam: 0.0075, fov: 46, price: 2800, box: [64, 90], desc: '射速快，近距离压制',
+  smg: { cn: '冲锋枪「蜂鸟」', grp: 3, kind: 'gun', side: true, dmg: 19, rof: 13, auto: true, mag: 32, max: 384, rel: 1.9, spA: 0.75, spH: 2.4, blo: 0.26, range: 120, kick: 0.45, cam: 0.0075, fov: 46, price: 2800, box: [64, 90], desc: '射速快，近距离压制',
     hold: { cls: 'long', tilt: 0.21, butt: [0.036, -0.296], sight: 0.116, left: { p: [0, -0.005, 0.156], ...FORE }, mag: [0, -0.06, 0.115], bolt: [0.03, 0.074, 0.05], muz: [0, 0.066, 0.262], ej: [-0.021, 0.068, 0.068] } },
   shotgun: { cn: '霰弹枪「浪涌」', grp: 4, kind: 'gun', dmg: 13, pel: 9, rof: 1.15, mag: 7, max: 70, rel: 0.52, shell: true, spA: 2.3, spH: 3.0, blo: 0.6, range: 60, kick: 1.7, cam: 0.045, fov: 48, price: 3400, box: [14, 70], desc: '泵动，近处一枪一个',
     hold: { cls: 'long', tilt: 0.55, butt: [0.005, -0.36], sight: 0.092, left: { p: [0, 0.02, 0.437], ...UNDER }, mag: [0, 0.02, 0.17], bolt: [0, 0.02, 0.40], muz: [0, 0.078, 0.767], ej: [-0.024, 0.072, 0.195] } },
@@ -160,13 +160,26 @@ export class Arsenal {
     const i = L.indexOf(this.cur); this.select(L[(i + 1) % L.length]);
   }
 
+  // ---------- 开车、开船时开枪 ----------
+  // 只能用单手拿得住的枪；手上是别的，按下瞄准就换成身上最好的那把，下车再换回来
+  drive(st, quiet) {
+    const G = this.G, c = G.playerCar, ch = G.player;
+    if (!c) { if (this.dv) this.tog = false; if (this.back) { if (this.cur === this.dvId && ch.state === 'player') this.select(this.back); this.back = null; } return false; }
+    if (G.state !== 'play' || ch.state !== 'seated' || !ch.visible || c.sunk) return false;
+    if (this.w.side) return true;
+    if ((st.dvAim || st.dvEdge || st.aimEdge) && !quiet && !this.wheel && this.sw <= 0) {
+      const L = ['smg', 'pistol', 'revolver'].filter(k => this.has(k)), k = L.find(k => this.ammo(k).m + this.ammo(k).a > 0) || L[0];
+      if (k) { const was = this.cur; this.select(k); this.dvId = k; this.back = was; } else if (this.cur !== 'fist' && !(this.dvTip > G.clock)) { this.dvTip = G.clock + 8; G.hud.toast('开着车只能用手枪、左轮和冲锋枪', 'warn'); }
+    }
+    return false;
+  }
   // ---------- 每帧（在 player.update 之前） ----------
   update(dt, st) {
     const G = this.G, ch = G.player, pc = G.pc, w = this.w, a = this.ammo();
     this.cool -= dt; this.hip -= dt; this.want -= dt; this.gunT -= dt; this.noiseT -= dt;
     this.bloom = Math.max(0, this.bloom - dt * (2.2 + this.bloom * 3.2));
-    const on = G.state === 'play' && !G.playerCar && !ch.swim && !pc.climb && ch.state === 'player';
     const quiet = G.hud.talking || G.busy || this.ph;       // 对话、店里、手机打开时不开枪
+    const dv = (this.dv = this.drive(st, quiet)), on = dv || (G.state === 'play' && !G.playerCar && !ch.swim && !pc.climb && ch.state === 'player');
     if (ch.fightT > 0) ch.fightT -= dt;
     if (G.state === 'play') {
       if (st.slot) this.slot(st.slot);
@@ -180,14 +193,14 @@ export class Arsenal {
     }
     const busy = this.sw > 0;
     if (st.aimEdge) this.tog = !this.tog;
-    const gun = w.kind === 'gun', aimKey = on && !quiet && !this.wheel && (gun || w.kind === 'throw') && (st.aim || this.tog);
-    const fire = on && !quiet && !this.wheel && st.fire, edge = on && !quiet && !this.wheel && st.fireEdge;
+    const gun = w.kind === 'gun', aimKey = on && !quiet && !this.wheel && (gun || w.kind === 'throw') && ((dv ? st.dvAim : st.aim) || this.tog);
+    const fire = on && !quiet && !this.wheel && (dv ? st.dvFire : st.fire), edge = on && !quiet && !this.wheel && (dv ? st.dvEdge : st.fireEdge);
     if (gun && (edge || (w.auto && fire))) { this.want = Math.max(this.want, 0.25); this.hip = 1.3; }
     // 换弹
-    if (gun && a && on && st.reload && this.rel <= 0 && a.m < w.mag) this.reload();
+    if (gun && a && on && st.reload && this.rel <= 0 && a.m < w.mag && (!dv || aimKey)) this.reload();      // 车里 R 键平时是换电台，瞄准时才是换弹
     this.relTick(dt, on, fire);
     const aiming = on && !busy && gun && (aimKey || this.hip > 0);
-    ch.aiming = aiming && !(this.rel > 0 && !w.shell); this.aimKey = aimKey && gun;
+    ch.aiming = aiming && !(this.rel > 0 && !w.shell); this.aimKey = aimKey && gun; this.dvT = dv && (aiming || this.rel > 0) ? 1.4 : (this.dvT || 0) - dt;
     // 镜头
     const C = this.cam, sc = w.scope && this.aimKey && !busy && this.rel <= 0;
     this.scopeK = damp(this.scopeK, sc ? 1 : 0, sc ? 9 : 16, dt); if (this.scopeK < 0.001) this.scopeK = 0;
@@ -199,9 +212,9 @@ export class Arsenal {
     // 准星指着哪里
     if (aiming || aimKey || (w.kind === 'throw' && ch.atk > 0)) {
       this.look();
-      const p = this.pt, hx = ch.x, hy = ch.y + 1.46 * ch.hs, hz = ch.z, dx = p.x - hx, dy = p.y - hy, dz = p.z - hz, L = hypot(dx, dz), th = atan2(dx, dz), tp = atan2(dy, L);
+      const p = this.pt, hx = ch.x, hy = ch.y + (dv ? (G.playerCar.isBoat ? 0.9 + G.playerCar.t.len * 0.03 : 1.05) : 1.46 * ch.hs), hz = ch.z, dx = p.x - hx, dy = p.y - hy, dz = p.z - hz, L = hypot(dx, dz), th = atan2(dx, dz), tp = atan2(dy, L);
       // 枪不在身子正中间：近处按实际枪的位置修正一点
-      const off = L > 1 ? Math.asin(clamp(0.12 / L, -0.3, 0.3)) : 0;
+      const off = L > 1 && !dv ? Math.asin(clamp(0.12 / L, -0.3, 0.3)) : 0;
       ch.aimH = dampAngle(ch.aimH, th + off, aiming && ch.anim && ch.anim.aimk > 0.4 ? 28 : 60, dt); ch.aimP = damp(ch.aimP, clamp(tp, -1.25, 1.25), 28, dt);
     } else if (!(ch.fightT > 0)) { ch.aimH = ch.h; ch.aimP = damp(ch.aimP, 0, 6, dt); }
     // 开火
@@ -214,13 +227,14 @@ export class Arsenal {
     if (ch.atk > 0) this.atkTick(dt, on);
     this.menace(dt);
     this.preview(aimKey && w.kind === 'throw' && a && a.m > 0);
-    if (!on) { this.hip = 0; ch.aiming = false; if (G.playerCar || ch.swim) this.tog = false; ch.atk = 0; }
+    if (dv) C.kick = C.kickY = 0;
+    if (!on) { this.hip = 0; ch.aiming = false; if ((G.playerCar && !(this.sw > 0 && this.w.side)) || ch.swim) this.tog = false; ch.atk = 0; }
     this.flying(dt); this.dropTick(dt);
   }
   // 拿枪指着人：路人掉头就跑；指着停在面前的车，司机下车逃走，车留给你
   menace(dt) {
     const G = this.G, p = this.pt, me = G.player;
-    if (!this.aimKey || this.scopeK > 0.5) { this.menT = 0; return; }
+    if (!this.aimKey || this.scopeK > 0.5 || this.dv) { this.menT = 0; return; }
     const c = p.car, near = p.d < 13;
     if (near && c && c.ai && !c.ai.police && !c.ai.mode && c.driver && !c.driver.slain && c.speed < 3.2 && !c.dead) {
       c.ctl.hb = true; this.menT = (this.menCar === c ? this.menT : 0) + dt; this.menCar = c;
@@ -234,8 +248,8 @@ export class Arsenal {
   // 从镜头正中间看出去，指着的地方；人和镜头之间的东西不算
   look() {
     const G = this.G, e = G.camera.matrixWorld.elements, ch = G.player, p = this.pt, dx = -e[8], dy = -e[9], dz = -e[10];
-    const s = Math.max(0.05, (ch.x - e[12]) * dx + (ch.y + 1.5 - e[13]) * dy + (ch.z - e[14]) * dz + 0.30), ox = e[12] + dx * s, oy = e[13] + dy * s, oz = e[14] + dz * s;
-    const h = this.trace(ox, oy, oz, dx, dy, dz, this.w.range || 120, { skip: ch, fat: 1 }), t = Math.max(h.t, 2.2);
+    const car = this.dv ? G.playerCar : null, s = Math.max(0.05, (ch.x - e[12]) * dx + (ch.y + 1.5 - e[13]) * dy + (ch.z - e[14]) * dz + (car ? car.t.wid * 0.5 : 0.30)), ox = e[12] + dx * s, oy = e[13] + dy * s, oz = e[14] + dz * s;
+    const h = this.trace(ox, oy, oz, dx, dy, dz, this.w.range || 120, { skip: ch, fat: 1, car }), t = Math.max(h.t, 2.2);
     p.x = ox + dx * t; p.y = oy + dy * t; p.z = oz + dz * t; p.d = t; p.what = h.what; p.ch = h.ch; p.car = h.car;
     return p;
   }
@@ -303,17 +317,17 @@ export class Arsenal {
   fire() {
     const G = this.G, ch = G.player, w = this.w, a = this.ammo(), C = this.cam;
     a.m--; this.cool = 1 / w.rof; if (!w.auto) this.want = 0;
-    const p = this.look(), mz = this.muzzle(ch, w), sp = this.spread() * PI / 180;
+    const p = this.look(), mz = this.muzzle(ch, w), sp = this.spread() * PI / 180, car = this.dv ? G.playerCar : null;
     // 胸口到枪口之间有墙：子弹打在墙上
-    const cx = ch.x, cy = ch.y + 1.42, cz = ch.z, ml = hypot(mz[0] - cx, mz[1] - cy, mz[2] - cz) || 1;
-    const b = this.trace(cx, cy, cz, (mz[0] - cx) / ml, (mz[1] - cy) / ml, (mz[2] - cz) / ml, ml, { skip: ch }), wall = b.what === 'world';
+    const cx = ch.x, cy = ch.y + (car ? 1.05 : 1.42), cz = ch.z, ml = hypot(mz[0] - cx, mz[1] - cy, mz[2] - cz) || 1;
+    const b = this.trace(cx, cy, cz, (mz[0] - cx) / ml, (mz[1] - cy) / ml, (mz[2] - cz) / ml, ml, { skip: ch, car }), wall = b.what === 'world';
     const o = wall ? [cx, cy, cz] : mz; let dx = p.x - o[0], dy = p.y - o[1], dz = p.z - o[2]; const L = hypot(dx, dy, dz) || 1; dx /= L; dy /= L; dz /= L;
     ch.kick = Math.min(2.2, (ch.kick || 0) + w.kick);
     if (w.proj) this.launch(o, dx, dy, dz, ch);
     else {
       let got = null; const P = []; this.shotN = (this.shotN || 0) + 1;
       // 霰弹：九颗先一起算好打到哪，再结算（不然第一颗把人打倒，后面的就从头顶飞过去了）
-      for (let i = 0; i < (w.pel || 1); i++) { const v = scatter(dx, dy, dz, sp); P.push([this.trace(o[0], o[1], o[2], v[0], v[1], v[2], w.range, { skip: ch, by: 'player' }), v[0], v[1], v[2]]); }
+      for (let i = 0; i < (w.pel || 1); i++) { const v = scatter(dx, dy, dz, sp); P.push([this.trace(o[0], o[1], o[2], v[0], v[1], v[2], w.range, { skip: ch, by: 'player', car }), v[0], v[1], v[2]]); }
       for (let i = 0; i < P.length; i++) {
         const [h, x, y, z] = P[i];
         if ((!w.pel && (w.auto ? chance(0.5) : true)) || (w.pel && i % 3 === 0)) this.shots.tracer(mz[0], mz[1], mz[2], h.x, h.y, h.z, w.id === 'sniper' ? 0.03 : 0.016);
@@ -336,7 +350,7 @@ export class Arsenal {
   spread() {
     const G = this.G, ch = G.player, w = this.w, k = this.aimKey ? 1 : 0, v = Math.min(1, ch.speed / 4);
     const b = G.save.bag, sk = (b.sk.aim ? 0.82 : 1) * (b.gear.lens ? 0.88 : 1) * (G.buff.steady > 0 ? 0.7 : 1);      // 书、镜片、眼药水
-    return ((w.spA || 0) * k + (w.spH || 0) * (1 - k) + this.bloom * (k ? 0.55 : 1) + v * (k ? 0.5 : 1.0) * (w.scope && k ? 0.3 : 1) + (ch.grounded ? 0 : 2)) * sk;
+    return ((w.spA || 0) * k + (w.spH || 0) * (1 - k) + this.bloom * (k ? 0.55 : 1) + v * (k ? 0.5 : 1.0) * (w.scope && k ? 0.3 : 1) + (ch.grounded ? 0 : 2) + (this.dv ? 0.45 + Math.min(1.3, G.playerCar.speed * 0.035) : 0)) * sk;
   }
   // 子弹落点：弹孔、碎屑、伤害。返回 1 打中人、2 爆头、3 打死
   impact(h, dx, dy, dz, w, by, dmg = w.dmg) {
@@ -638,15 +652,15 @@ export class Arsenal {
     return true;
   }
   // 警察、打手朝你开一枪：acc 打中的机会，打偏的从身边飞过去；ty 瞄多高
-  npcShot(ch, w, { acc, dmg, by, ty }) {
-    const G = this.G, p = G.playerPos, dx = p.x - ch.x, dz = p.z - ch.z, l0 = hypot(dx, dz) || 1, mz = this.muzzle(ch, w), ok = chance(acc), miss = ok ? 0 : rand(0.55, 1.3) * (chance(0.5) ? 1 : -1), own = ch.gm && ch.gm.boat;
-    let ux = p.x - dz / l0 * miss - mz[0], uy = ty + (ok ? 0 : rand(-0.3, 0.7)) - mz[1], uz = p.z + dx / l0 * miss - mz[2]; const l = hypot(ux, uy, uz) || 1; ux /= l; uy /= l; uz /= l;
+  npcShot(ch, w, { acc, dmg, by, ty, hull = 7, wide = 1 }) {
+    const G = this.G, p = G.playerPos, dx = p.x - ch.x, dz = p.z - ch.z, l0 = hypot(dx, dz) || 1, mz = this.muzzle(ch, w), ok = chance(acc), miss = ok ? 0 : rand(0.55, 1.3) * wide * (chance(0.5) ? 1 : -1), own = ch.gm && ch.gm.boat;
+    let ux = p.x - dz / l0 * miss - mz[0], uy = ty + (ok ? 0 : rand(-0.3, 0.7) * wide) - mz[1], uz = p.z + dx / l0 * miss - mz[2]; const l = hypot(ux, uy, uz) || 1; ux /= l; uy /= l; uz /= l;
     for (let i = 0; i < (w.pel ? 5 : 1); i++) {
       // 霰弹：第一颗算伤害，其余几颗只是看得见的弹着点
       const u = i ? scatter(ux, uy, uz, 0.05) : [ux, uy, uz], h = this.trace(mz[0], mz[1], mz[2], u[0], u[1], u[2], 90, { skip: ch, car: own });
       this.shots.tracer(mz[0], mz[1], mz[2], h.x, h.y, h.z, 0.014);
       if (h.what === 'char' && (i || h.ch !== G.player)) continue;      // 打偏了也不伤路人
-      this.impact(h, u[0], u[1], u[2], w, by, h.what === 'char' ? dmg : h.what === 'car' ? 7 : 5);
+      this.impact(h, u[0], u[1], u[2], w, by, h.what === 'char' ? dmg : h.what === 'car' ? hull : 5);
     }
     ch.kick = Math.min(1.4, w.kick); this.shots.flash(mz[0], mz[1], mz[2], ux, uy, uz, w.pel ? 1.4 : 0.9); this.snd.play(w.id, mz[0], mz[1], mz[2], 0.8);
   }

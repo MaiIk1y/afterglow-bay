@@ -453,7 +453,7 @@ export class CamRig {
     if (ac && (ac.kick || ac.kickY)) { const q = 1 - Math.exp(-22 * dt), a = ac.kick * q, b = ac.kickY * q; ac.kick = ac.kick - a < 1e-5 ? 0 : ac.kick - a; ac.kickY = Math.abs(ac.kickY - b) < 1e-5 ? 0 : ac.kickY - b; this.pitch = Math.max(-1.15, this.pitch - a); this.back = (this.back || 0) + a * 0.55; this.yaw += b; }
     if (this.back > 0) { const r = this.back * (1 - Math.exp(-5 * dt)); this.back -= r; this.pitch += r; }
     if (ac && ac.scope) return this.scope(dt, ac, dead);
-    const car = G.playerCar;
+    const car = G.playerCar, da = (this.da = damp(this.da || 0, car && G.arms ? G.arms.cam.aim : 0, 8, dt)); if (da > 0.05 && car) this.idle = 0;
     let tx, ty, tz, want, fov = 62;
     if (car) {
       tx = car.x; tz = car.z; ty = car.y + 1.45 + (car.t.style === 'van' ? 0.6 : 0);
@@ -466,6 +466,7 @@ export class CamRig {
         this.pitch = damp(this.pitch, 0.22, 1.4, dt);
       }
       fov = 62 + clamp((Math.abs(car.vf) - 12) * 0.36, 0, 17);
+      if (da > 0.001) { want *= 1 - 0.2 * da; ty += (0.55 + (car.isBoat ? car.t.len * 0.03 : 0)) * da; fov = lerp(fov, 54, da * 0.8); }
     } else {
       const p = G.player;
       this.sw = damp(this.sw || 0, p.swim ? 1 : 0, 4, dt);

@@ -19,7 +19,7 @@ export class ArmHud {
   hit(k) { this.hitT = k === 3 ? 0.42 : 0.24; const e = $('hitm'); e.className = k === 3 ? 'k' : k === 2 ? 'h' : 'n'; }
 
   update(dt) {
-    const G = this.G, A = this.A, w = A.w, a = A.ammo(), ch = G.player, foot = G.state === 'play' && !G.playerCar && !ch.swim, C = A.cam;
+    const G = this.G, A = this.A, w = A.w, a = A.ammo(), ch = G.player, foot = G.state === 'play' && !ch.swim && (!G.playerCar || A.dvT > 0), C = A.cam;
     // 准星
     const aim = foot && !A.wheel && !C.scope && (ch.aiming || (w.kind === 'throw' && C.aim > 0)) && A.scopeK < 0.3;
     this.set('cross', 'on', aim, (e, v) => e.classList.toggle('on', v));
