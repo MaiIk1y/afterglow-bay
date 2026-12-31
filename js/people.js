@@ -5,6 +5,7 @@ import { NX, NZ, colAt, rowAt } from './city.js';
 import { clamp, damp, dampAngle, lerp, rand, pick, chance, d2 } from './util.js';
 import { collideCircle, groundAt, cellBlock } from './world.js';
 import { waterAt } from './sea.js';
+import { AFLOAT, boatCircle } from './deck.js';
 import { fullLook, randomLook, copLook, PLAYER_LOOK, COP_LOOK } from './people/looks.js';
 import { People } from './people/render.js';
 
@@ -147,7 +148,7 @@ function moveChar(ch, dx, dz, spd, dt, turn = 10) {
   if (ch.speed > 0.2) ch.h = dampAngle(ch.h, Math.atan2(ch.vx, ch.vz), turn, dt);
   ch.x += ch.vx * dt; ch.z += ch.vz * dt;
   tmp.x = ch.x; tmp.z = ch.z;
-  const hit = collideCircle(tmp, 0.32, ch.y);
+  const hit = collideCircle(tmp, 0.32, ch.y); if (AFLOAT.length) boatCircle(tmp, 0.32, ch.y);
   ch.x = tmp.x; ch.z = tmp.z;
   // 跑着的人顶在车、柜台、墙上走不动：换个方向绕，左右轮着试
   if (tv > 2) { ch.stuck = Math.hypot(ch.x - x0, ch.z - z0) < tv * dt * 0.3 && ch.speed > tv * 0.6 ? (ch.stuck || 0) + dt : 0; if (ch.stuck > 0.25 && (ch.kind === 'cop' || ch.kind === 'thug') && (ch.hop = hopOver(ch, ux, uz, 1.7))) { ch.stuck = 0; return hit; } if (ch.stuck > 0.3) { ch.stuck = 0; ch.dodgeS = -(ch.dodgeS || (Math.random() < 0.5 ? 1 : -1)); ch.dodge = 0.45 + Math.random() * 0.6; } }
@@ -174,6 +175,7 @@ export function updatePed(ch, dt, G) {
   if (ch.kind === 'clerk' && ch.state !== 'down' && ch.state !== 'getup') { G.rooms.staff.tick(ch, dt); return; }
   switch (ch.state) {
     case 'fight': G.arms.brawl(ch, dt); break;
+    case 'gun': G.gang.tick(ch, dt); break;
     case 'walk': {
       const [dx, dz] = toward(ch, ch.tx, ch.tz);
       if (dx * dx + dz * dz < 0.5) nextTarget(ch, blocks);
@@ -209,6 +211,7 @@ export function updatePed(ch, dt, G) {
       if (ch.timer <= 0) {
         ch.fall = 0;
         if (ch.kind === 'cop') ch.state = 'chase';
+        else if (ch.gm) { ch.state = 'gun'; ch.gm.ph = 'react'; ch.gm.t = 0.2; }
         else { ch.state = 'flee'; ch.timer = rand(4, 7); }
       }
       break;
@@ -248,7 +251,7 @@ function updateDown(ch, dt, G) {
   ch.vy -= 20 * dt;
   ch.x += ch.vx * dt; ch.z += ch.vz * dt; ch.y += ch.vy * dt;
   tmp.x = ch.x; tmp.z = ch.z;
-  const hit = collideCircle(tmp, 0.35, ch.y);
+  const hit = collideCircle(tmp, 0.35, ch.y); if (AFLOAT.length) boatCircle(tmp, 0.35, ch.y);
   if (hit) { const vn = ch.vx * hit.nx + ch.vz * hit.nz; if (vn < 0) { ch.vx -= 1.6 * vn * hit.nx; ch.vz -= 1.6 * vn * hit.nz; } }
   ch.x = tmp.x; ch.z = tmp.z;
   const g = groundAt(ch.x, ch.z, true, ch.y), w = waterAt(ch.x, ch.z);

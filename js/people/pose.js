@@ -623,6 +623,7 @@ export function poseChar(ch, body, data, off, t, dt) {
   if (ch.kick) ch.kick = ch.kick < 0.01 ? 0 : ch.kick * Math.exp(-13 * dt);
   ch.gunOn = false;
   A.crouch = ch.state !== 'down' && ch.fall ? Math.pow(sin(min(PI / 2, abs(ch.fall)) * 2), 0.8) || 0 : 0;
+  A.duck = (A.duck || 0) + ((ch.duck && ch.state !== 'down' ? 1 : 0) - (A.duck || 0)) * damp(8); if (A.duck > 0.01) A.crouch = max(A.crouch, A.duck);      // 躲在掩体后面蹲着
   if (seated) {
     const car = ch.car, cm = car.mesh;
     cm.updateMatrix();

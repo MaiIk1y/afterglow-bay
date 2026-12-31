@@ -602,9 +602,14 @@ class Grid {
     return out;
   }
   cell(x, z) { return this.m.get(this.key(Math.floor(x / this.c), Math.floor(z / this.c))); }
+  remove(b) { for (let cx = Math.floor(b.x0 / this.c); cx <= Math.floor(b.x1 / this.c); cx++) for (let cz = Math.floor(b.z0 / this.c); cz <= Math.floor(b.z1 / this.c); cz++) { const a = this.m.get(this.key(cx, cz)), i = a ? a.indexOf(b) : -1; if (i >= 0) a.splice(i, 1); } }
 }
 const grid = new Grid(32), hillPads = new Grid(8);
 const tmpList = [];
+// 任务里临时摆的东西（货堆）：加进碰撞、用完拿掉；打手找掩体时看看附近有什么
+export const addBox = b => { grid.add(b); return b; };
+export const removeBox = b => grid.remove(b);
+export const boxesNear = (x, z, R) => grid.query(x - R, z - R, x + R, z + R, []);
 const HIT = { nx: 0, nz: 0, pen: 0 };
 
 // 圆形与建筑 AABB 的碰撞，直接修改 p.x/p.z；返回最大穿透的法线

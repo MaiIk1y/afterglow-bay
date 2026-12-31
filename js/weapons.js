@@ -261,7 +261,7 @@ export class Arsenal {
         const c = sin(ch.h), q = cos(ch.h), L = ch.state === 'down' ? -1.55 * s : 0.8;
         t = rayCap(ox, oy, oz, dx, dy, dz, ch.x, ch.y + (ch.swim ? 1.3 : 0.16), ch.z, ch.x + c * L, ch.y + (ch.swim ? 1.35 : 0.18), ch.z + q * L, 0.20 + k, t);
       } else {
-        const cr = ch.anim && ch.anim.crouch > 0.3 ? 0.4 : 0;
+        const cr = !ch.anim ? 0 : ch.anim.duck > 0.5 ? 0.6 : ch.anim.crouch > 0.3 ? 0.4 : 0;
         t = rayCap(ox, oy, oz, dx, dy, dz, ch.x, ch.y + 0.2, ch.z, ch.x, ch.y + (1.38 - cr) * s, ch.z, 0.215 + k, t);
         const y = ch.y + (1.67 - cr) * s, fx = sin(ch.h) * 0.05, fz = cos(ch.h) * 0.05, h = rayCap(ox, oy, oz, dx, dy, dz, ch.x + fx, y - 0.04, ch.z + fz, ch.x + fx, y + 0.04, ch.z + fz, 0.115 + k * 0.5, t + 0.12);
         if (h < t + 0.12 && h < H.t) { t = h; head = true; }
@@ -361,7 +361,7 @@ export class Arsenal {
     if (h.what === 'car') {
       const c = h.car;
       if (h.kind === 'metal' && near) { S.hole(x, y, z, h.nx, h.ny, h.nz, 1, w.pel ? 0.045 : 0.065, c); fx.sparks(x, y, z, 4, 3.5); this.snd.impact('metal', x, y, z); }
-      this.hurtCar(c, dmg * (by === 'cop' ? 0.45 : w.id === 'sniper' ? 0.15 : 0.12), by);     // 子弹打车：手枪三四十发、步枪近三十发才会着火
+      this.hurtCar(c, dmg * (by === 'cop' || by === 'thug' ? 0.45 : w.id === 'sniper' ? 0.15 : 0.12), by);     // 子弹打车：手枪三四十发、步枪近三十发才会着火
       return 0;
     }
     if (h.what === 'boat') { if (near) { fx.sparks(x, y, z, 4, 3.5); this.snd.impact('metal', x, y, z); } if (h.boat && h.boat.damage) h.boat.damage(dmg * 0.4, G); return 0; }
@@ -383,7 +383,7 @@ export class Arsenal {
   hurtChar(ch, dmg, o = {}) {
     const G = this.G;
     if (ch === G.player) { G.hurt(dmg, { x: ch.x - (o.dx || 0) * 5, z: ch.z - (o.dz || 0) * 5, armor: true }); return 1; }
-    if (ch.kind === 'giver' || ch.slain || (ch.kind === 'passenger' && !(ch.car && ch.car.ai))) return 0;     // 联系人、任务里的乘客打不伤
+    if (ch.kind === 'giver' || ch.slain || ch.safe || (ch.gm && ch.gm.boss) || (ch.kind === 'passenger' && !(ch.car && ch.car.ai))) return 0;     // 联系人、任务里的乘客打不伤
     const cop = ch.kind === 'cop', mine = o.by === 'player', dx = o.dx || 0, dz = o.dz || 0, p = G.playerPos;
     ch.hp -= dmg * (o.head ? 5 : 1) * (cop ? 0.8 : 1);
     if (ch.hp <= 0) { this.kill(ch, o); return 3; }
@@ -391,6 +391,7 @@ export class Arsenal {
     if (ch.state === 'seated') { if (ch.car && ch.car.ai && !ch.car.ai.police) this.scareCar(ch.car, 12); return o.head ? 2 : 1; }
     if (ch.kind === 'clerk') { G.rooms.staff.hurt(ch); return o.head ? 2 : 1; }
     if (ch.state === 'down') return 1;
+    if (ch.gm) { G.gang.hurt(ch, o, dmg); return o.head ? 2 : 1; }
     if (o.down || (o.kind === 'shot' && chance(cop ? 0.10 : 0.3))) knockDown(ch, dx * 2.4, dz * 2.4, o.down ? 2 : 1.2, rand(1.6, 2.6));
     else if (!cop && ch.state !== 'fight' && (ch.kind === 'thug' || (o.kind === 'melee' && chance(0.4) && this.w.kind === 'melee'))) { ch.state = 'fight'; ch.timer = rand(10, 18); ch.cd = rand(0.2, 0.7); ch.vx = dx * 1.5; ch.vz = dz * 1.5; }
     else if (!cop && ch.state !== 'fight') { ch.vx += dx * 1.5; ch.vz += dz * 1.5; flee(ch, p.x, p.z, rand(7, 12)); if (ch.state === 'flee') ch.panic = 1; }
@@ -409,7 +410,8 @@ export class Arsenal {
       const k = o.kind === 'blast' ? 1 : 2.2;
       if (ch.state !== 'down') knockDown(ch, (o.vx ?? (o.dx || 0) * k), (o.vz ?? (o.dz || 0) * k), o.vy ?? 1.1, 28); else ch.timer = 28;
       // 掉在地上的东西
-      if (mine || cop) { if (cop) this.drop('ammo', ch.x, ch.y, ch.z, { id: 'pistol', n: 15 }); else if (chance(0.75)) this.drop('cash', ch.x, ch.y, ch.z, { n: Math.round(rand(12, 70)) }); }
+      if (ch.gm) G.gang.killed(ch, mine);
+      else if (mine || cop) { if (cop) this.drop('ammo', ch.x, ch.y, ch.z, { id: 'pistol', n: 15 }); else if (chance(0.75)) this.drop('cash', ch.x, ch.y, ch.z, { n: Math.round(rand(12, 70)) }); }
     }
     ch.wp = null;
     if (mine && ch.kind !== 'thug') this.crime(cop ? 'killcop' : 'killped');
@@ -421,7 +423,7 @@ export class Arsenal {
   alarm(x, z, R) {
     const G = this.G;
     if (this.noiseT > 0) return; this.noiseT = 0.35;
-    this.scare(x, z, R, 1);
+    this.scare(x, z, R, 1); G.gang.noise(x, z, R * 0.8);
     for (const c of G.cars) if (c.ai && !c.ai.police && !c.ai.mode && c.driver && d2(c.x, c.z, x, z) < R * R * 0.45 && chance(0.6)) this.scareCar(c, rand(6, 11));
     this.crime('gunfire');
   }
@@ -516,7 +518,7 @@ export class Arsenal {
   // 一步抛物线运动：碰到东西弹开
   hop(n, dt) {
     n.vy -= 12.5 * dt; let L = hypot(n.vx, n.vy, n.vz) * dt; if (L < 1e-4) return;
-    const l = hypot(n.vx, n.vy, n.vz), dx = n.vx / l, dy = n.vy / l, dz = n.vz / l, h = this.trace(n.x, n.y, n.z, dx, dy, dz, L + 0.05, { skip: n.by === 'player' ? this.G.player : null });
+    const l = hypot(n.vx, n.vy, n.vz), dx = n.vx / l, dy = n.vy / l, dz = n.vz / l, h = this.trace(n.x, n.y, n.z, dx, dy, dz, L + 0.05, { skip: n.by === 'player' ? this.G.player : n.from || null });
     if (h.what && h.what !== 'water') {
       const t = Math.max(0, h.t - 0.05); n.x += dx * t; n.y += dy * t; n.z += dz * t;
       const vn = n.vx * h.nx + n.vy * h.ny + n.vz * h.nz, e = 0.38, f = 0.72; n.vx = (n.vx - vn * h.nx) * f - vn * h.nx * e; n.vy = (n.vy - vn * h.ny) * f - vn * h.ny * e; n.vz = (n.vz - vn * h.nz) * f - vn * h.nz * e;
@@ -533,7 +535,7 @@ export class Arsenal {
     for (let i = this.nades.length - 1; i >= 0; i--) {
       const n = this.nades[i]; n.t -= dt; n.rx += n.w * dt; n.ry += n.w * 0.6 * dt;
       if (!n.rest) { const v = this.hop(n, dt); if (v > 1.2) this.snd.bounce(n.x, n.y, n.z, v); } else { const g = groundAt(n.x, n.z, false, n.y) + 0.04; if (n.y - g > 0.1) n.rest = false; }
-      if (n.t <= 0) { this.nades.splice(i, 1); this.explode(n.x, n.y, n.z, { by: n.by, r: 8.5, dmg: 170 }); }
+      if (n.t <= 0) { this.nades.splice(i, 1); this.explode(n.x, n.y, n.z, n.by === 'player' ? { by: n.by, r: 8.5, dmg: 170 } : { by: n.by, r: 6.5, dmg: 95 }); }
     }
     for (let i = this.rockets.length - 1; i >= 0; i--) {
       const r = this.rockets[i]; r.t -= dt; r.v = Math.min(62, r.v + 90 * dt); r.dy -= 0.012 * dt; const L = r.v * dt, h = this.trace(r.x, r.y, r.z, r.dx, r.dy, r.dz, L + 0.2, { skip: r.from });
@@ -626,16 +628,24 @@ export class Arsenal {
     ch.shT = (ch.shT ?? rand(0.6, 1.4)) - dt;
     if (ch.shT <= 0 && !(ch.stag > 0) && ch.anim && ch.anim.aimk > 0.8) {
       ch.shT = rand(0.9, 2.0) - stars * 0.09;
-      const v = hypot(G.playerVel.x, G.playerVel.z), acc = clamp(0.33 - d * 0.009 - v * 0.032 - (G.playerCar ? 0.07 : 0) + stars * 0.015, 0.04, 0.34), w = WEAPONS.pistol, mz = this.muzzle(ch, w), ok = chance(acc);
-      const ty = p.y + (G.playerCar ? 0.95 : G.player.state === 'down' ? 0.2 : 1.15), miss = ok ? 0 : rand(0.55, 1.3) * (chance(0.5) ? 1 : -1), l0 = d || 1;
-      let ux = p.x - dz / l0 * miss - mz[0], uy = ty + (ok ? 0 : rand(-0.3, 0.7)) - mz[1], uz = p.z + dx / l0 * miss - mz[2]; const l = hypot(ux, uy, uz) || 1; ux /= l; uy /= l; uz /= l;
-      const h = this.trace(mz[0], mz[1], mz[2], ux, uy, uz, 90, { skip: ch }); ch.kick = 0.8;
-      this.shots.tracer(mz[0], mz[1], mz[2], h.x, h.y, h.z, 0.014); this.shots.flash(mz[0], mz[1], mz[2], ux, uy, uz, 0.9); this.snd.play('pistol', mz[0], mz[1], mz[2], 0.8);
-      if (h.what === 'char' && h.ch !== G.player) { /* 打偏了也不伤路人 */ }
-      else this.impact(h, ux, uy, uz, w, 'cop', h.what === 'char' ? rand(4, 7) : h.what === 'car' ? 7 : 5);
+      const v = hypot(G.playerVel.x, G.playerVel.z), acc = clamp(0.33 - d * 0.009 - v * 0.032 - (G.playerCar ? 0.07 : 0) + stars * 0.015, 0.04, 0.34);
+      this.npcShot(ch, WEAPONS.pistol, { acc, dmg: rand(4, 7), by: 'cop', ty: p.y + (G.playerCar ? 0.95 : G.player.state === 'down' ? 0.2 : 1.15) });
       this.scare(ch.x, ch.z, 40, 0.8);
     }
     return true;
+  }
+  // 警察、打手朝你开一枪：acc 打中的机会，打偏的从身边飞过去；ty 瞄多高
+  npcShot(ch, w, { acc, dmg, by, ty }) {
+    const G = this.G, p = G.playerPos, dx = p.x - ch.x, dz = p.z - ch.z, l0 = hypot(dx, dz) || 1, mz = this.muzzle(ch, w), ok = chance(acc), miss = ok ? 0 : rand(0.55, 1.3) * (chance(0.5) ? 1 : -1), own = ch.gm && ch.gm.boat;
+    let ux = p.x - dz / l0 * miss - mz[0], uy = ty + (ok ? 0 : rand(-0.3, 0.7)) - mz[1], uz = p.z + dx / l0 * miss - mz[2]; const l = hypot(ux, uy, uz) || 1; ux /= l; uy /= l; uz /= l;
+    for (let i = 0; i < (w.pel ? 5 : 1); i++) {
+      // 霰弹：第一颗算伤害，其余几颗只是看得见的弹着点
+      const u = i ? scatter(ux, uy, uz, 0.05) : [ux, uy, uz], h = this.trace(mz[0], mz[1], mz[2], u[0], u[1], u[2], 90, { skip: ch, car: own });
+      this.shots.tracer(mz[0], mz[1], mz[2], h.x, h.y, h.z, 0.014);
+      if (h.what === 'char' && (i || h.ch !== G.player)) continue;      // 打偏了也不伤路人
+      this.impact(h, u[0], u[1], u[2], w, by, h.what === 'char' ? dmg : h.what === 'car' ? 7 : 5);
+    }
+    ch.kick = Math.min(1.4, w.kick); this.shots.flash(mz[0], mz[1], mz[2], ux, uy, uz, w.pel ? 1.4 : 0.9); this.snd.play(w.id, mz[0], mz[1], mz[2], 0.8);
   }
   clear(ch, p) { const x = ch.x, y = ch.y + 1.5, z = ch.z, dx = p.x - x, dy = p.y + 1.2 - y, dz = p.z - z, l = hypot(dx, dy, dz) || 1; rayWorld(x, y, z, dx / l, dy / l, dz / l, l, WR); return WR.kind === '' || WR.t > l - 0.9; }
 

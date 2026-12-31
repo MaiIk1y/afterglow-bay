@@ -35,6 +35,7 @@ import { Phone } from './phone.js';
 import { newBag, okBag } from './goods.js';
 import { Rooms } from './rooms.js';
 import { Arsenal, WEAPONS, newWeapons, prepRay } from './weapons.js';
+import { Gunmen } from './gunmen.js';
 import { prepSeat } from './people/pose.js';
 import { WAVES, makeWave } from './gunsound.js';
 
@@ -220,6 +221,7 @@ function boot(hot) {
   G.fx = new FX(scene);
   G.wake = new Wake(scene, W.wakeM);
   G.shark = new Shark(G);
+  G.gang = new Gunmen(G);
   G.wheels = new Wheels(scene, 560);
   G.peds = new PedManager(G);
   G.traffic = new Traffic(G);
@@ -362,6 +364,8 @@ function boot(hot) {
     const p = G.playerPos, near = policeNear(p, 50);
     const add = { hitped: near ? 1 : 0.35, hitcop: 1.2, jackcop: 1.2, carjack: near ? 1 : 0, stealcop: 1, ramcop: G.wanted < 1 ? 1 : 0.25, explode: near ? 1.5 : 1,
       gunfire: near ? 0.5 : 0.15, assault: near ? 0.5 : 0.12, shootped: near ? 0.7 : 0.4, killped: near ? 1 : 0.6, shootcop: G.wanted < 2 ? 1 : 0.12, killcop: G.wanted < 3 ? 1.2 : 0.4, robbery: near ? 1.5 : 1, robgun: 2 }[type] || 0;
+    // 主线里跟潮爷的人交火：枪声、爆炸不算你的账（打到路人、警察照算）
+    if (G.missions.active && G.missions.active.quiet && (type === 'gunfire' || type === 'explode')) return;
     if (type === 'gunfire') { if (G.clock - (G.gunCrime || -9) < 4) return; G.gunCrime = G.clock; }     // 连着开枪只算一次
     if (add <= 0) return;
     const before = Math.floor(G.wanted);
@@ -543,7 +547,8 @@ function boot(hot) {
   G.onCharHit = (ch, car, sp) => {
     if (camDist(ch.x, ch.z) < 60) G.sfx.thud();
     if (ch === G.player) { G.hurt(sp * 2.4); return; }
-    if (car === G.playerCar) G.crime(ch.kind === 'cop' ? 'hitcop' : 'hitped');
+    if (ch.gm) { const l = Math.hypot(car.vx, car.vz) || 1; if (car === G.playerCar) G.arms.hurtChar(ch, sp * 6, { by: 'player', kind: 'car', dx: car.vx / l, dz: car.vz / l }); return; }      // 撞倒开枪的打手：不犯法，还挺疼
+    if (car === G.playerCar && ch.kind !== 'thug') G.crime(ch.kind === 'cop' ? 'hitcop' : 'hitped');
     for (const o of G.chars) if (o.kind === 'ped' && o !== ch && d2(o.x, o.z, ch.x, ch.z) < 400) flee(o, ch.x, ch.z, rand(4, 7));
   };
   G.onWrecked = car => {
@@ -724,6 +729,7 @@ function boot(hot) {
     G.pc.carry();
     syncPlayer();
     G.fleet.update(dt);
+    G.gang.update(dt);
     for (const ch of G.chars) {
       if (ch === G.player || ch.state === 'seated') continue;
       if (ch.kind === 'giver') {

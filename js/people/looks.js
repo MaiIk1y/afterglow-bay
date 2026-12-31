@@ -106,6 +106,15 @@ export const CAST = {
   boss: { outfit: 'm_suit', head: 'm6', skin: 0xe0ac86, hair: 0x120f0d, shirt: 0x2f3138, acc: 0xf0f0ec, pants: 0x2f3138, shoes: 0x1b1b1d, height: 1.0, build: 1.15 },
 };
 CAST.takedown = CAST.mei; CAST.lei = CAST.race;
+// 第二幕：酒馆老板娘莺姐、渔船老大老张、走私的潮爷
+CAST.ying = { female: true, outfit: 'f_dress', head: 'f3', skin: 0xe2b793, hair: 0x17110e, shirt: 0x7a1f2e, shoes: 0x1b1b1d, height: 0.965 };
+CAST.zhang = { outfit: 'm_shirt', head: 'm1', hat: 'cap', hatC: 0x23384a, skin: 0xa9714c, hair: 0xb9b6ae, shirt: 0xc9c2ae, pat: 'stripe', accent: 0x23384a, pants: 0x3a4650, shoes: 0x2b211b, height: 0.96, build: 1.08 };
+CAST.chao = { outfit: 'm_suit', head: 'm2', skin: 0xd9a57e, hair: 0x9a9a96, shirt: 0xe9e4d6, acc: 0x1f3f5a, pants: 0xe9e4d6, shoes: 0x5a3a24, height: 0.985, build: 1.2 };
+// 潮爷的手下：深蓝绿色的衣服，跟大飞那帮一身黑的分得开
+export const tideLook = () => {
+  const head = pick(['m1', 'm2', 'm3', 'm5', 'm6']), f = FACE[head], o = pick(['m_tee', 'm_hoodie', 'm_jacket', 'm_shirt']);
+  return fullLook({ outfit: o, head, hat: o !== 'm_hoodie' && chance(0.4) ? 'beanie' : null, hatC: 0x1f3a4a, skin: pick(f.skin), hair: 0x15100e, shirt: o === 'm_jacket' ? 0x26343c : pick([0x1f3a4a, 0x24495a, 0x1c4450]), pat: 'plain', acc: 0x6e7a80, pants: pick([0x33363a, 0x3a3d40, 0x2c2f33]), pat2: 'denim', shoes: 0x1b1b1d, height: rand(0.98, 1.05), build: rand(1.05, 1.16) });
+};
 // 大飞的手下：一身黑，脸每次不同
 export const thugLook = () => {
   const head = pick(['m1', 'm2', 'm5', 'm6']), f = FACE[head], o = pick(['m_tee', 'm_hoodie', 'm_jacket']);
