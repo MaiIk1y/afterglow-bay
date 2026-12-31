@@ -1,5 +1,5 @@
 // 给手机网站拍照：在真的游戏里（高画质）按固定机位一张张拍，存成 png，再用 pack.py 缩小压成 js/photos/*.webp。
-// 用法：node tools/photos/shoot.cjs <输出目录> <cars|boats|homes|biz|places|wall> [名字,名字…] [第几份/共几份]
+// 用法：node tools/photos/shoot.cjs <输出目录> <cars|boats|homes|biz|places|wall|story> [名字,名字…] [第几份/共几份]
 //   需要 playwright 和它的 Chromium；three.js 用 THREE_JS 指定的文件，默认 desktop/node_modules 里那份
 const http = require('http'), fs = require('fs'), path = require('path');
 const { chromium } = require('playwright');

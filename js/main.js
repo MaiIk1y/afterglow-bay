@@ -713,6 +713,7 @@ function boot(hot) {
     G.claimed = false;
     const play = G.state === 'play';
     let ctl = play && !G.busy ? st : NEUTRAL;
+    G.raw = st;
     // 对话字幕：按 E 跳到下一句，这次按键就不再用来接任务、开车库
     if (G.hud.sayTick(dt, ctl.action || (play && !!st.action && document.body.classList.contains('cine')))) ctl = Object.assign({}, ctl, { action: false });
     G.inp = ctl;

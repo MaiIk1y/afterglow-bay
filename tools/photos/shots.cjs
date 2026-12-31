@@ -79,4 +79,15 @@ const wall = {
     { name: 'wall-2', code: 'G.time = 17.6; at(-130, 640, 0); vis(60); return [-96, 3.0, 668, -190, 12, 540, 60];' },
   ],
 };
-exports.SETS = { cars, boats, homes, biz, places, wall };
+// ---------- 剧情：潮爷和大飞的合影，站在「夜潮号」船尾 ----------
+const story = {
+  list: async () => [{ name: 'story-duo', code: `
+    const { Plate } = await import('/js/act.js'), { CAST } = await import('/js/people/looks.js'), { Char } = await import('/js/people.js'), { fromBoat } = await import('/js/deck.js');
+    G.time = 17.15; const X = -340, Z = 330, h = 1.15; at(X - 60, Z, 0, -1); G.player.swim = true;
+    const b = G.fleet.add('superyacht', X, Z, h, { paint: 1, kind: 'traffic', lit: 1 }); vis(6); b.h = h; new Plate(G, b, '夜潮号');
+    const put = (look, x, z, a) => { const c = new Char(look, 'giver'), w = fromBoat(b, x, z, { x: 0, z: 0 }); G.people.alloc(c); G.chars.push(c); c.place(w.x, w.z, h + Math.PI + a); c.y = b.y + 0.73; c.state = 'idle'; return c; };
+    const p = put(CAST.chao, 0.30, -22.6, 0.22), q = put(CAST.boss, -0.33, -22.5, -0.3); vis(40); b.h = h; for (const [c, x, z] of [[p, 0.30, -22.6], [q, -0.33, -22.5]]) { const w = fromBoat(b, x, z, { x: 0, z: 0 }); c.x = w.x; c.z = w.z; c.y = b.y + 0.73; }
+    const A = fromBoat(b, 0.62, -26.9, { x: 0, z: 0 }), L = fromBoat(b, 0, -21, { x: 0, z: 0 }); return [A.x, b.y + 2.55, A.z, L.x, b.y + 2.28, L.z, 40];` }],
+};
+
+exports.SETS = { cars, boats, homes, biz, places, wall, story };

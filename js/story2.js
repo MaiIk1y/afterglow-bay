@@ -3,11 +3,12 @@
 import { rand, clamp, d2, dist } from './util.js';
 import { CAST, tideLook } from './people/looks.js';
 import { Act, Pile, Float, near, GOLD, RED } from './act.js';
-import { toWorld } from './indoor.js';
+import { toWorld, FLOOR } from './indoor.js';
 import { curbSpot } from './homesite.js';
 import { NET } from './roads.js';
-import { DOCK_POS } from './missions.js';
+import { DOCK_POS, roadSpot, spawnRunner } from './missions.js';
 import { waterAt } from './sea.js';
+import { Sheet, loadDuo } from './papers.js';
 const { sin, cos, atan2, hypot, abs, min, max, PI } = Math;
 
 // ---------- 第七章 · 夜莺酒馆：潮爷是谁；门口来了一车人 ----------
@@ -271,8 +272,177 @@ class Ch9 extends Act {
   end() { for (const c of this.crates) c.remove(); this.crates.length = 0; if (this.own && this.own.kind === 'mission') this.own.kind = 'moored'; }
 }
 
+// ---------- 第十章 · 看房：装成买家进潮爷的别墅，找三样东西；下山的时候有人追 ----------
+// 三样东西放在屋里哪（房间坐标，米）：哪张纸、多高、多宽、转多少、看的时候说什么
+const CLUES = [
+  { k: 'chart', at: [8.2, 4.92], top: 0.77, w: 0.92, rot: 1.5, n: '餐桌上的海图', say: [['你', '一张近岸海图。金沙海滩外面五百多米，用红笔画了个圈。'], ['你', '「夜潮号」……这是他的船。停在海上，从来不靠岸。']] },
+  { k: 'photo', at: [4.25, 2.77], top: 0.36, w: 0.27, rot: 0.35, n: '茶几上的照片', say: [['你', '潮爷，旁边那个是大飞。原来大飞真是给他跑腿的。'], ['你', '背后就是「夜潮号」。好大的船。']] },
+  { k: 'slip', at: [13.83, 8.97], top: 0.52, w: 0.21, rot: -0.2, n: '床头柜上的单据', say: [['你', '霞光名车馆的提车单。流星 GT，全款，明天上午提。'], ['你', '送到东湾码头，有船来接……车是送到「夜潮号」上去的。']] },
+];
+class Ch10 extends Act {
+  constructor(M, S) {
+    super(M, S);
+    const G = this.G; this.quiet = true; this.got = 0; this.away = 0; this.hunt = []; this.h = G.estate.by.cliff; this.own = G.estate.owns('cliff'); this.dest = G.W.places.paper; loadDuo();
+    const g = (this.g = M.givers.find(o => o.id === 'takedown')); g.char.visible = false; this.mei = this.person(CAST.mei, g.x, g.z, g.h); this.mei.kind = 'passenger';
+    const redo = this.from === 'out';      // 上次已经把东西拿到了：直接从别墅门口开始
+    this.talk(redo ? [
+      ['阿梅', '东西拿到了，人没跑掉。再来一次，这回开快点。'],
+    ] : this.again ? [
+      ['阿梅', '再去一次。东西肯定还在那栋房子里。'],
+    ] : [
+      ['阿梅', '五箱账本、公章、合同……够我写三天头版。'],
+      ['阿梅', '二十几家公司，登记的地址全是同一个：望海路 1 号。'],
+      ...(this.own ? [
+        ['你', '……那是我家。'],
+        ['阿梅', '你买下来以前，它是潮爷的。他走得急，东西说不定还在。走，看看去。'],
+      ] : [
+        ['阿梅', '那栋别墅正挂着卖。你扮买家，我扮你的秘书。'],
+        ['你', '为什么不是你扮买家，我扮秘书？'],
+        ['阿梅', '因为你不会打字。'],
+      ]),
+    ], () => { if (redo) this.fade(() => this.restart()); else { this.stage = 1; this.text = '和阿梅一起上车'; } }, '阿梅在说话');
+    const c = curbSpot(NET, g.x, g.z, 60) || { x: g.x + 4, z: g.z, h: 0 }, tx = sin(c.h), tz = cos(c.h), s = this.free([0, 6, -6, 12, -12].map(k => ({ x: c.x + tx * k, z: c.z + tz * k, h: c.h })));
+    this.v = this.hers = this.car('pebble', 0xe0a030, s.x, s.z, s.h);
+  }
+  get seat() { const c = this.G.playerCar; return this.mei.state === 'seated' && this.mei.car === c && c ? c : null; }
+  targets() {
+    const s = this.stage, h = this.h, v = this.v, PINK = 0xff5fa2;
+    if (s === 1) return this.G.playerCar && !this.G.playerCar.isBoat ? [{ x: this.mei.x, z: this.mei.z, y: this.mei.y, r: 3, color: PINK, label: '阿梅' }] : [{ x: v.x, z: v.z, y: v.y, r: 2.6, color: PINK, label: '阿梅的车' }];
+    if (s === 2) return this.seat ? [{ x: h.park.x, z: h.park.z, y: h.park.y, r: 4, color: GOLD, label: '望海路 1 号' }] : this.back();
+    if (s === 3 || s === 4) return [{ x: h.out.x, z: h.out.z, y: h.out.y, r: 1.3, color: GOLD, label: '大门' }];
+    if (s === 5) return this.props.filter(q => !q.out).map(q => ({ x: q.sx, z: q.sz, y: h.base + FLOOR, r: 0.8, low: 0.5, color: GOLD, label: q.n, small: false }));
+    if (s === 6) { const q = this.door(); return [{ x: q.x, z: q.z, y: h.base + FLOOR, r: 1.1, low: 0.6, color: GOLD, label: '出门' }]; }
+    if (s === 7) return this.back();
+    if (s === 8) return this.seat ? [{ x: this.dest.x, z: this.dest.z, r: 6, color: PINK, label: '晚霞日报社' }, ...this.chasers()] : [...this.back(), ...this.chasers()];
+    return [];
+  }
+  back() { const v = this.v; return [{ x: v.x, z: v.z, y: v.y, r: 2.6, color: 0xff5fa2, label: '车' }]; }
+  chasers() { return this.hunt.filter(c => c.active && !c.dead && c.ai).map(c => ({ x: c.x, z: c.z, r: 1, small: true, foe: true, color: RED })); }
+  door() { const [x, z] = toWorld(this.h, this.h.spot.in[0], this.h.spot.in[1]); return { x, z, y: this.h.base + FLOOR }; }
+  step(dt) {
+    const G = this.G, s = this.stage, h = this.h, p = G.playerPos, me = this.mei; if (near(p, h.out, 3.4)) G.claimed = true;      // 办正事的时候，门口不弹「看房」
+    if (s >= 1 && s !== 5 && s !== 6 && s < 9 && (!this.v.active || this.v.dead) && !this.seat) { if (me.state === 'seated' || s >= 7) return this.M.fail('车毁了，阿梅受了伤'); this.v = this.hers; if (!this.v.active || this.v.dead) return this.M.fail('没有车，去不成了'); }
+    if (s === 1) {
+      if (this.pickup(me, dt)) { this.stage = 2; this.v = G.playerCar; this.text = '去望海路 1 号'; this.away = 0; this.later(5, () => this.chat()); }
+      else this.text = G.playerCar ? '把车停到阿梅旁边，让她上车' : '和阿梅一起上车';
+    } else if (s === 2) {
+      if (!this.stay(dt, '去望海路 1 号')) return;
+      if (near(this.v, h.park, 7) && this.v.speed < 2.2 && abs(this.v.y - h.park.y) < 3) this.arrive();
+    } else if (s === 3) {
+      if (!G.hud.talking) { this.stage = 4; this.text = this.own ? '进屋看看' : '用门卡开门进屋'; }
+    } else if (s === 4) {
+      if (G.estate.at === h && !G.estate.trip) this.inside(); else if (this.ask({ x: h.out.x, z: h.out.z, y: h.out.y }, 1.9, this.own ? '回家' : '刷门卡进屋')) G.estate.enter(h);
+    } else if (s === 5 || s === 6) {
+      if (G.estate.trip) return;
+      if (G.estate.at !== h) { if (s === 5) { this.stage = 4; for (const q of this.props) q.remove(); this.text = '东西还没找齐，再进去看看'; } else { this.stage = 7; this.rush(); } return; }
+      if (s === 5) {
+        this.text = `找找潮爷留下的东西 ${this.got} / 3`; let q = null, bd = 9; for (const c of this.props) { if (c.out) continue; const d = dist(p.x, p.z, c.x, c.z); if (d < bd) { bd = d; q = c; } }
+        if (q && this.ask({ x: q.x, z: q.z, y: h.base + FLOOR }, q.reach, `看看${q.n}`)) { q.out = true; this.got++; this.read(q.kind, q.say, () => { if (this.got >= 3) this.alarm(); }); return; }
+      }
+      const D = this.door(); if (this.ask(D, 1.15, s === 5 ? '先出去' : '出门')) G.estate.leave();
+      G.claimed = true;      // 正在找东西：床、衣柜先不管
+    } else if (s === 7) {
+      if (this.pickup(me, dt)) { this.stage = 8; this.v = G.playerCar; this.away = 0; this.wave = 0; this.waveT = 2.5; this.trail = []; }
+    } else if (s === 8) this.flight(dt);
+  }
+  // 人在车上才算数；下了车给一会儿时间回来
+  stay(dt, text) {
+    if (this.seat) { this.away = 0; this.v = this.G.playerCar; this.text = text; return true; }
+    if (this.pickup(this.mei, dt)) return true;
+    this.text = '回到车上！阿梅还在车里'; if ((this.away += dt) > 40) this.M.fail('阿梅等不到你，自己走了'); return false;
+  }
+  chat() {
+    if (this.stage !== 2 || !this.seat) return;
+    this.talk(this.own ? [
+      ['阿梅', '你买那栋房子花了多少钱？'], ['你', '别问。'], ['阿梅', '那家具是他留下的，还是你买的？'], ['你', '……都叫你别问了。'],
+    ] : [
+      ['阿梅', '待会儿少说话。买得起那种房子的人，都不爱说话。'], ['你', '要是中介问我做什么生意呢？'], ['阿梅', '你就看着窗外，叹口气。'], ['阿梅', '……不是现在。看路。'],
+    ]);
+  }
+  arrive() {
+    const h = this.h, o = h.out, me = this.mei; this.stage = 3; this.v.ctl.thr = 0;
+    const c = this.v, s = sin(c.h), q = cos(c.h), w = c.t.wid / 2 + 1.1; this.hop(me, c.x - q * w + s * 1.6, c.z + s * w + q * 1.6, atan2(c.x - o.x, c.z - o.z));      // 站在车头边上望风
+    this.talk(this.own ? [
+      ['阿梅', '你家我就不进去了，我在外面望风。'], ['阿梅', '只要是跟船有关的，都看看。'],
+    ] : [
+      ['阿梅', '中介堵在路上了。正好，用箱子里那张门卡。'], ['阿梅', '我在外面望风。只要是跟船有关的，都看看。'],
+    ], null, '阿梅在说话');
+  }
+  // 进了屋：三样东西摆好（已经看过的不再摆）
+  inside() {
+    const G = this.G, h = this.h, seen = new Set(this.props.filter(q => q.out).map(q => q.kind)); this.stage = 5; this.props = [];
+    const base = h.base + FLOOR, turn = atan2(h.nx, h.nz);
+    for (const c of CLUES) {
+      const [x, z] = toWorld(h, c.at[0], c.at[1]), q = new Sheet(G, c.k, x, base + c.top + 0.008, z, c.w, turn + c.rot); q.out = seen.has(c.k); q.n = c.n; q.say = c.say; q.reach = c.k === 'chart' ? 1.75 : 1.6;
+      const [sx, sz] = toWorld(h, ...{ chart: [8.2, 3.8], photo: [4.2, 3.4], slip: [13.4, 7.6] }[c.k]); q.sx = sx; q.sz = sz; if (q.out) q.mesh.visible = false; this.props.push(q);
+    }
+    if (!this.got) this.later(0.5, () => G.hud.sub(this.own ? '……这桌上的东西，我一直以为是装饰。' : '家具都没搬。走得真急。', '你'));
+  }
+  alarm() {
+    this.stage = 6; this.text = '快出去！';
+    this.later(0.7, () => this.phone('阿梅', this.own ? ['有两辆车上山了，开得很急。不像是来做客的。', '东西拿上，快出来！'] : ['有两辆车上山了，开得很急。不像是来看房的。', '东西拿上，快出来！']));
+  }
+  restart() {
+    const G = this.G, h = this.h, c = this.v, p = h.park; c.reset(p.x, p.z, p.h, p.y); this.got = 3; this.stage = 7; this.ride(this.mei, c); G.pc.spawn(p.x + cos(p.h) * 2, p.z - sin(p.h) * 2, p.h); G.pc.enterCar(c); this.text = '上车！';
+  }
+  // 出门：阿梅已经坐在车里了
+  rush() {
+    this.mark('out');
+    const G = this.G; for (const q of this.props) q.remove(); this.props = [];
+    if (!this.v.active || this.v.dead) { const h = this.h; this.v = this.hers = this.car('pebble', 0xe0a030, h.park.x, h.park.z, h.park.h, h.park.y); }
+    if (this.mei.state !== 'seated') this.ride(this.mei, this.v); this.text = '上车！';
+    this.later(0.4, () => G.hud.sub('这边！快上车！', '阿梅'));
+  }
+  // 下山：两辆车追上来，从车窗里开枪
+  flight(dt) {
+    const G = this.G, p = G.playerPos; if (!this.stay(dt, '')) return;
+    const live = this.hunt.filter(c => c.active && !c.dead && c.ai && c.ai.mode === 'hunt'), left = dist(p.x, p.z, this.dest.x, this.dest.z), T = this.trail, q = T[T.length - 1];
+    if (!q || dist(q.x, q.z, p.x, p.z) > 4) { T.push({ x: p.x, z: p.z, y: this.v.y, h: atan2(this.v.vx, this.v.vz) }); if (T.length > 40) T.shift(); }
+    if ((this.waveT -= dt) <= 0 && this.wave < 4 && live.length < 2 && left > 170) {
+      const s = this.wave === 1 ? cutIn(G, 75) : behind(G, T, 52); this.waveT = this.wave < 1 ? 5 : 12; if (!s) this.waveT = 0.5;
+      if (s) {
+        const n = this.wave++, c = spawnRunner(G, s, n % 2 ? 'thunder' : 'shanmao', 0x0d0e11, tideLook(), n % 2 ? { mode: 'hunt', fast: 23 } : { mode: 'hunt', fast: 23, gap: 9 }); if (n !== 1) { const v = Math.min(20, this.v.speed + 2); c.vx = sin(s.h) * v; c.vz = cos(s.h) * v; } this.hunt.push(c); this.cars.push(c);      // 有枪手的咬在后面打，没枪手的往上撞
+        if (n % 2 === 0) { G.gang.add(-0.38, -0.1, 0, { car: c, gun: n ? 'smg' : 'pistol', look: tideLook(), hp: 80, view: 60 }); G.gang.rouse(); }
+        if (this.wave === 1) { this.talk([['阿梅', '他们追上来了！开快点！'], ['阿梅', '你开你的，我抄车牌。']]); this.later(5.5, () => { if (this.stage === 8) G.hud.toast('开着车也能还手：按住右键或者按 V 瞄准，左键开火'); }); }
+      }
+    }
+    // 甩远了就不追了
+    for (const c of live) if (dist(c.x, c.z, p.x, p.z) > 260) { c.lostT = (c.lostT || 0) + dt; if (c.lostT > 4) { for (const o of G.chars.slice()) if (o.car === c && o.gm) o.gm.out = true; G.removeCar(c); } } else c.lostT = 0;
+    // 报社门口全是记者和摄像头：快到了他们就掉头走
+    if (left < 75 && live.length) { for (const c of live) { c.ai.mode = 'flee'; c.ai.gap = 0; c.ai.flee = p; } for (const o of G.gang.list) o.gm.mode = 'wait'; this.later(0.6, () => G.hud.sub('他们掉头了！报社门口全是摄像头，他们不敢来。', '阿梅')); }
+    this.text = live.some(c => dist(c.x, c.z, p.x, p.z) < 85) ? '甩开后面的车，把阿梅送到晚霞日报社' : '把阿梅送到晚霞日报社';
+    if (near(this.v, this.dest, 13) && this.v.speed < 3) this.finish();
+  }
+  finish() {
+    const G = this.G, k = this.dest.kiosk; this.stage = 9; this.hop(this.mei, k.x - 1.5, k.z, -PI / 2);
+    this.talk([
+      ['阿梅', '海图、照片、提车单，全对上了。那些公司赚的钱，都在「夜潮号」上。'],
+      ['你', '红圈就在金沙海滩外面。现在就去？'],
+      ['阿梅', '船会走的，画在图上的圈可不会动。得先确定他真的在那儿。'],
+      ['阿梅', '提车单上那辆车，明天要送到船上去。小雷有个哥们，正好管那家车馆的单子。'],
+      ['阿梅', '我让他把提车人的名字，改成你的了。'],
+      ['你', '……你刚才还说你只负责打字。'],
+    ], () => this.M.win(8000, '三样证据都拿到了'), '阿梅在说话');
+  }
+  end() { this.g.char.visible = true; this.g.char.x = this.g.x; }
+}
+
+// 追兵从哪儿冒出来：顺着导航线往前一百来米，那附近的路口（没有导航线就在身边随便找）
+function cutIn(G, minD) {
+  const p = G.playerPos, P = G.nav.path; let x = p.x, z = p.z, L = 105;
+  if (P) for (let i = 0; i + 1 < P.length && L > 0; i++) { const dx = P[i + 1][0] - x, dz = P[i + 1][1] - z, l = Math.hypot(dx, dz) || 1, k = Math.min(1, L / l); x += dx * k; z += dz * k; L -= l; }
+  return roadSpot(G, x, z, 20, 85, p, (a, b) => dist(a, b, p.x, p.z) > minD) || roadSpot(G, p.x, p.z, minD, 160);
+}
+
+// 从身后追上来：你刚开过的路上、大约 d 米以前的地方（车不够长、那儿有车挡着就先不来）
+function behind(G, trail, d) {
+  let q = null, L = 0; for (let i = trail.length - 1; i > 0; i--) { L += dist(trail[i].x, trail[i].z, trail[i - 1].x, trail[i - 1].z); if (L > d) { q = trail[i - 1]; break; } }
+  return q && !G.cars.some(c => dist(c.x, c.z, q.x, q.z) < 7) ? { x: q.x, z: q.z, y: q.y, h: q.h } : null;
+}
+
 export const ACT2 = [
   { title: '夜莺酒馆', at: 'haibo', K: Ch7 },
   { title: '七号仓的夜班', at: 'bar', K: Ch8 },
   { title: '黑水', at: 'pier', K: Ch9 },
+  { title: '看房', at: 'takedown', K: Ch10 },
 ];

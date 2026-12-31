@@ -2,7 +2,7 @@
 """把 shoot.cjs 拍的原图压成游戏里手机用的小图。
 
 用法：python3 tools/photos/pack.py <原图文件夹> [js/photos]
-房子、车、船、生意、打车目的地：640x400；手机壁纸：528x1080。
+房子、车、船、生意、打车目的地：640x400；手机壁纸：528x1080；剧情照片：960x600。
 """
 import os
 import sys
@@ -14,7 +14,7 @@ def one(job):
     src, dst = job
     name = os.path.basename(src)[:-4]
     im = Image.open(src).convert('RGB')
-    w, h = (528, 1080) if name.startswith('wall') else (640, 400)
+    w, h = (528, 1080) if name.startswith('wall') else (960, 600) if name.startswith('story') else (640, 400)
     k = max(w / im.width, h / im.height)
     im = im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
     x, y = (im.width - w) // 2, (im.height - h) // 2

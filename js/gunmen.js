@@ -66,7 +66,8 @@ export class Gunmen {
     const G = this.G;
     for (const c of this.list) {
       if (c.slain) continue;
-      const b = c.gm.boat; c.gm = null; c.wp = null; c.aiming = false; c.duck = false; c.rel = 0; c.fightT = 0; c.atk = 0;
+      const b = c.gm.boat, ride = c.gm.ride && c.state === 'seated'; c.gm = null; c.wp = null; c.aiming = false; c.duck = false; c.rel = 0; c.fightT = 0; c.atk = 0;
+      if (ride) { c.kind = 'passenger'; if (!G.peds.peds.includes(c)) G.peds.peds.push(c); continue; }      // 坐在车里的：跟着车走
       if (b || c.swim) { this.gone(c); continue; }
       c.kind = 'ped'; if (c.state === 'gun') { resumeWalk(c, G.W.blocks); c.state = 'flee'; c.timer = rand(8, 14); c.fx = G.playerPos.x; c.fz = G.playerPos.z; }
       if (!G.peds.peds.includes(c)) G.peds.peds.push(c);

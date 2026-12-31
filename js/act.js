@@ -10,11 +10,12 @@ import { vcMat } from './materials.js';
 import { addBox, removeBox, groundAt } from './world.js';
 import { seaY } from './sea.js';
 import { releaseCar } from './missions.js';
+import { drawPaper } from './papers.js';
 const T = window.THREE, { sin, cos, atan2, hypot, abs, min, max, PI } = Math;
 
 export const GOLD = 0xfff1c0, RED = 0xff5a46;
 export const near = (p, t, r) => d2(p.x, p.z, t.x, t.z) < r * r;
-const wrap = a => a - 2 * PI * Math.round(a / (2 * PI));
+const wrap = a => a - 2 * PI * Math.round(a / (2 * PI)), $ = id => document.getElementById(id);
 
 // ---------- 货堆：木箱摞在托盘上，盖着油布 ----------
 let pileGeo = null, bobGeo = null;
@@ -73,11 +74,24 @@ export class Float {
   remove() { this.G.scene.remove(this.mesh); }
 }
 
+// 船尾的船名：贴在 (0, y, z) 朝后，w 米宽，跟着船走
+export class Plate {
+  constructor(G, b, cn, { y = 3.2, z = -19.66, w = 2.8 } = {}) {
+    this.G = G; this.b = b; const c = document.createElement('canvas'); c.width = 1024; c.height = 300; const g = c.getContext('2d'), F = '"ZCOOL QingKe HuangYou","Noto Sans SC",sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#122232'; g.strokeStyle = '#b98a3c'; g.lineWidth = 7; g.lineJoin = 'round'; g.font = `400 190px ${F}`; const L = [...cn]; L.forEach((k, i) => { const x = 512 + (i - (L.length - 1) / 2) * 236; g.strokeText(k, x, 118); g.fillText(k, x, 118); });
+    g.font = `700 46px "Noto Sans SC",sans-serif`; [...'晚霞湾'].forEach((k, i) => g.fillText(k, 512 + (i - 1) * 92, 256));
+    const t = new T.CanvasTexture(c); t.anisotropy = 4; t.encoding = T.sRGBEncoding; this.mat = new T.MeshStandardMaterial({ map: t, transparent: true, alphaTest: 0.1, metalness: 0.35, roughness: 0.4, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.12 });
+    this.mesh = new T.Mesh(new T.PlaneGeometry(w, w * 300 / 1024), this.mat); this.mesh.matrixAutoUpdate = false; this.off = new T.Matrix4().makeRotationY(PI).setPosition(0, y, z); G.scene.add(this.mesh); this.update();
+  }
+  update() { if (this.b.gone) { this.mesh.visible = false; return; } this.b.sync(); this.mesh.matrix.multiplyMatrices(this.b.mesh.matrix, this.off); this.mesh.matrixWorldNeedsUpdate = true; }
+  remove() { this.G.scene.remove(this.mesh); this.mat.map.dispose(); this.mat.dispose(); this.mesh.geometry.dispose(); }
+}
+
 // ---------- 一章 ----------
 export class Act {
   constructor(M, S) {
     this.M = M; this.S = S; this.G = M.G; this.stage = 0; this.timer = null; this.text = '…'; this.tm = 0;
-    this.cars = []; this.boats = []; this.folk = []; this.props = []; this.jobs = []; this.fd = null; this.film = null;
+    this.cars = []; this.boats = []; this.folk = []; this.props = []; this.jobs = []; this.fd = null; this.film = null; this.sheet = null;
     this.again = S.tries > 0;      // 失败以后重来：开场白少说几句
   }
   targets() { return []; }
@@ -105,6 +119,34 @@ export class Act {
   shoot(fn) { this.film = { t: 0, fn, v: {} }; this.G.busy = true; document.body.classList.add('cine'); this.roll(0); this.G.cam.vk = 1; }
   roll(dt) { const F = this.film; F.t += dt; const q = F.fn(F.t), v = F.v; [v.x, v.y, v.z, v.lx, v.ly, v.lz] = q; v.fov = q[6] || 45; this.G.cam.view = v; }
   cut() { if (!this.film) return; const G = this.G; this.film = null; G.cam.view = null; G.cam.vk = 0; G.busy = false; document.body.classList.remove('cine'); }
+
+  // ---------- 走到一半的记号 ----------
+  // mark('k')：这一章失败了再来，就从这儿接着（只在这次开游戏里有效；过了这章自动作废）
+  mark(k) { this.S.cp = { n: this.S.save.ch, k }; }
+  get from() { const c = this.S.cp; return this.again && c && c.n === this.S.save.ch ? c.k : null; }
+
+  // ---------- 摊开一张纸看 ----------
+  // 边看边说几句；说完按 E 放下，再接着往下
+  read(kind, lines, done) {
+    const P = $('paper'); drawPaper(this.G, kind, P.querySelector('canvas')); P.classList.remove('ok'); this.sheet = { done, ok: false }; this.G.busy = true; document.body.classList.add('cine', 'reading'); this.G.sfx.tone(1900, 0.05, 0.03, 'triangle', 0); this.G.sfx.tone(1300, 0.09, 0.03, 'triangle', 0.05);
+    this.talk(lines, () => { if (this.sheet) { this.sheet.ok = true; P.classList.add('ok'); } });
+  }
+  fold() { const S = this.sheet; if (!S) return; this.sheet = null; this.G.busy = false; document.body.classList.remove('cine', 'reading'); if (S.done) S.done(); }
+
+  // ---------- 同伴：坐你的车 ----------
+  ride(ch, c) { ch.kind = 'passenger'; ch.state = 'seated'; ch.car = c; ch.seatSide = -1; ch.visible = true; ch.speed = 0; ch.onArrive = null; this.G.sfx.door(); }
+  // 下车，走到 (x, z)，到了以后朝 h 站着
+  hop(ch, x, z, h, spd = 1.7) {
+    const c = ch.car, s = sin(c.h), q = cos(c.h), o = c.t.wid / 2 + 0.6; ch.car = null; ch.place(c.x - q * o, c.z + s * o, c.h); if (abs(ch.y - c.y) > 1.5) ch.y = c.y;
+    Object.assign(ch, { visible: true, state: 'goto', gotoSpd: spd, tx: x, tz: z, h0: h ?? c.h }); ch.onArrive = () => { ch.state = 'idle'; ch.speed = 0; ch.vx = ch.vz = 0; }; this.G.sfx.door();
+  }
+  // 你把车停到旁边，过一会儿就坐进来；已经坐在你开的这辆车里就返回 true
+  pickup(ch, dt) {
+    const c = this.G.playerCar; if (!c || c.isBoat || c.dead) { this.pk = 0; return false; }
+    if (ch.state === 'seated' && ch.car === c) return true;
+    const from = ch.state === 'seated' && ch.car ? ch.car : ch; if (!near(c, from, 9) || c.speed > 2.5 || abs(c.y - from.y) > 3) { this.pk = 0; return false; }
+    if ((this.pk = (this.pk || 0) + dt) < 0.7) return false; this.pk = 0; this.ride(ch, c); return true;
+  }
 
   // ---------- 临时的人、车、船 ----------
   person(look, x, z, h, y) {
@@ -157,14 +199,15 @@ export class Act {
       if (F.t > 1.25) { this.fd = null; document.getElementById('fade').classList.remove('on'); if (!this.film) G.busy = false; if (F.done) F.done(); if (this.M.active !== this) return; }
     }
     if (this.film) this.roll(dt);
+    if (this.sheet && this.sheet.ok && G.raw && (G.raw.action || G.raw.enter || G.raw.back)) { this.fold(); if (this.M.active !== this) return; }
     // 剧情人物：有人走近就看过去
-    for (const c of this.folk) if (c.state === 'idle' && !c.still) { const t = near(p, c, 9) ? atan2(p.x - c.x, p.z - c.z) : c.h0; c.h += wrap(t - c.h) * (1 - Math.exp(-5 * dt)); }
+    for (const c of this.folk) if (c.state === 'goto' && (c.goT = (c.goT || 0) + dt) > 7) { c.goT = 0; if (c.onArrive) c.onArrive(c); } else if (c.state === 'idle' && !c.still) { const t = near(p, c, 9) ? atan2(p.x - c.x, p.z - c.z) : c.h0; c.h += wrap(t - c.h) * (1 - Math.exp(-5 * dt)); }
     for (const q of this.props) q.update(dt);
     this.step(dt);
   }
   step() {}
   cleanup() {
-    const G = this.G; this.cut();
+    const G = this.G; this.cut(); if (this.sheet) { this.sheet.done = null; this.fold(); }
     if (this.fd) { this.fd = null; document.getElementById('fade').classList.remove('on'); G.busy = false; }
     G.gang.clear();
     for (const c of this.folk) G.peds.remove(c);

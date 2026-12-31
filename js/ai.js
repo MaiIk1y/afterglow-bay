@@ -178,7 +178,7 @@ export function resetRoute(car) {
   planNext(car);
 }
 
-// opts.mode：null 普通车流；'flee' 逃跑（opts.flee 是追兵位置）；'race' 按路线比赛；'hunt' 追着玩家撞
+// opts.mode：null 普通车流；'flee' 逃跑（opts.flee 是追兵位置）；'race' 按路线比赛；'hunt' 追着玩家撞（opts.gap：不撞，咬在后面这么远）
 // opts.route：一串路口编号；opts.goal：逃跑的终点路口；opts.li：车道（0 里侧，1 外侧）
 export function makeAI(car, opts = {}) {
   car.ai = {
@@ -187,14 +187,14 @@ export function makeAI(car, opts = {}) {
     cruise: opts.cruise ?? rand(10, 13.5), turnMul: 1,
     off: 0, offT: 0, blocked: 0, stuck: 0, push: 0, rev: 0, honk: 0, police: !!opts.police, direct: false,
     mode: opts.mode || null, fast: opts.fast || 20, rubber: 1, hold: !!opts.hold,
-    flee: opts.flee || null, goal: opts.goal ?? null, route: opts.route || null, ri: 0,
+    flee: opts.flee || null, goal: opts.goal ?? null, route: opts.route || null, ri: 0, gap: opts.gap || 0,
   };
   resetRoute(car);
   return car.ai;
 }
 // 任务结束后把车交还给普通车流
 export function calmAI(ai) {
-  Object.assign(ai, { mode: null, flee: null, goal: null, route: null, hold: false, target: null, direct: false, cruise: rand(10, 13.5), turnMul: 1, fastLane: false, rubber: 1 });
+  Object.assign(ai, { mode: null, gap: 0, flee: null, goal: null, route: null, hold: false, target: null, direct: false, cruise: rand(10, 13.5), turnMul: 1, fastLane: false, rubber: 1 });
 }
 // 超车往哪边让：两车道的路换到另一条车道；一条车道的双向路借对面车道；单行路不超
 function passOff(ai, e) {
@@ -349,7 +349,8 @@ function pursuitDrive(car, dt, G, tgt, seen, hot, ram) {
     const psp = Math.hypot(pv.x, pv.z);
     let ts = clamp(dist * 0.7 + psp * 0.98, 4, car.t.max * (hot ? 0.95 : 0.85));
     const ang = Math.abs(wrapAngle(Math.atan2(dx, dz) - car.h));
-    if (ram) {
+    if (ai.gap) ts = clamp(psp + (dist - ai.gap) * 0.9, 0, car.t.max * 0.9);      // 车上有枪手：咬在后面打，不往上撞
+    else if (ram) {
       // 打手：对准了就加速冲；贴着推不动时先倒出一段，再冲上去撞
       if (dist < 22 && ang < 0.5) ts = Math.max(ts, Math.min(psp + (psp < 6 ? 16 : 10), car.t.max * 0.9));
       if (dist < 7.5 && car.speed < 4.5) ai.push += dt;
