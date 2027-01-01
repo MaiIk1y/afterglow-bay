@@ -220,6 +220,7 @@ export class HUD {
   // lines：[[说话人, 内容], …]；整段说完后调用 done。正在说话时再来一段就排在后面
   say(lines, done) {
     this.sayQ.push({ lines: lines.slice(), done: done || null });
+    if (this.subT > 0) { this.subT = 0; $('sub').classList.remove('show'); }      // 旁人的随口话让开，免得和对话叠在一起
     if (!this.line) this.next();
   }
   get talking() { return !!this.line; }

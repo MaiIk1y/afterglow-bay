@@ -23,7 +23,7 @@ import { Player, CamRig, ejectChar } from './player.js';
 import { clamp, damp, smoothstep, d2, dist, rand, pick, fmtMoney } from './util.js';
 import { cullChunks } from './geo.js';
 import { villaFrame } from './houses.js';
-import { AIR, airDensity } from './air.js';
+import { AIR, airDensity, airMid } from './air.js';
 import { SEA, offshore, waterAt } from './sea.js';
 import { Wake } from './coast.js';
 import { Shark } from './shark.js';
@@ -72,20 +72,25 @@ const NEUTRAL = {
   fire: false, dvFire: false, dvAim: false, dvEdge: false, fireEdge: false, aim: false, aimEdge: false, reload: false, wheel: false, slot: 0, phone: false, nu: false, nd: false, nl: false, nr: false, ok: false, back: false, dpx: 0, dpy: 0,
 };
 
-// 一天的关键帧：时刻、天顶、地平线、日光色、日光强度、天光、地面反光、天光强度、夜晚程度
+// 一天的关键帧：时刻、天顶、太阳那边的地平线、背对太阳那边的地平线、日光（夜里是月光）、强度、太阳周围的光晕、天光、地面反光、天光强度、夜晚程度
+// 日出 5:36、日落 18:36。太阳下去以后西边还红着，头顶和东边先变蓝
 const KF = [
-  [0, 0x070b1d, 0x1b2244, 0x8090c0, 0.28, 0x34406a, 0x1a1814, 0.55, 1],
-  [4.8, 0x0b1230, 0x2a3058, 0x8a92c4, 0.3, 0x3a4470, 0x1c1a18, 0.55, 0.9],
-  [5.8, 0x2b3f7a, 0xf0a383, 0xffb38a, 0.55, 0x8a8fb0, 0x4a3a30, 0.6, 0.45],
-  [7, 0x4f93d8, 0xd5e6ef, 0xffe2c0, 0.88, 0xbfd8f0, 0x6a5a48, 0.7, 0],
-  [12, 0x3a86e0, 0xc2e1f4, 0xfff6e8, 0.95, 0xc8e0f4, 0x707060, 0.68, 0],
-  [16.3, 0x4b88cf, 0xf1d8b2, 0xffdfae, 0.92, 0xc8d8e8, 0x7a6450, 0.7, 0],
-  [17.4, 0x5677b5, 0xffb780, 0xffb46e, 0.95, 0xb8b8d0, 0x7a5a44, 0.66, 0],
-  [18.2, 0x3e4a8c, 0xff8a5c, 0xff8f55, 0.7, 0x9a8fb8, 0x6a4a3c, 0.6, 0.2],
-  [19, 0x1d2458, 0xb85a78, 0xd07080, 0.4, 0x5a5a8a, 0x3a2a30, 0.56, 0.65],
-  [20, 0x0b1030, 0x2b2a55, 0x8090c0, 0.28, 0x3a4470, 0x1c1a18, 0.55, 1],
-  [24, 0x070b1d, 0x1b2244, 0x8090c0, 0.28, 0x34406a, 0x1a1814, 0.55, 1],
-].map(k => { const c = h => new T.Color(h).convertSRGBToLinear(); return { t: k[0], top: c(k[1]), hor: c(k[2]), sun: c(k[3]), sunI: k[4], hs: c(k[5]), hg: c(k[6]), hemiI: k[7], night: k[8] }; });
+  [0, 0x070b1d, 0x1b2244, 0x1b2244, 0x8090c0, 0.28, 0x000000, 0x34406a, 0x1a1814, 0.55, 1],
+  [4.7, 0x0b1230, 0x2a3058, 0x232b54, 0x8a92c4, 0.28, 0x080608, 0x3a4470, 0x1c1a18, 0.55, 0.95],
+  [5.25, 0x1a2c60, 0xa8685a, 0x3c4a78, 0x8a92c4, 0.24, 0x6a3020, 0x52608e, 0x2c2628, 0.72, 0.7],
+  [5.65, 0x2f4f90, 0xf29a64, 0x8288aa, 0xff9a5c, 0.4, 0xff8a4c, 0x7886ae, 0x453832, 0.84, 0.45],
+  [6.2, 0x3f72b6, 0xf7c795, 0xb9bccb, 0xffbe8c, 0.7, 0xffb880, 0x9db2d0, 0x58493e, 0.82, 0.14],
+  [7.2, 0x4f93d8, 0xd5e6ef, 0xd5e6ef, 0xffe2c0, 0.88, 0xffe2c0, 0xbfd8f0, 0x6a5a48, 0.7, 0],
+  [12, 0x3a86e0, 0xc2e1f4, 0xc2e1f4, 0xfff6e8, 0.95, 0xfff6e8, 0xc8e0f4, 0x707060, 0.68, 0],
+  [16.2, 0x4786d0, 0xefdcbc, 0xd3dfe6, 0xffe2b6, 0.93, 0xffe2b6, 0xc8d8e8, 0x7a6450, 0.7, 0],
+  [17.4, 0x4677b6, 0xffc78c, 0xc3c3cc, 0xffb870, 0.95, 0xffb870, 0xb2bcd4, 0x7a5a44, 0.78, 0],
+  [18.15, 0x36599c, 0xff9a54, 0xa79db6, 0xff9450, 0.74, 0xff9450, 0x8f9abc, 0x664a3c, 0.9, 0.18],
+  [18.6, 0x27427e, 0xff8048, 0x777ba4, 0xff7a40, 0.5, 0xff6e38, 0x6c7aa6, 0x4a3a38, 0.92, 0.4],
+  [18.95, 0x182c62, 0xcc6a4a, 0x47527f, 0x8a94c4, 0.28, 0xc04a26, 0x4f5f92, 0x322a2c, 0.84, 0.62],
+  [19.45, 0x0e1a42, 0x6c4650, 0x28325e, 0x8490c0, 0.28, 0x4a1c16, 0x3f4c7a, 0x221e20, 0.66, 0.86],
+  [20, 0x0b1030, 0x2b2a50, 0x202650, 0x8090c0, 0.28, 0x080406, 0x3a4470, 0x1c1a18, 0.55, 1],
+  [24, 0x070b1d, 0x1b2244, 0x1b2244, 0x8090c0, 0.28, 0x000000, 0x34406a, 0x1a1814, 0.55, 1],
+].map(k => { const c = h => new T.Color(h).convertSRGBToLinear(); return { t: k[0], top: c(k[1]), hor: c(k[2]), ant: c(k[3]), sun: c(k[4]), sunI: k[5], glow: c(k[6]), hs: c(k[7]), hg: c(k[8]), hemiI: k[9], night: k[10] }; });
 
 function defaultSave() {
   return {
@@ -619,7 +624,7 @@ function boot(hot) {
 
   // ---------- 昼夜 ----------
   const sunDir = new T.Vector3(), lightDir = new T.Vector3();
-  const cTop = new T.Color(), cHor = new T.Color(), cSun = new T.Color(), cHs = new T.Color(), cHg = new T.Color(), cFog = new T.Color();
+  const cTop = new T.Color(), cHor = new T.Color(), cAnt = new T.Color(), cSun = new T.Color(), cGlow = new T.Color(), cHs = new T.Color(), cHg = new T.Color(), cFog = new T.Color();
   const lampOff = new T.Color(0x8a8a80).convertSRGBToLinear(), lampOn = new T.Color(0xfff1c8).convertSRGBToLinear().multiplyScalar(3);
   const gTop = new T.Color(), gHor = new T.Color(), flashC = new T.Color(0.58, 0.65, 0.89);
   // night：真正的夜晚程度；nightEff：算上阴雨天的昏暗（路灯、车灯、窗户按这个亮）
@@ -631,7 +636,7 @@ function boot(hot) {
     const A = KF[i], B = KF[i + 1];
     let f = (t - A.t) / (B.t - A.t);
     f = f * f * (3 - 2 * f);
-    cTop.copy(A.top).lerp(B.top, f); cHor.copy(A.hor).lerp(B.hor, f); cSun.copy(A.sun).lerp(B.sun, f);
+    cTop.copy(A.top).lerp(B.top, f); cHor.copy(A.hor).lerp(B.hor, f); cAnt.copy(A.ant).lerp(B.ant, f); cSun.copy(A.sun).lerp(B.sun, f); cGlow.copy(A.glow).lerp(B.glow, f);
     cHs.copy(A.hs).lerp(B.hs, f); cHg.copy(A.hg).lerp(B.hg, f);
     const sunI = A.sunI + (B.sunI - A.sunI) * f, hemiI = A.hemiI + (B.hemiI - A.hemiI) * f;
     night = A.night + (B.night - A.night) * f;
@@ -641,10 +646,10 @@ function boot(hot) {
       const lum = 0.2 + 0.8 * (1 - night);
       gTop.setRGB(0.28, 0.325, 0.4).multiplyScalar(lum);
       gHor.setRGB(0.456, 0.486, 0.531).multiplyScalar(lum);
-      cTop.lerp(gTop, cl * 0.8); cHor.lerp(gHor, cl * 0.7);
-      cSun.lerp(gHor, cl * 0.45); cHs.lerp(gHor, cl * 0.4);
+      cTop.lerp(gTop, cl * 0.9); cHor.lerp(gHor, cl * 0.86); cAnt.lerp(gHor, cl * 0.86);
+      cSun.lerp(gHor, cl * 0.45); cGlow.lerp(gHor, cl * 0.45); cHs.lerp(gHor, cl * 0.4);
     }
-    if (fl > 0) { cTop.lerp(flashC, fl * 0.55); cHor.lerp(flashC, fl * 0.45); }
+    if (fl > 0) { cTop.lerp(flashC, fl * 0.55); cHor.lerp(flashC, fl * 0.45); cAnt.lerp(flashC, fl * 0.45); }
     nightEff = Math.max(night, cl * 0.5);
     const a = ((t - 5.6) / 13) * Math.PI;
     sunDir.set(Math.cos(a), Math.sin(a), 0.3).normalize();
@@ -653,7 +658,7 @@ function boot(hot) {
     const li = sunI * smoothstep(0, 0.12, Math.abs(sunDir.y));
     if (lightDir.y < 0.35) { const h = Math.hypot(lightDir.x, lightDir.z) || 1; lightDir.x *= 0.936 / h; lightDir.z *= 0.936 / h; lightDir.y = 0.35; }
     // 白天阳光比天光强得多（影子才清楚）；夜里只剩一点月光，主要靠路灯、车灯和窗户
-    sun.color.copy(cSun); sun.intensity = li * (2.7 - 2.4 * night) * (1 - 0.8 * cl);
+    sun.color.copy(cSun); sun.intensity = li * (2.7 - 2.4 * night) * (1 - (0.94 - 0.14 * smoothstep(0.1, 0.5, sunDir.y)) * cl);      // 阴天太阳低的时候几乎透不过来
     U.uSunDir.value.copy(lightDir); U.uSunC.value.copy(cSun).multiplyScalar(sun.intensity);
     // 眼睛适应暗处：夜里曝光调高一些
     renderer.toneMappingExposure = 0.8 + 0.55 * nightEff;
@@ -667,23 +672,25 @@ function boot(hot) {
     renderer.setClearColor(cFog);
     const su = skyM.uniforms;
     su.uTop.value.copy(cTop); su.uHor.value.copy(cHor); su.uBot.value.copy(cHor).multiplyScalar(0.55);
-    su.uSun.value.copy(sunDir); su.uSunCol.value.copy(cSun);
+    su.uSun.value.copy(sunDir); su.uSunCol.value.copy(cGlow);
     // 空气的颜色和天空用同一组数（太阳光晕的强弱和 skyMat 里一样）
     cTop.toArray(AIR, 0); cHor.toArray(AIR, 3); sunDir.toArray(AIR, 6);
-    gHor.copy(cSun).multiplyScalar((0.35 + 0.65 * (1 - nightEff)) * (1 - 0.9 * cl)).toArray(AIR, 9);
+    gHor.copy(cGlow).multiplyScalar((0.35 + 0.65 * (1 - nightEff)) * (1 - 0.9 * cl)).toArray(AIR, 9);
+    { const m = Math.hypot(sunDir.x, sunDir.z) || 1; AIR[16] = sunDir.x / m; AIR[17] = sunDir.z / m; } cAnt.toArray(AIR, 18);
+    airMid(AIR.subarray(0, 3), AIR.subarray(3, 6), AIR.subarray(18, 21), 1 - smoothstep(0.3, 0.75, sunDir.y), AIR, 21);
     // 阴天的云底：skyMat 里云的平均颜色
-    gHor.setRGB(1, 1, 1).lerp(cSun, 0.55).multiplyScalar(0.52).lerp(gTop.copy(cHor).multiplyScalar(1.1), 0.25 + 0.35 * cl)
+    gHor.setRGB(1, 1, 1).lerp(cGlow, 0.55).multiplyScalar(0.52).lerp(gTop.copy(cHor).multiplyScalar(1.1), 0.25 + 0.35 * cl)
       .lerp(gTop.setRGB(0.01, 0.012, 0.025), nightEff * 0.9).multiplyScalar(1 - 0.5 * cl).toArray(AIR, 12);
     AIR[15] = 0.9 * cl;
     const wu = W.water.uniforms;
-    wu.uSky.value.copy(cHor); wu.uTop.value.copy(cTop); wu.uSun.value.copy(sunDir); wu.uSunCol.value.copy(cSun);
+    wu.uSky.value.copy(cHor); wu.uTop.value.copy(cTop); wu.uSun.value.copy(sunDir); wu.uSunCol.value.copy(cGlow);
     U.uNight.value = nightEff;
     U.uLights.value = 0.25 + nightEff;
     CAR_LIGHT.night = nightEff;
     W.lampHeadMat.color.copy(lampOff).lerp(lampOn, nightEff);
     for (const s of W.signMats) s.mat.emissiveIntensity = s.neon ? 0.3 + nightEff * 1.1 : 0.12 + nightEff * 0.75;
     // 湿路面反光、路灯光池和车灯照地（湿的时候更亮）、雨里看得没那么远
-    U.uSkyH.value.copy(cHor);
+    U.uSkyH.value.copy(cHor).lerp(cAnt, 0.5);
     U.uWet.value = WX.wet;
     U.uCloud.value = cl;
     U.uPool.value = nightEff * (1 + 0.7 * WX.wet);

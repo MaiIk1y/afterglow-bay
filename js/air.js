@@ -8,9 +8,18 @@
 const T = window.THREE;
 const H = 22, MIN = 0.2;   // 浓度随高度按 exp(-y / H) 变薄，最薄剩 MIN
 
-// 所有材质共用的数值：天顶色、地平线色、太阳方向、太阳光晕色、云底的平均颜色、（云量, 0, 0）。
-// 材质克隆 uniform 时 Float32Array 按引用传，所以这里改一次，全部材质都跟着变
-export const AIR = new Float32Array(18);
+// 所有材质共用的数值：天顶色、太阳那边的地平线色、太阳方向、太阳光晕色、云底的平均颜色、（云量, 太阳方位 x, z）、
+// 背对太阳那边的地平线色、半空的过渡色。材质克隆 uniform 时 Float32Array 按引用传，所以这里改一次，全部材质都跟着变
+export const AIR = new Float32Array(24);
+
+// 半空的过渡色：白天就是天顶和地平线的平均（和直接混一样）；太阳低的时候（w → 1）按颜料那样混，
+// 橙和蓝中间是灰白，不会混出一大片紫粉色。返回二次曲线的中间控制点
+export function airMid(top, hor, ant, w, out, o) {
+  for (let i = 0; i < 3; i++) {
+    const t = top[i], h = (hor[i] + ant[i]) / 2, lin = (t + h) / 2, geo = Math.sqrt(Math.max(t, 1e-5) * Math.max(h, 1e-5)) * 1.22;
+    out[o + i] = Math.max(0, 2 * (lin + (Math.min(geo, lin * 1.15) - lin) * w) - lin);
+  }
+}
 
 // 从高度 y0 看到高度 y1，一路上空气的平均浓度（地面上是 1）。实际距离 × 浓度 = 雾里走过的“等效距离”
 export function airDensity(y0, y1) {
@@ -27,9 +36,11 @@ float airDist(vec3 v, float y0){
   return length(v) * (${MIN.toFixed(2)} + ${(1 - MIN).toFixed(2)} * exp(-a / ${H.toFixed(1)}) * e);
 }`;
 export const AIR_COLOR = `
-uniform vec3 uAir[6];
+uniform vec3 uAir[8];
+vec3 airHor(vec3 d){ return mix(uAir[6], uAir[1], smoothstep(-0.75, 0.95, dot(d.xz, uAir[5].yz))); }
+vec3 airSky(vec3 d){ float k = sqrt(clamp(d.y, 0.0, 1.0)), j = 1.0 - k; return airHor(d) * j * j + uAir[7] * (2.0 * j * k) + uAir[0] * k * k; }
 vec3 airColor(vec3 d){
-  vec3 c = mix(uAir[1], uAir[0], pow(clamp(d.y, 0.0, 1.0), 0.5));
+  vec3 c = airSky(d);
   c = mix(c, uAir[4], uAir[5].x * smoothstep(0.0, 0.18, d.y));
   float s = max(dot(d, uAir[2]), 0.0);
   return c + uAir[3] * (pow(s, 6.0) * 0.35 + pow(s, 60.0) * 0.6);

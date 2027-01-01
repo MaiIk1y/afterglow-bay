@@ -139,9 +139,9 @@ vec3 amb = uSkyH * (1.0 - uNight) * 1.3 + 0.01;
 bool isLob = y < lobbyH;
 vec2 rp = isLob ? vec2(mod(along, 12.0), y - baseY) : vec2(mod(along, pw * 4.0), (f.y - 0.2) * fh);
 vec2 rs = isLob ? vec2(12.0, lobbyH) : vec2(pw * 4.0, fh * 0.8);
-vec3 lc = mix(vec3(1.0, 0.86, 0.68), vec3(0.86, 0.93, 1.0), step(0.45, fract(zone * 7.7)));
+float lk = fract(zone * 7.7); vec3 lc = lk < 0.36 ? vec3(1.0, 0.77, 0.5) : lk < 0.74 ? vec3(1.0, 0.9, 0.76) : vec3(0.85, 0.93, 1.0);      // 暖、中性、冷三种灯
 float floorOn = h21(vec2(id.y, vSeed * 7.0 + (fx ? 1.0 : 0.0)));
-float on = isLob ? mix(0.55, 0.9, uNight) : step(0.62, floorOn * 0.65 + zone * 0.45) * uNight;
+float on = isLob ? mix(0.55, 0.9, uNight) : step(0.62, floorOn * 0.65 + zone * 0.45) * uNight * mix(0.42, 1.0, fract(zone * 23.7));      // 有的只留几盏灯
 // 室内只在看得见玻璃、离得够近的像素上算（墙面和远处的窗直接跳过，省很多 GPU）
 vec3 inter = vec3(0.0);
 roomPx = dcam * 0.0012;
@@ -153,7 +153,7 @@ float slat = 0.8 + 0.2 * step(0.5, fract(y / 0.09)) * lod;
 col = mix(col, vec3(0.42, 0.42, 0.4) * slat, blind * 0.85);
 float cosT = clamp(dot(-V, wn), 0.0, 1.0);
 float Fr = 0.12 + 0.88 * pow(1.0 - cosT, 5.0);
-vec3 avgC = amb * 0.07 + lc * on * 0.25;
+vec3 avgC = amb * 0.07 + lc * on * 0.19;
 glow = mix(avgC, inter, lod) * (glass + lg) * (1.0 - Fr) * 0.85 * (1.0 - blind);
 glow += blind * lc * on * 0.3 * slat;
 lampK = 1.0 - glass;`,

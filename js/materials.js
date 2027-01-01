@@ -1057,13 +1057,13 @@ export function skyMat() {
   return new T.ShaderMaterial({
     uniforms: {
       uTop: { value: new T.Color() }, uHor: { value: new T.Color() }, uBot: { value: new T.Color() },
-      uSun: { value: new T.Vector3(0, 1, 0) }, uSunCol: { value: new T.Color() },
+      uSun: { value: new T.Vector3(0, 1, 0) }, uSunCol: { value: new T.Color() }, uAir: { value: AIR },
       uNight: U.uNight, uTime: U.uTime, uCloud: U.uCloud, uEnv: { value: 0 },
     },
     vertexShader: `varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `
 uniform vec3 uTop, uHor, uBot, uSun, uSunCol; uniform float uNight, uTime, uCloud, uEnv;
-varying vec3 vDir;
+varying vec3 vDir;${AIR_COLOR}
 float hh(vec2 p){ p = fract(p * vec2(234.34, 435.345)); p += dot(p, p + 34.23); return fract(p.x * p.y); }
 float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hh(i), hh(i + vec2(1.0, 0.0)), f.x), mix(hh(i + vec2(0.0, 1.0)), hh(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -1087,7 +1087,7 @@ vec3 stars(vec3 d, float px){
 void main(){
   vec3 d = normalize(vDir);
   float y = d.y;
-  vec3 col = mix(uHor, uTop, pow(clamp(y, 0.0, 1.0), 0.5));
+  vec3 col = airSky(d);
   col = mix(col, uBot, smoothstep(-0.08, -0.35, y));
   float sd = max(dot(d, uSun), 0.0);
   float day = 1.0 - uNight;
@@ -1095,7 +1095,12 @@ void main(){
   // 太阳周围的光晕（大气散射）和日轮
   col += uSunCol * (pow(sd, 6.0) * 0.35 + pow(sd, 60.0) * 0.6) * (0.35 + 0.65 * day) * sv;
   // 画反射用的环境图时（uEnv = 1）不画日轮和星星：太小太亮的点模糊后会变成噪点，高光交给平行光
-  col += vec3(1.0, 0.92, 0.8) * smoothstep(0.9988, 0.9994, sd) * 12.0 * step(-0.02, y) * (1.0 - uCloud) * (1.0 - uEnv);
+  // 日轮：高的时候小而白得刺眼；快落山时大一点、上黄下橙，外面一圈光晕
+  float px = max(length(dFdx(d)), length(dFdy(d))), sa = length(cross(d, uSun)), low = 1.0 - smoothstep(0.03, 0.42, uSun.y), Rs = mix(0.016, 0.027, low);
+  vec3 dc = mix(vec3(1.0, 0.93, 0.82) * 12.0, mix(vec3(1.0, 0.33, 0.08) * 2.6, vec3(1.0, 0.62, 0.24) * 5.0, smoothstep(-1.0, 0.8, (y - uSun.y) / Rs)), low);
+  float on = step(0.5, sd) * step(-0.02, y) * (1.0 - uCloud) * (1.0 - uEnv);
+  col += uSunCol * (exp(-sa / 0.022) * 1.5 + exp(-sa / 0.075) * 0.45) * on;
+  col = mix(col, dc, (1.0 - smoothstep(Rs - px * 0.8, Rs + px * 0.8, sa)) * on);
   col += uSunCol * pow(sd, 400.0) * 1.5 * uEnv * step(-0.02, y) * (1.0 - uCloud);
   float c = 0.0;
   if (y > 0.0) {
@@ -1106,13 +1111,13 @@ void main(){
     // 云：向阳一面亮，背阴和厚的地方暗
     float thick = smoothstep(cv, cv + 0.5, fbm(cp + vec2(0.05, 0.02)));
     vec3 cc = mix(vec3(1.0), uSunCol, 0.55) * (0.7 + 0.9 * pow(sd, 3.0) * sv) * (1.0 - thick * 0.45);
-    cc = mix(cc, uHor * 1.1, 0.25 + uCloud * 0.35);
+    cc = mix(cc, airHor(d) * 1.1, 0.25 + uCloud * 0.35);
     cc = mix(cc, vec3(0.01, 0.012, 0.025), uNight * 0.9);
     cc *= 1.0 - uCloud * 0.5;
     col = mix(col, cc, c * mix(0.88, 0.98, uCloud));
   }
   // 月亮在太阳对面，所以总是满月：深色的月海、边缘略暗；星星被月亮和云挡住
-  float md = max(dot(d, -uSun), 0.0), px = max(length(dFdx(d)), length(dFdy(d)));
+  float md = max(dot(d, -uSun), 0.0);
   if (uNight > 0.01 && uEnv < 0.5 && y > -0.05) {
     vec3 t = normalize(cross(vec3(0.0, 1.0, 0.001), -uSun));
     vec2 q = vec2(dot(d, t), dot(d, cross(-uSun, t))) / 0.03;
@@ -1120,7 +1125,7 @@ void main(){
     float sea = smoothstep(0.42, 0.68, n2(q * 1.7 + 5.3) * 0.7 + n2(q * 4.6 + 1.7) * 0.3) * smoothstep(1.05, 0.7, r + 0.15);
     vec3 moon = vec3(0.92, 0.93, 1.0) * (1.0 - 0.62 * sea) * (0.9 + 0.16 * n2(q * 9.0)) * (0.72 + 0.28 * sqrt(max(1.0 - r * r, 0.0)));
     float clear = uNight * (1.0 - uCloud);
-    col += stars(d, px) * 1.5 * clear * smoothstep(0.02, 0.3, y) * (1.0 - c) * (1.0 - disc);
+    col += stars(d, px) * 1.5 * clear * smoothstep(0.45, 0.95, uNight) * smoothstep(0.02, 0.3, y) * (1.0 - c) * (1.0 - disc);      // 天黑透了星星才多
     col = mix(col, moon * 0.62, disc * clear * (1.0 - 0.75 * c));
     col += vec3(0.16, 0.19, 0.28) * pow(md, 900.0) * clear * (1.0 - 0.5 * c);
   }
@@ -1230,7 +1235,7 @@ void main(){
   vec3 v = normalize(cameraPosition - vW);
   float fr = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
   vec3 r = reflect(-v, n);
-  vec3 sky = mix(uSky, uTop, pow(clamp(r.y, 0.0, 1.0), 0.5));
+  vec3 sky = airSky(r);
   vec3 deep = mix(vec3(0.004, 0.035, 0.05), vec3(0.0015, 0.003, 0.008), uNight);
   vec3 shallow = vec3(0.02, 0.17, 0.17) * (1.0 - uNight * 0.85);
 #ifdef SEA
