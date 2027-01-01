@@ -11,6 +11,7 @@ import { waterAt } from './sea.js';
 import { Sheet, loadDuo } from './papers.js';
 import { HALL } from './dealersite.js';
 import { Barge } from './barge.js';
+import { Ch12 } from './finale.js';
 const { sin, cos, atan2, hypot, abs, min, max, PI } = Math;
 
 // ---------- 第七章 · 夜莺酒馆：潮爷是谁；门口来了一车人 ----------
@@ -173,10 +174,7 @@ class Ch9 extends Act {
       ['老张', '刚才又出去一条。那条「黑旗 36」加满油了，就靠在第一条栈桥边上。'],
       ['老张', '跟着他，他扔一箱，你捞一箱。小心，他们船上有枪。'],
     ], () => { this.stage = 1; this.text = '上船：栈桥边上的「黑旗 36」'; }, '老张在说话');
-    // 船：优先用泊在栈桥边的那条，被开走了就放一条新的在栈桥头上
-    const F = G.fleet, Z = S.pier; let b = F.list.find(q => q.type === 'console' && q.kind === 'moored' && !q.dead && !q.gone && near(q, Z, 60));
-    if (b) { b.repair(); this.own = b; } else b = this.boat('console', -131.5, 872, -PI / 2, { paint: 0 });
-    this.b = b;
+    this.b = this.skiff();
     // 快艇：在外面等着，看见你出港才动身
     const q = (this.lead = this.boat('gofast', RUN[0][0], RUN[0][1], atan2(RUN[1][0] - RUN[0][0], RUN[1][1] - RUN[0][1]), { paint: 1 })); this.pilot(q); q.t2 = 0; this.leg = 1; q.live = true;
     G.gang.add(0, -2.6, PI, { gun: 'smg', boat: q, fixed: true, view: 70, look: tideLook(), hp: 120, idle: true });
@@ -555,4 +553,5 @@ export const ACT2 = [
   { title: '黑水', at: 'pier', K: Ch9 },
   { title: '看房', at: 'takedown', K: Ch10 },
   { title: '展厅里的车', at: 'race', K: Ch11 },
+  { title: '退潮', at: 'pier', K: Ch12 },
 ];

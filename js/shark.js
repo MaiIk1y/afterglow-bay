@@ -127,8 +127,16 @@ rough_ = 0.28; metal_ = 0.0;`, { vertexColors: true, side: T.DoubleSide }, {
     if (this.hp <= 0 || d > 60) { this.st = 'leave'; this.t = 0; this.scare = this.hp <= 0 ? 90 : 35; this.hp = 260; this.G.hud.toast('鲨鱼被打跑了'); }
   }
   reset() { this.st = 'gone'; this.mesh.visible = false; this.shade(0); }
+  // 剧情里用：fn(dt, 鲨鱼) 每帧自己改 x、z、y、h、pitch（负的是头朝上）、jaw、bank；k 是多大
+  play(fn, k = 2.3) { this.st = 'film'; this.fn = fn; this.k = k; this.t = 0; this.beat = 0; this.bank = 0; this.mesh.visible = true; }
+  film(dt) {
+    this.t += dt; this.fn(dt, this); if (this.st !== 'film') return; const m = this.mesh, w = waterAt(this.x, this.z);
+    this.u.uPh.value += dt * (3.2 + this.v * 0.55) / Math.sqrt(this.k); this.u.uJaw.value = this.jaw; this.u.uAmp.value = 1.3;
+    m.position.set(this.x, this.y, this.z); m.rotation.set(this.pitch, this.h, this.bank); m.scale.setScalar(this.k); this.shade(clamp(1.15 - (w - this.y) / (6 * this.k), 0, 1));
+  }
   shade(s) { this.G.W.seaU.uShark.value.set(this.x, this.z, this.h, s); }
   update(dt) {
+    if (this.st === 'film') { this.film(dt); return; }
     const G = this.G, p = G.playerPos, boat = G.playerCar && G.playerCar.isBoat ? G.playerCar : null;
     const inSea = boat || G.player.swim, off = offshore(p.x, p.z), lim = boat ? BOAT_LIM : SWIM_LIM;
     this.scare = Math.max(0, this.scare - dt);

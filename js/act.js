@@ -118,6 +118,10 @@ export class Act {
   // fn(t) 返回 [x, y, z, 看向 x, y, z, 视野]；t 是这个镜头开始后的秒数
   shoot(fn) { this.film = { t: 0, fn, v: {} }; this.G.busy = true; document.body.classList.add('cine'); this.roll(0); this.G.cam.vk = 1; }
   roll(dt) { const F = this.film; F.t += dt; const q = F.fn(F.t), v = F.v; [v.x, v.y, v.z, v.lx, v.ly, v.lz] = q; v.fov = q[6] || 45; this.G.cam.view = v; }
+  // 对话镜头：先用 wide(t) 拍 hold 秒全景，然后谁在说话就拍谁。who 是 { 名字: 人 }；说话的人不在里面、或者没人说话，也用全景
+  faces(who, wide, { d = 2.35, side = 0.6, fov = 33, hold = 0 } = {}) {
+    return t => { const l = this.G.hud.line, c = t >= hold && l && who[l[0]]; if (!c) return wide(t); const s = sin(c.h), q = cos(c.h), y = c.y + (c.female ? 1.46 : 1.54); return [c.x + s * d + q * side, y + 0.08, c.z + q * d - s * side, c.x, y, c.z, fov]; };
+  }
   cut() { if (!this.film) return; const G = this.G; this.film = null; G.cam.view = null; G.cam.vk = 0; G.busy = false; document.body.classList.remove('cine'); }
 
   // ---------- 走到一半的记号 ----------
@@ -160,6 +164,10 @@ export class Act {
     return s;
   }
   boat(type, x, z, h, o = {}) { const b = this.G.fleet.add(type, x, z, h, Object.assign({ kind: 'mission', lit: 1 }, o)); b.temp = true; this.boats.push(b); return b; }
+  // 渔码头栈桥边的「黑旗 36」：优先用泊着的那条，被开走了就在栈桥头上放一条新的
+  skiff() {
+    const Z = this.S.pier, b = this.G.fleet.list.find(q => q.type === 'console' && q.kind === 'moored' && !q.dead && !q.gone && near(q, Z, 60)); if (b) { b.repair(); this.own = b; return b; } return this.boat('console', -131.5, 872, -PI / 2, { paint: 0 });
+  }
   // 船上安排一个开船的
   pilot(b, look) { const d = new Char(look || tideLook(), 'driver'); d.state = 'seated'; d.car = b; d.seatSide = 1; d.visible = !b.t.inside; if (this.G.peds.add(d)) b.driver = d; b.ai = { mission: true, v: 0.8, pts: [[b.x, b.z]], i: 0 }; b.wake(); return d; }
 

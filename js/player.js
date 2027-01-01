@@ -270,8 +270,8 @@ export class Player {
   // 旁边的船：小船直接开走；大船先上甲板，站在甲板上再按一次去驾驶台
   nearBoat(st) {
     const G = this.G, ch = this.ch, b = AFLOAT.length ? G.fleet.reach(ch) : null; if (!b || G.prompt) return;
-    const up = b.t.len > 12.7 && this.on !== b;
-    G.prompt = `${G.touchHint('F')}${b.driver ? '抢船' : up ? '上船' : '开船'}：${b.t.cn}`;
+    const up = b.t.len > 12.7 && this.on !== b; if (b.locked && !up) return;      // 剧情里的大船：能上，不能开走
+    G.prompt = `${G.touchHint('F')}${b.driver ? '抢船' : up ? '上船' : '开船'}：${b.cn || b.t.cn}`;
     if (!st.enter) return;
     if (!up) return this.enterCar(b);
     const s = G.fleet.board(ch, b); if (!s) return;
