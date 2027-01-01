@@ -215,7 +215,7 @@ function solve(ch, A, t, seat) {
   chest.r = lerp(chest.r, chest.r * 0.4, aw);
   spineTo(pitch * 0.6 + 0.35 * cr + 0.42 * hop, py_, roll, chest);
   // 头：不跟着身体晃，偶尔转头看看
-  const look = still * (0.28 * sm(0.55, 0.95, abs(slow)) * Math.sign(slow)) + A.turn;
+  const look = (still * (0.28 * sm(0.55, 0.95, abs(slow)) * Math.sign(slow)) + A.turn) * (1 - dn) + dn * (fr(sd0 * 11.3) < 0.5 ? -1 : 1) * (0.45 + 0.5 * fr(sd0 * 4.7));      // 躺着：头歪向一边
   // 趴着游的时候抬头看前面
   const hd = sw_ * pr_;
   const lk = (A.phk || 0) * (1 - aw), hy_ = lerp(lerp(look, -0.10, lk), q_.ay, max(aw, q_.fw)), hr_ = aw * q_.cheek;      // lk：低头看手机
@@ -231,7 +231,7 @@ function solve(ch, A, t, seat) {
     const free = max(0, -sd * shift);
     let x = lerp(sd * lx + sd * free * 0.018, sd * lx * lerp(0.72, 0.42, run) + px * 0.35, k);
     let y = lerp(rig.ankle, F.y, kf), z = rig.za + lerp(free * 0.05 + (sd > 0 ? 0.012 : -0.012), F.z - rig.za, kf);
-    let p = F.p * kf, tx = 0.0, yaw = lerp(sd * free * 0.10, 0, k);
+    let p = F.p * kf, tx = 0.0, yaw = lerp(sd * free * 0.10, 0, k), ko = 0.5;
     let toe = p > 0 ? max(0, p - lerp(0.75, 0.55, run)) * (y > rig.ankle + 0.02 ? 1 : 0) : p;
     if (u_(g, sd > 0 ? uL : uR)) toe = p * 0.85;
     if (cr > 0.001) { z += sd * 0.10 * cr; }
@@ -242,9 +242,10 @@ function solve(ch, A, t, seat) {
     }
     if (hop > 0.001) { const ap = sd > 0 ? 0.25 : 0.85; x = lerp(x, sd * 0.13, hop); y = lerp(y, sd > 0 ? 0.62 : 0.46, hop); z = lerp(z, sd > 0 ? 0.24 : -0.12, hop); p = lerp(p, ap, hop); toe = lerp(toe, ap, hop); }
     if (dn > 0.001) {
-      const b = sd > 0 ? 1 : 0, r3 = fr(sd0 * 3);
-      x = lerp(x, sd * (0.13 + 0.07 * fr(sd0 * 5)), dn); z = lerp(z, lerp(-0.02, 0.30, b * (0.4 + 0.6 * r3)), dn); y = lerp(y, lerp(0.09, 0.42, b * (0.3 + 0.7 * r3)), dn);
-      p = lerp(p, b ? 0.5 : 0.35, dn); toe = lerp(toe, b ? 0.5 : 0.35, dn); yaw = lerp(yaw, sd * 0.35, dn);
+      // 仰面躺着：人放倒以后地面在 z = -0.13。腿差不多伸直，多半有一条往外弯着搁在地上，脚尖往外倒；每个人都不一样
+      const r1 = fr(sd0 * 3.1 + 0.13), r2 = fr(sd0 * (sd > 0 ? 9.3 : 6.1) + 0.37), b = sd > 0 ? r1 > 0.66 : r1 < 0.34;
+      x = lerp(x, sd * (b ? 0.05 + 0.10 * r2 : 0.10 + 0.15 * r2), dn); y = lerp(y, b ? 0.28 + 0.18 * r2 : 0.10 + 0.05 * r1, dn); z = lerp(z, -0.062, dn);
+      p = lerp(p, b ? 0.75 : 0.45, dn); toe = lerp(toe, b ? 0.75 : 0.45, dn); yaw = lerp(yaw, sd * (b ? 1.2 : 0.55 + 0.4 * r2), dn); ko = b ? 3.4 : 0.9;
     }
     if (sw_ > 0.001) {
       // 游泳：趴着时两条腿上下打水；停下来时两条腿轮流画圈踩水
@@ -252,7 +253,7 @@ function solve(ch, A, t, seat) {
       const x1 = lerp(sd * (0.17 + 0.06 * cos(tp)), sd * 0.075, pr_), y1 = lerp(0.27 + 0.10 * sin(tp), rig.ankle + 0.035 + 0.02 * abs(kick), pr_), z1 = lerp(0.12 + 0.13 * sin(tp + 0.9), 0.02 + 0.17 * kick, pr_), p1 = lerp(0.55, 1.15, pr_);
       x = lerp(x, x1, sw_); y = lerp(y, y1, sw_); z = lerp(z, z1, sw_); p = lerp(p, p1, sw_); toe = lerp(toe, p1 + 0.1, sw_); yaw = lerp(yaw, sd * 0.12 * (1 - pr_), sw_);
     }
-    legTo(sd, x, y, z, p, toe, sd * (tx + lerp(0.10 * still + 0.02, 0.5, dn)), yaw + sd * 0.02);
+    legTo(sd, x, y, z, p, toe, sd * (tx + lerp(0.10 * still + 0.02, ko, dn)), yaw + sd * 0.02);
   }
 
   // ---- 手臂 ----
@@ -266,7 +267,12 @@ function solve(ch, A, t, seat) {
     const abd = lerp(-0.035 + 0.03 * vary, lerp(-0.05, 0.10, run), k);
     const tw = lerp(0.12, lerp(0.15, 0.42 + 0.25 * fwd, run), k);
     const el = lerp(0.22 + 0.12 * vary, lerp(0.26 + 0.24 * fwd, 1.62 + 0.28 * fwd - 0.25 * max(0, -c), run), k);
-    arm(sd, lerp(flex + 0.5 * cr, 0.35 + 0.5 * vary, dn), lerp(abd + 0.25 * cr, 1.0 + 0.5 * vary, dn), lerp(tw, -0.5, dn), lerp(el + 0.4 * cr, 0.7 + 0.7 * vary, dn), 0.12);
+    arm(sd, flex + 0.5 * cr, abd + 0.25 * cr, tw, el + 0.4 * cr, 0.12);
+    if (dn > 0.001) {
+      // 躺着：上臂、小臂、手都摊在地上，张开多少、往上弯还是往下弯各不相同
+      const a1 = lerp(0.42, 1.65, vary), a2_ = a1 + lerp(-0.45, 1.25, fr(sd0 * (sd > 0 ? 7.9 : 17.3) + 0.21)), sh = (o + 1) * 3 + 2;
+      swingTo(sd, dn, sd * sin(a1), -cos(a1), (-0.082 - P[sh]) / rig.len[o + 1], sd * sin(a2_), -cos(a2_), -0.02);
+    }
     if (air > 0.001) swingTo(sd, air, sd * 0.52, -0.62, sd > 0 ? -0.22 : 0.16, sd * 0.30, -0.10, 0.62);
     if (sw_ > 0.001) {
       if (pr_ < 0.999) {
