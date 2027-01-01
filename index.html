@@ -96,7 +96,7 @@ body:not(.playing) #hud{opacity:0}
 #cine::before,#cine::after{content:"";position:absolute;left:0;right:0;height:10.5vh;background:#04090c}
 #cine::before{top:0}#cine::after{bottom:0}
 body.cine #cine{opacity:1}
-body.cine #hud>*:not(#cine):not(#say):not(#banner):not(#paper){opacity:0!important}
+body.cine #hud>*:not(#cine):not(#say):not(#banner):not(#paper):not(#sub){opacity:0!important}
 #paper{position:absolute;inset:0;display:grid;place-items:center;padding:12.5vh 5vw 19vh;background:rgba(4,9,12,.5);opacity:0;visibility:hidden;transition:opacity .25s,visibility .25s}
 body.reading #paper{opacity:1;visibility:visible}
 #paper canvas{max-width:100%;max-height:68vh;transform:translateY(6vh) rotate(-3deg) scale(.96);box-shadow:0 22px 70px rgba(0,0,0,.65);transition:transform .35s cubic-bezier(.2,.8,.3,1)}

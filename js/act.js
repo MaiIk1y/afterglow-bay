@@ -223,7 +223,7 @@ export class Act {
     for (const q of this.props) q.remove();
     for (const c of this.cars) releaseCar(c);
     for (const b of this.boats) {
-      if (b.gone || !b.active) continue;
+      if (b.gone || !b.active) { b.kind = 'stolen'; continue; }      // 沉了的：交给船队收走
       if (b === G.playerCar || G.pc.on === b) { b.kind = 'stolen'; continue; }      // 人还在上面：留给他开
       if (b.driver && b.driver !== G.player) { G.peds.remove(b.driver); b.driver = null; }
       b.ai = null; b.kind = 'stolen'; b.dd > 160 * 160 || b.keep === false ? G.fleet.remove(b) : 0;

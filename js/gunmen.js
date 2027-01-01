@@ -283,7 +283,7 @@ export class Gunmen {
   shoot(ch, d, k = 1) {
     const G = this.G, g = ch.gm, H = g.H, b = g.boat, v = b ? hypot(G.playerVel.x - b.vx, G.playerVel.z - b.vz) * 0.7 : hypot(G.playerVel.x, G.playerVel.z), c = G.playerCar;
     // 准头：越远越差，你跑起来更难打中；刚照面的头两秒全打偏
-    const early = G.clock - this.first < 1.6 ? 0 : 1, acc = early * clamp(H.acc * (1.28 - d / (H.far * 1.15)) - v * 0.018 - (c ? 0.05 : 0), 0.035, 0.6) * k * (g.boat && g.fixed ? 0.7 : 1) * (this.shown(ch) ? 1 : 0.5);      // 画面外打过来的：准头减半
+    const early = G.clock - this.first < 1.6 ? 0 : 1, acc = early * clamp(H.acc * (1.28 - d / (H.far * 1.15)) - v * 0.018 - (c ? 0.05 : 0), 0.035, 0.6) * k * (g.boat ? 0.7 : 1) * (this.shown(ch) ? 1 : 0.5);      // 画面外打过来的：准头减半
     G.arms.npcShot(ch, WEAPONS[g.gun], { acc, dmg: rand(H.dmg[0], H.dmg[1]) * (g.gun === 'shotgun' ? clamp(1.5 - d / 16, 0.35, 1.25) : 1), by: 'thug', ty: this.aimAt(), hull: c && !c.isBoat ? clamp((H.dmg[0] + H.dmg[1]) * 0.3, 2.5, 7) : 7, wide: c && !c.isBoat ? 2.6 : 1 });      // hull：打在车身上掉多少（车比人经打）
     G.arms.scare(ch.x, ch.z, 45, 0.8);
   }
