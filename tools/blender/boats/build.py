@@ -28,4 +28,5 @@ if __name__ == '__main__':
     todo = sorted([(n, l) for n in names for l in (0, 1)], key=lambda a: -(boats.SIZE[a[0]][0] if a[1] == 0 else 0))
     with Pool(4) as p:
         for n, l, meta, h, raw, nt, dt in p.imap_unordered(job, todo): res[n, l] = (meta, h, raw); print(f'{n:11s} lod{l} {nt:6d} tris {h["nv"]:6d} verts {len(raw) // 1024:5d} KB {dt:5.1f}s', flush=True)
-    models = {n: (res[n, 0][0], [res[n, l][1:] for l in (0, 1)]) for n in names}; print('total', write(out, models) // 1024, 'KB')
+    new = {n: (res[n, 0][0], [res[n, l][1:] for l in (0, 1)]) for n in names}; old = read(out) if sys.argv[2:] and os.path.exists(out) else {}   # 只重做几条的时候，别的船照原样留着
+    models = {n: new.get(n) or old[n] for n in list(old) + [n for n in new if n not in old]}; print('total', write(out, models) // 1024, 'KB')

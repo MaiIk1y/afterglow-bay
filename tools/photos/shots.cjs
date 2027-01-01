@@ -79,7 +79,7 @@ const wall = {
     { name: 'wall-2', code: 'G.time = 17.6; at(-130, 640, 0); vis(60); return [-96, 3.0, 668, -190, 12, 540, 60];' },
   ],
 };
-// ---------- 剧情：潮爷和大飞的合影，站在「夜潮号」船尾 ----------
+// ---------- 剧情：潮爷和大飞的合影，站在「夜潮号」船尾；晚霞日报第二幕用的三张（七号仓的火、傍晚的「夜潮号」、水面上的鳍） ----------
 const story = {
   list: async () => [{ name: 'story-duo', code: `
     const { Plate } = await import('/js/act.js'), { CAST } = await import('/js/people/looks.js'), { Char } = await import('/js/people.js'), { fromBoat } = await import('/js/deck.js');
@@ -87,7 +87,19 @@ const story = {
     const b = G.fleet.add('superyacht', X, Z, h, { paint: 1, kind: 'traffic', lit: 1 }); vis(6); b.h = h; new Plate(G, b, '夜潮号');
     const put = (look, x, z, a) => { const c = new Char(look, 'giver'), w = fromBoat(b, x, z, { x: 0, z: 0 }); G.people.alloc(c); G.chars.push(c); c.place(w.x, w.z, h + Math.PI + a); c.y = b.y + 0.73; c.state = 'idle'; return c; };
     const p = put(CAST.chao, 0.30, -22.6, 0.22), q = put(CAST.boss, -0.33, -22.5, -0.3); vis(40); b.h = h; for (const [c, x, z] of [[p, 0.30, -22.6], [q, -0.33, -22.5]]) { const w = fromBoat(b, x, z, { x: 0, z: 0 }); c.x = w.x; c.z = w.z; c.y = b.y + 0.73; }
-    const A = fromBoat(b, 0.62, -26.9, { x: 0, z: 0 }), L = fromBoat(b, 0, -21, { x: 0, z: 0 }); return [A.x, b.y + 2.55, A.z, L.x, b.y + 2.28, L.z, 40];` }],
+    const A = fromBoat(b, 0.62, -26.9, { x: 0, z: 0 }), L = fromBoat(b, 0, -21, { x: 0, z: 0 }); return [A.x, b.y + 2.55, A.z, L.x, b.y + 2.28, L.z, 40];` },
+  { name: 'news-fire', code: `
+    const { Pile, Act } = await import('/js/act.js'), A = { G, char: Act.prototype.char }, X = 310, Z = 899; G.time = 2.2; at(X - 40, Z - 30, 0.8); vis(40);
+    const L = [new Pile(A, X - 15, Z - 5), new Pile(A, X + 13, Z - 8, true), new Pile(A, X + 3, Z + 15)]; for (const q of L) { q.blow(); G.arms.S && 0; } for (let i = 0; i < 260; i++) { for (const q of L) { q.t = 0; q.update(1 / 20); q.update(1 / 20); } vis(1); }
+    return [X - 25, 1.7, Z - 13, X + 5, 3.9, Z + 3, 46];` },
+  { name: 'news-tide', code: `
+    const { Plate } = await import('/js/act.js'), { fromBoat } = await import('/js/deck.js'), X = -600, Z = 700, h = -1.884; G.time = 18.1; at(X + 90, Z, 0, -1); G.player.swim = true;
+    const b = G.fleet.add('superyacht', X, Z, h, { paint: 1, kind: 'traffic', lit: 1 }); vis(30); b.h = h; new Plate(G, b, '夜潮号');
+    const A = fromBoat(b, 15, -43, { x: 0, z: 0 }), L = fromBoat(b, 0, -9, { x: 0, z: 0 }); return [A.x, b.y + 4.6, A.z, L.x, b.y + 5.6, L.z, 44];` },
+  { name: 'news-fin', code: `
+    const { waterAt } = await import('/js/sea.js'), X = -500, Z = 330, ux = -0.987, uz = 0.16, k = 3; G.time = 18.3; at(X + 40, Z, 0, -1); G.player.swim = true; let t = 0;
+    G.shark.play((dt, s) => { t += dt; const d = 26, e = -9 + t * 5; s.v = 7; s.h = Math.atan2(0.16, 0.987); s.x = X + ux * d + 0.16 * e; s.z = Z + uz * d + 0.987 * e; s.y = waterAt(s.x, s.z) - k * 0.5; s.pitch = 0; s.jaw = 0; s.bank = 0; G.wake.emit(s.x - 0.4, s.z - 2.5, 0.8, 2.8, 2.6, 0.55); }, k); vis(96);
+    return [X, 1.0, Z, X + ux * 26, 0.55, Z + uz * 26, 40];` }],
 };
 
 exports.SETS = { cars, boats, homes, biz, places, wall, story };

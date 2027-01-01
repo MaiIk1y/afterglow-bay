@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>晚霞湾</title>
-<meta name="claude:search" content="晚霞湾是一个在浏览器里玩的 3D 开放世界城市沙盒游戏，开放世界街头动作玩法。玩家在日落时分的海滨城市里步行、抢车驾驶，跟着六章主线剧情对抗地产商大飞，也能接快递、约车、竞速、追车拦截、外卖连送等任务赚钱，犯了事会被警察按通缉星级追捕。城市有市中心高楼、北边的山和盘山路、环城高架快速路，还有能开车下去的混凝土排洪河道。有车库存车、四个原创车载电台、晴雨雷暴天气、昼夜循环、车流和行人、小地图与成就，声音和画质都能在设置里单独调。">
+<meta name="claude:search" content="晚霞湾是一个在浏览器里玩的 3D 开放世界城市沙盒游戏，开放世界街头动作玩法。玩家在日落时分的海滨城市里步行、抢车驾驶，跟着两幕十二章主线剧情，先对抗地产商大飞，再追到海上揪出走私老板潮爷，也能接快递、约车、竞速、追车拦截、外卖连送等任务赚钱，犯了事会被警察按通缉星级追捕。城市有市中心高楼、北边的山和盘山路、环城高架快速路，还有能开车下去的混凝土排洪河道。有车库存车、四个原创车载电台、晴雨雷暴天气、昼夜循环、车流和行人、小地图与成就，声音和画质都能在设置里单独调。">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -32,6 +32,7 @@ button:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
 .keys{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:7px 14px;font-size:14px;align-items:center;margin:0}
 .keys dt{display:flex;gap:4px;flex-wrap:wrap}
 .keys dd{margin:0}
+.keys dd kbd{min-width:0;padding:0 5px;font-size:12px;line-height:16px;box-shadow:0 1px 0 rgba(0,0,0,.25)}
 kbd{font:600 13px/1 var(--num);background:var(--paper);color:var(--ink);border-radius:6px;padding:5px 8px;box-shadow:0 2px 0 rgba(20,35,43,.35);white-space:nowrap}
 .note{font-size:13px;color:#4a1f14}
 .tk{display:none}
@@ -553,12 +554,12 @@ body.phoning #gun{opacity:0!important}
       <dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>走路、开车（方向键也行）</dd>
       <dt><kbd>鼠标</kbd></dt><dd>转动视角（点一下画面锁定鼠标），滚轮拉近拉远</dd>
       <dt><kbd>Shift</kbd> <kbd>空格</kbd></dt><dd>奔跑、跳（面前有栏杆、矮墙就翻过去）；开车时空格是手刹，可以漂移</dd>
-      <dt><kbd>左键</kbd> <kbd>右键</kbd></dt><dd>开枪（空手时出拳）、按住瞄准（<kbd>V</kbd> 也能切换瞄准）</dd>
+      <dt><kbd>左键</kbd> <kbd>右键</kbd></dt><dd>开枪（空手时出拳）、按住瞄准（<kbd>V</kbd> 也能切换瞄准）；开车开船时也行，能用手枪、左轮和冲锋枪</dd>
       <dt><kbd>Q</kbd> <kbd>1</kbd>–<kbd>8</kbd></dt><dd>按住 Q 打开武器轮盘，数字键直接换武器</dd>
       <dt><kbd>F</kbd></dt><dd>上车、下车、抢车</dd>
       <dt><kbd>E</kbd></dt><dd>进出家门、买东西、接任务、开车库、跳过对话</dd>
       <dt><kbd>Tab</kbd></dt><dd>手机：买房、买车、买船、叫车、看地图</dd>
-      <dt><kbd>R</kbd></dt><dd>换弹；开车时换电台</dd>
+      <dt><kbd>R</kbd></dt><dd>换弹；开车时换电台（瞄准的时候是换弹）</dd>
       <dt><kbd>H</kbd> <kbd>C</kbd></dt><dd>按喇叭、切换镜头远近</dd>
       <dt><kbd>M</kbd> <kbd>Esc</kbd></dt><dd>地图、暂停</dd>
       <dt><kbd>按住 T</kbd></dt><dd>让时间快进</dd>
@@ -648,7 +649,7 @@ body.phoning #gun{opacity:0!important}
     <dl class="keys dk">
       <dt><kbd>F</kbd></dt><dd>上车、下车、抢车</dd>
       <dt><kbd>空格</kbd></dt><dd>跳、翻栏杆 / 手刹</dd>
-      <dt><kbd>左键</kbd> <kbd>右键</kbd></dt><dd>开枪、出拳 / 按住瞄准（V 切换）</dd>
+      <dt><kbd>左键</kbd> <kbd>右键</kbd></dt><dd>开枪、出拳 / 瞄准（V 切换），车上也行</dd>
       <dt><kbd>Q</kbd> <kbd>1</kbd>–<kbd>8</kbd></dt><dd>武器轮盘 / 直接换武器</dd>
       <dt><kbd>E</kbd></dt><dd>买东西、进门、接任务、跳过对话</dd>
       <dt><kbd>Tab</kbd></dt><dd>手机：买房、买车、买船、叫车</dd>

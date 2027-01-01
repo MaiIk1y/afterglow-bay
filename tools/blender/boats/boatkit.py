@@ -226,7 +226,7 @@ class Hull:
         zs = zs or [s.z(1 - (1 - i / n) ** 1.25 if i else 0) for i in range(n + 1)]
         with m.sym(): m.loft([s.sect(z, 3 if m.lod == 0 else 1, ns) for z in zs], c, mt, 24)
         if transom:
-            S = s.sect(zs[0], 3 if m.lod == 0 else 1, ns); m.loft([[(x * f, y, z) for x, y, z in S] for f in (1, 0, -1)], c, mt, 30, flip=False)
+            S = s.sect(min(zs), 3 if m.lod == 0 else 1, ns); m.loft([[(x * f, y, z) for x, y, z in S] for f in (1, 0, -1)], c, mt, 30, flip=False)
 
     def hw(s, y, z, off=0.05):
         """高度 y 处船壳里面的半宽。"""
@@ -460,6 +460,14 @@ def pack(B, scale):
     _, first = np.unique(inv, return_index=True); order = inv[np.sort(first)]; new = np.full(len(U), -1); new[order] = np.arange(len(order)); U, inv = U[order], new[inv]
     big = len(U) > 65535; raw = b''.join([U[:, :3].astype(np.int16).tobytes(), b'\0\0' * (len(U) % 2), U[:, 3:6].astype(np.int8).tobytes(), U[:, 6:7].astype(np.uint8).tobytes(), U[:, 7:10].astype(np.uint8).tobytes(), U[:, 10:11].astype(np.uint8).tobytes(), inv.astype(np.uint32 if big else np.uint16).tobytes()])
     return dict(nv=len(U), ni=len(inv), big=int(big)), raw + b'\0' * (-len(raw) % 4)
+
+
+def read(path):
+    """write 的反过来：{名字: (元数据, [每级 (头, 字节)])}。"""
+    D = open(path, 'rb').read(); n = struct.unpack('<I', D[:4])[0]; head = json.loads(D[4:4 + n]); data = D[4 + n:]; ends = sorted([h['o'] for m in head.values() for h in m['lod']] + [len(data)]); out = {}
+    for k, m in head.items():
+        m = dict(m); lods = m.pop('lod'); out[k] = (m, [({a: v for a, v in h.items() if a != 'o'}, data[h['o']:ends[ends.index(h['o']) + 1]]) for h in lods])
+    return out
 
 
 def write(path, models):
