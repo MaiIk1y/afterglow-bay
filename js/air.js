@@ -37,7 +37,7 @@ float airDist(vec3 v, float y0){
 }`;
 export const AIR_COLOR = `
 uniform vec3 uAir[8];
-vec3 airHor(vec3 d){ return mix(uAir[6], uAir[1], smoothstep(-0.75, 0.95, dot(d.xz, uAir[5].yz))); }
+vec3 airHor(vec3 d){ return mix(uAir[6], uAir[1], smoothstep(-0.4, 1.0, dot(d.xz, uAir[5].yz))); }
 vec3 airSky(vec3 d){ float k = sqrt(clamp(d.y, 0.0, 1.0)), j = 1.0 - k; return airHor(d) * j * j + uAir[7] * (2.0 * j * k) + uAir[0] * k * k; }
 vec3 airColor(vec3 d){
   vec3 c = airSky(d);

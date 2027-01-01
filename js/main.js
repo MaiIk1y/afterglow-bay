@@ -20,7 +20,7 @@ import { HUD } from './hud.js';
 import { Missions } from './missions.js';
 import { Nav } from './nav.js';
 import { Player, CamRig, ejectChar } from './player.js';
-import { clamp, damp, smoothstep, d2, dist, rand, pick, fmtMoney } from './util.js';
+import { clamp, lerp, damp, smoothstep, d2, dist, rand, pick, fmtMoney } from './util.js';
 import { cullChunks } from './geo.js';
 import { villaFrame } from './houses.js';
 import { AIR, airDensity, airMid } from './air.js';
@@ -75,8 +75,8 @@ const NEUTRAL = {
 // 一天的关键帧：时刻、天顶、太阳那边的地平线、背对太阳那边的地平线、日光（夜里是月光）、强度、太阳周围的光晕、天光、地面反光、天光强度、夜晚程度
 // 日出 5:36、日落 18:36。太阳下去以后西边还红着，头顶和东边先变蓝
 const KF = [
-  [0, 0x070b1d, 0x1b2244, 0x1b2244, 0x8090c0, 0.28, 0x000000, 0x34406a, 0x1a1814, 0.55, 1],
-  [4.7, 0x0b1230, 0x2a3058, 0x232b54, 0x8a92c4, 0.28, 0x080608, 0x3a4470, 0x1c1a18, 0.55, 0.95],
+  [0, 0x070b1d, 0x1b2244, 0x1b2244, 0x8090c0, 0.28, 0x000000, 0x46558a, 0x1e1e20, 0.55, 1],
+  [4.7, 0x0b1230, 0x2a3058, 0x232b54, 0x8a92c4, 0.28, 0x080608, 0x4a598c, 0x1e1e20, 0.55, 0.95],
   [5.25, 0x1a2c60, 0xa8685a, 0x3c4a78, 0x8a92c4, 0.24, 0x6a3020, 0x52608e, 0x2c2628, 0.72, 0.7],
   [5.65, 0x2f4f90, 0xf29a64, 0x8288aa, 0xff9a5c, 0.4, 0xff8a4c, 0x7886ae, 0x453832, 0.84, 0.45],
   [6.2, 0x3f72b6, 0xf7c795, 0xb9bccb, 0xffbe8c, 0.7, 0xffb880, 0x9db2d0, 0x58493e, 0.82, 0.14],
@@ -88,8 +88,8 @@ const KF = [
   [18.6, 0x27427e, 0xff8048, 0x777ba4, 0xff7a40, 0.5, 0xff6e38, 0x6c7aa6, 0x4a3a38, 0.92, 0.4],
   [18.95, 0x182c62, 0xcc6a4a, 0x47527f, 0x8a94c4, 0.28, 0xc04a26, 0x4f5f92, 0x322a2c, 0.84, 0.62],
   [19.45, 0x0e1a42, 0x6c4650, 0x28325e, 0x8490c0, 0.28, 0x4a1c16, 0x3f4c7a, 0x221e20, 0.66, 0.86],
-  [20, 0x0b1030, 0x2b2a50, 0x202650, 0x8090c0, 0.28, 0x080406, 0x3a4470, 0x1c1a18, 0.55, 1],
-  [24, 0x070b1d, 0x1b2244, 0x1b2244, 0x8090c0, 0.28, 0x000000, 0x34406a, 0x1a1814, 0.55, 1],
+  [20, 0x0b1030, 0x2b2a50, 0x202650, 0x8090c0, 0.28, 0x080406, 0x4a598c, 0x1e1e20, 0.55, 1],
+  [24, 0x070b1d, 0x1b2244, 0x1b2244, 0x8090c0, 0.28, 0x000000, 0x46558a, 0x1e1e20, 0.55, 1],
 ].map(k => { const c = h => new T.Color(h).convertSRGBToLinear(); return { t: k[0], top: c(k[1]), hor: c(k[2]), ant: c(k[3]), sun: c(k[4]), sunI: k[5], glow: c(k[6]), hs: c(k[7]), hg: c(k[8]), hemiI: k[9], night: k[10] }; });
 
 function defaultSave() {
@@ -662,7 +662,7 @@ function boot(hot) {
     U.uSunDir.value.copy(lightDir); U.uSunC.value.copy(cSun).multiplyScalar(sun.intensity);
     // 眼睛适应暗处：夜里曝光调高一些
     renderer.toneMappingExposure = 0.8 + 0.55 * nightEff;
-    hemi.color.copy(cHs); hemi.groundColor.copy(cHg); hemi.intensity = hemiI * (0.32 - 0.1 * night) * (1 - 0.18 * cl) + fl * 1.6;
+    hemi.color.copy(cHs); hemi.groundColor.copy(cHg); hemi.intensity = hemiI * (0.32 + 0.22 * night) * (1 - 0.18 * cl) + fl * 1.6;
     const f0 = G.focus;
     sun.position.set(f0.x + lightDir.x * 200, lightDir.y * 200, f0.z + lightDir.z * 200);
     sun.target.position.set(f0.x, 0, f0.z);
@@ -672,6 +672,8 @@ function boot(hot) {
     renderer.setClearColor(cFog);
     const su = skyM.uniforms;
     su.uTop.value.copy(cTop); su.uHor.value.copy(cHor); su.uBot.value.copy(cHor).multiplyScalar(0.55);
+    // 太阳低的时候，地面反上来的光是灰蒙蒙的，不是地平线那道橙红（不然米色的楼会被染成砖红）
+    { const w = 1 - smoothstep(0.25, 0.6, sunDir.y), r = (cTop.r + cHor.r + cAnt.r) / 3, g = (cTop.g + cHor.g + cAnt.g) / 3, b = (cTop.b + cHor.b + cAnt.b) / 3, m = (r + g + b) / 3; gTop.setRGB(lerp(m, r, 0.35) * 0.3, lerp(m, g, 0.35) * 0.3, lerp(m, b, 0.35) * 0.3); su.uBot.value.lerp(gTop, w); }
     su.uSun.value.copy(sunDir); su.uSunCol.value.copy(cGlow);
     // 空气的颜色和天空用同一组数（太阳光晕的强弱和 skyMat 里一样）
     cTop.toArray(AIR, 0); cHor.toArray(AIR, 3); sunDir.toArray(AIR, 6);

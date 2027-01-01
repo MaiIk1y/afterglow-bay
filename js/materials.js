@@ -1043,11 +1043,13 @@ void main(){
   float a = pow(1.0 - vUv.y, 1.6) * (0.8 + 0.2 * sin(uTime * 5.0 - vUv.y * 18.0));
   a += smoothstep(0.08, 0.0, vUv.y) * 0.6;
   a *= mix(1.0, 0.3, vF) * uA * mix(0.3, 1.0, smoothstep(5.0, 28.0, vD));
-  gl_FragColor = vec4(uC * a, 1.0);
+  a = min(a * mix(0.85, 1.15, smoothstep(30.0, 120.0, vD)), 0.85);
+  gl_FragColor = vec4(uC * a, a);
 }`,
     transparent: true,
     depthWrite: false,
-    blending: T.AdditiveBlending,
+    // 盖在后面的颜色上，而不是一味加亮：白天不会糊成死白，夜里背景黑，看上去还是在发光
+    blending: T.CustomBlending, blendEquation: T.AddEquation, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor,
     side: T.DoubleSide,
   });
 }

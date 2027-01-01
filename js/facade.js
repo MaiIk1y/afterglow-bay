@@ -462,12 +462,17 @@ float dx = along / 14.0, daa = fwidth(dx) + 1e-4;
 float doorM = big * wall * rect(vec2(fract(dx), y - baseY), vec2(0.3, 0.0), vec2(0.7, 5.0), vec2(daa, fwidth(y) + 1e-4));
 col = mix(col, vec3(0.16, 0.17, 0.18) * (0.85 + 0.15 * step(0.5, fract(y * 3.0))), doorM);
 float band = big * wall * step(vTop - 2.4, y) * step(y, vTop - 1.3) * aline(fract(along / 4.0) - 0.5, 0.36);
-col = mix(col, vec3(0.04, 0.045, 0.05), band);
+// 采光窗：铁窗格，玻璃脏脏的；夜里有的亮有的黑，灯吊在屋顶底下，越往上越亮
+float wq = (fract(along / 4.0) - 0.5) / 0.72 + 0.5, wy = clamp((y - vTop + 2.4) / 1.1, 0.0, 1.0);
+float wl = 1.0 - clamp(fwidth(along) * 4.0, 0.0, 1.0), bars = mix(0.86, aline(fract(wq * 4.0) - 0.5, 0.45) * aline(fract(wy * 2.0) - 0.5, 0.45), wl);
+float wh = h21(vec2(floor(along / 4.0) + floor(s1 * 97.0), s2 * 61.0 + tA.x * 13.0 + tA.z * 7.0)), dirt = 0.72 + 0.4 * vn(vec2(along * 1.7, y * 2.3) + s1 * 9.0);
+float won = step(0.4, wh) * mix(0.35, 1.0, fract(wh * 17.3)) * (0.5 + 0.5 * wy) * dirt;
+col = mix(col, mix(vec3(0.03), vec3(0.045, 0.052, 0.058) * dirt, bars), band);
 col *= baseAO;
 col = mix(col, roofC * 1.3, top);
 diffuseColor.rgb = col;
 rough_ = mix(0.5, 0.85, rust); metal_ = mix(0.45, 0.1, rust);
 rough_ = mix(rough_, 0.1, band); metal_ = mix(metal_, 0.2, band);
 rough_ = mix(rough_, 0.8, top);
-glow = band * uNight * vec3(0.8, 0.9, 1.0) * 0.5;`,
+glow = band * bars * uNight * (won * mix(vec3(1.0, 0.72, 0.42), vec3(0.92, 0.95, 0.9), step(0.62, fract(wh * 5.9))) * 0.34 + 0.012);`,
 };
