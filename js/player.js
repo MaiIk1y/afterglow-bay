@@ -1,7 +1,8 @@
 // 玩家：步行、跳跃、上下车与抢车、驾驶输入；第三人称相机
 import { Char, FLOAT, PLAYER_LOOK, knockDown, flee, updatePed, gaitStep, hopOver, hopStep } from './people.js';
 import { collideCircle, groundAt, rayHit } from './world.js';
-import { onTerrain, terrainSlope, terrainH } from './terrain.js';
+import { onTerrain } from './terrain.js';
+import { hillH, hillSlope } from './hillroad.js';
 import { inChannel } from './channel.js';
 import { SEA_Y, waterAt } from './sea.js';
 import { clamp, damp, dampAngle, lerp, d2, rand } from './util.js';
@@ -212,8 +213,8 @@ export class Player {
     const g = groundAt(ch.x, ch.z, true, ch.y);
     if (g - ch.y > (AFLOAT.length && BF.b ? 0.8 : 0.55)) { ch.x = ox; ch.z = oz; ch.vx *= 0.3; ch.vz *= 0.3; }
     // 山上太陡的坡（超过约 45°）爬不上去（站在高架桥上的时候不管桥下的山坡）
-    else if (ch.grounded && onTerrain(ch.x, ch.z) && ch.y - terrainH(ch.x, ch.z) < 0.5) {
-      const sl = terrainSlope(ch.x, ch.z), sp = Math.hypot(ch.vx, ch.vz);
+    else if (ch.grounded && onTerrain(ch.x, ch.z) && ch.y - hillH(ch.x, ch.z) < 0.5) {
+      const sl = hillSlope(ch.x, ch.z), sp = Math.hypot(ch.vx, ch.vz);
       if (sl && sp > 0.2 && (sl[0] * ch.vx + sl[1] * ch.vz) / sp > 1.0) { ch.x = ox; ch.z = oz; ch.vx *= 0.3; ch.vz *= 0.3; }
     }
 

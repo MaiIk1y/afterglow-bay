@@ -291,6 +291,21 @@ export function terrainSlope(x, z) {
   const k = j * W + i, h00 = h[k], h10 = h[k + 1], h01 = h[k + W], h11 = h[k + W + 1];
   return fx > fz ? [(h10 - h00) / CELL, (h11 - h10) / CELL] : [(h11 - h01) / CELL, (h01 - h00) / CELL];
 }
+// 让地形在每个给定的点 [x, z, y] 上都不高于 y：先把超过的压下去，再在不超的前提下尽量抬回原来的高度（只动路底下、路边的那几个顶点）
+export function settle(probes) {
+  const N = PATCHES[0], E = PATCHES[1], ids = new Map(), own = [], h = [], Q = [], use = [];
+  // 两块地形的接缝是同一排点，只记北边那块的
+  const loc = (P, k) => { if (P === E && k <= E.nx) { k = N.nz * (N.nx + 1) + (E.x0 + k * CELL - N.x0) / CELL; P = N; } const g = k + (P === E ? 1e7 : 0); let v = ids.get(g); if (v === undefined) { ids.set(g, (v = h.length)); own.push([P, k]); h.push(P.h[k]); use.push([]); } return v; };
+  for (const [x, z, y] of probes) {
+    const P = patchAt(x, z); if (!P) continue; let fx = (x - P.x0) / CELL, fz = (z - P.z0) / CELL; const i = Math.min(P.nx - 1, Math.floor(fx)), j = Math.min(P.nz - 1, Math.floor(fz)); fx -= i; fz -= j;
+    const a = j * (P.nx + 1) + i, b = fx > fz ? a + 1 : a + P.nx + 1, c = a + P.nx + 2, q = [loc(P, a), loc(P, b), loc(P, c), 1 - Math.max(fx, fz), Math.abs(fx - fz), Math.min(fx, fz), y];
+    for (let n = 0; n < 3; n++) if (q[3 + n] > 0.02) use[q[n]].push([q, q[3 + n]]); Q.push(q);
+  }
+  const h0 = h.slice(), over = q => h[q[0]] * q[3] + h[q[1]] * q[4] + h[q[2]] * q[5] - q[6];
+  for (let n = 0; n < 80; n++) { let w = 0; for (const q of Q) { const e = over(q); if (e <= 0) continue; w = Math.max(w, e); const s = e / (q[3] * q[3] + q[4] * q[4] + q[5] * q[5]); for (let k = 0; k < 3; k++) h[q[k]] -= s * q[3 + k]; } if (w < 0.003) break; }
+  for (let n = 0; n < 24; n++) for (let v = 0; v < h.length; v++) { let up = h0[v] - h[v]; if (up < 0.01) continue; for (const [q, w] of use[v]) up = Math.min(up, -over(q) / w * 0.6); if (up > 0) h[v] += up; }
+  own.forEach(([P, k], v) => { P.h[k] = h[v]; }); syncSeam();
+}
 // 在不在地形网格那两片（北边 z < -15，或者出城以东）
 export const onTerrain = (x, z) => z < PATCHES[0].z1 || x > PATCHES[1].x0;
 // 地面高度：岛里面不低于 0，岸边、海里是真实的海底；网格外面都是深海

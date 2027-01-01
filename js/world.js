@@ -13,7 +13,8 @@ import { buildStreet } from './street.js';
 import { planHouses, buildHouses, buildVillas } from './houses.js';
 import { buildFlora } from './flora.js';
 import { buildRoadMeshes } from './roadmesh.js';
-import { terrainH, onTerrain, landH } from './terrain.js';
+import { terrainH, onTerrain } from './terrain.js';
+import { hillH } from './hillroad.js';
 import { QUAY_D, QZ, QX, BEACH, beachH, seaY, overSea, waterAt } from './sea.js';
 import { buildSea } from './coast.js';
 import { layoutHills, buildHills } from './hills.js';
@@ -837,7 +838,7 @@ function baseAt(x, z, ped, y) {
   const rh = rampHeight(x, z);
   if (rh > 0) return rh;
   if (onTerrain(x, z)) {
-    let h = landH(x, z);
+    let h = hillH(x, z);
     // 别墅的台阶、露台、室外楼梯；泳池里慢慢变深（只给走路的人算）
     const a = ped && hillPads.cell(x, z);
     if (a) for (const s of a) {
@@ -846,6 +847,8 @@ function baseAt(x, z, ped, y) {
     }
     return h;
   }
+  // 山路下到城里的最后十几米：路面还没落到平地
+  if (z < 0) { const h = hillH(x, z); if (h > 0) return h; }
   // 沙滩往海里慢慢变深；码头岸壁外面一下子就是深水
   if (x < BEACH.x1) { if (z < BEACH.z1 - 1) return beachH(x); if (x < QX) return QUAY_D; }
   if (z > QZ) return QUAY_D;

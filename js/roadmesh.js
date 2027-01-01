@@ -2,21 +2,12 @@
 // 标线都在 roadMat 的着色器里按每个点的横向位置、离路口的距离画，所以这里只管把这些数写进顶点。
 import { CHUNKS } from './geo.js';
 import { roadMat } from './materials.js';
+import { hull, corners, PADS, fineAt, stations } from './hillroad.js';
 const T = window.THREE;
 
 const KIND = { street: 0, avenue: 1, freeway: 2, ramp: 3, hill: 4, rural: 5 };
 const CROSS = new Set(['street', 'avenue', 'hill']);   // 这几种路在路口画斑马线
 const CH = 192, LIFT = 0.02;
-
-function hull(pts) {
-  pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-  const lo = [], up = [];
-  for (const p of pts) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 1e-9) lo.pop(); lo.push(p); }
-  for (let i = pts.length - 1; i >= 0; i--) { const p = pts[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], p) <= 1e-9) up.pop(); up.push(p); }
-  lo.pop(); up.pop();
-  return lo.concat(up);
-}
 
 class Buf {
   constructor() { this.P = []; this.N = []; this.R = []; this.K = []; this.I = []; this.n = 0; }
@@ -69,16 +60,17 @@ export function buildRoadMeshes(scene, net) {
     const st = e.kind === 'ramp' ? 40 : 45;
     const ph = e.lampPh !== undefined ? ((((e.ra + e.lampPh) % st) + st) % st) : e.bridge ? 0 : e.park || 0;
     const K = [KIND[e.kind] ?? 0, fl, ph, e.edge || 0];
-    const S = [[u0, -1]];
-    for (let k = 1; k < e.pts.length - 1; k++) if (e.cum[k] > u0 + 0.05 && e.cum[k] < u1 - 0.05) S.push([e.cum[k], k]);
+    // 山里的路（e.fine）：弯道上把带子切细
+    const S = e.fine ? stations(u0, u1, 1.5).slice(0, -1).map(u => [u, -1]) : [[u0, -1]];
+    if (!e.fine) for (let k = 1; k < e.pts.length - 1; k++) if (e.cum[k] > u0 + 0.05 && e.cum[k] < u1 - 0.05) S.push([e.cum[k], k]);
     S.push([u1, -1]);
     let pl = -1, pr = -1;
     for (const [u, kv] of S) {
-      const P = net.pointAt(e, u);
+      const P = e.fine ? fineAt(e, u) : net.pointAt(e, u);
       let nx = -P.tz, nz = P.tx;
       if (kv >= 0) { nx = e.nx[kv]; nz = e.nz[kv]; }
       // 坡道的法线：横向 × 切向
-      const k = P.k, sl = e.cum[k + 1] - e.cum[k] || 1, ty = (e.pts[k + 1][1] - e.pts[k][1]) / sl;
+      const k = P.k, ty = e.fine ? P.ty : (e.pts[k + 1][1] - e.pts[k][1]) / (e.cum[k + 1] - e.cum[k] || 1);
       let gx = -nz * ty, gy = nz * P.tx - nx * P.tz, gz = nx * ty;
       const gl = Math.hypot(gx, gy, gz) || 1;
       gx /= gl; gy /= gl; gz /= gl;
@@ -94,19 +86,22 @@ export function buildRoadMeshes(scene, net) {
 
   // ---- 路口铺面：各条路在路口外沿的两个角、在节点处的两个角，取凸包 ----
   const PAD = [6, 0, 0, 0], PR = [0, 100, 100, 100];
+  // 山上的路口：几条路的坡度不一样，铺面切细了按 hillroad.js 算好的高度起伏
+  const hillPad = (B, pad) => {
+    const h = pad.h, put = (x, z) => { const a = (pad.y(x + 0.4, z) - pad.y(x - 0.4, z)) / 0.8, b = (pad.y(x, z + 0.4) - pad.y(x, z - 0.4)) / 0.8, l = Math.hypot(a, 1, b); return B.v(x, pad.y(x, z) + LIFT, z, -a / l, 1 / l, -b / l, PR, PAD); };
+    let cx = 0, cz = 0; for (const q of h) { cx += q[0] / h.length; cz += q[1] / h.length; }
+    for (let i = 0; i < h.length; i++) {
+      const p = h[i], q = h[(i + 1) % h.length], n = Math.max(1, Math.ceil(Math.max(Math.hypot(p[0] - cx, p[1] - cz), Math.hypot(q[0] - cx, q[1] - cz), Math.hypot(p[0] - q[0], p[1] - q[1])) / 1.3)), row = [];
+      for (let a = 0; a <= n; a++) { row.push([]); for (let b = 0; b <= a; b++) { const u = a / n, v = a ? b / a : 0; row[a].push(put(cx + ((p[0] + (q[0] - p[0]) * v) - cx) * u, cz + ((p[1] + (q[1] - p[1]) * v) - cz) * u)); } }
+      for (let a = 0; a < n; a++) for (let b = 0; b <= a; b++) { B.tri(row[a][b], row[a + 1][b], row[a + 1][b + 1]); if (b < a) B.tri(row[a][b], row[a + 1][b + 1], row[a][b + 1]); }
+    }
+  };
   for (const nd of net.nodes) {
     if (!nd.junc) continue;
-    const pts = [];
-    for (const id of nd.edges) {
-      const e = net.edges[id], atA = e.a === nd.id, r = atA ? e.ra : e.rb;
-      for (const u of atA ? [0, r] : [e.len, e.len - r]) {
-        const P = net.pointAt(e, u);
-        for (const s of [-1, 1]) pts.push([P.x - P.tz * e.hw * s, P.z + P.tx * e.hw * s]);
-      }
-    }
-    const h = hull(pts);
+    const h = hull(corners(net, nd));
     if (h.length < 3) continue;
     const B = at(nd.x, nd.z), i0 = B.n;
+    if (PADS.has(nd.id)) { hillPad(B, PADS.get(nd.id)); continue; }
     for (const q of h) B.v(q[0], nd.y + LIFT, q[1], 0, 1, 0, PR, PAD);
     for (let k = 1; k < h.length - 1; k++) B.tri(i0, i0 + k, i0 + k + 1);
   }

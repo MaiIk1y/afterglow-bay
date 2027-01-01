@@ -1,6 +1,7 @@
 // 北部山区：别墅（平台、泳池、露台、车道）、山顶天文台、电视塔、望海台、山林和石头。
 // layoutHills 只算数据（固定种子，不影响城里的随机数），最后把地形烘焙好；buildHills 建网格。
 import { bakeTerrain, terrainH, naturalH, terrainSlope, terrainGeometries, TCELL } from './terrain.js';
+import { settleRoads, banks } from './hillroad.js';
 import { BOUNDS } from './const.js';
 import { CITY } from './city.js';
 import { mulberry32 } from './util.js';
@@ -181,7 +182,7 @@ export function layoutHills(L, net, col) {
       if (e < b) break;
     }
   }
-  bakeTerrain(roads, plats);
+  bakeTerrain(roads, plats); settleRoads(net);
 
   // ---- 别墅：碰撞盒、能走上去的地面、地图上的轮廓、车道、步道、草坪、玻璃栏板 ----
   for (const v of H.villas) {
@@ -382,6 +383,11 @@ export function buildHills(scene, L) {
     m.receiveShadow = true;
     scene.add(m);
     CHUNKS.push(m);
+  }
+  // 路边接回地形的草坡
+  {
+    const P = [], I = []; banks(L.net, (x, y, z) => P.push(x, y, z) / 3 - 1, (a, b, c) => { const n = (P[b * 3 + 2] - P[a * 3 + 2]) * (P[c * 3] - P[a * 3]) - (P[b * 3] - P[a * 3]) * (P[c * 3 + 2] - P[a * 3 + 2]); if (n >= 0) I.push(a, b, c); else I.push(a, c, b); });
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals(); const m = new T.Mesh(g, tm); m.receiveShadow = true; m.name = 'road-banks'; scene.add(m);
   }
   // 别墅院子的草坪、碎石地、车道和步道；望海台的木平台
   for (const [list, mat] of [[H.lawns, grassMat(true)], [H.slabs, padMat()]]) {
