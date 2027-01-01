@@ -18,6 +18,7 @@ import { Story, CHAPTERS } from './story.js';
 import { Input } from './input.js';
 import { HUD } from './hud.js';
 import { Missions } from './missions.js';
+import { JOBS } from './jobs.js';
 import { Nav } from './nav.js';
 import { Player, CamRig, ejectChar } from './player.js';
 import { clamp, lerp, damp, smoothstep, d2, dist, rand, pick, fmtMoney } from './util.js';
@@ -94,12 +95,12 @@ const KF = [
 
 function defaultSave() {
   return {
-    money: 500, done: {}, best: {}, ach: {}, quality: null, damage: 'normal',
+    money: 500, done: {}, best: {}, ach: {}, medal: {}, met: {}, perk: {}, quality: null, damage: 'normal',
     vol: Object.assign({}, VOL_DEFAULT), weather: 'auto', sens: 1, radio: 0,
     story: { ch: 1 }, garage: { owned: false, slots: [null, null, null], lot: [] }, prop: newProp(), weapons: newWeapons(), bag: newBag(),
   };
 }
-const SAVE_KEYS = ['money', 'done', 'best', 'ach', 'quality', 'damage', 'vol', 'weather', 'sens', 'radio', 'story', 'garage', 'prop', 'weapons', 'bag'];
+const SAVE_KEYS = ['money', 'done', 'best', 'ach', 'medal', 'met', 'perk', 'quality', 'damage', 'vol', 'weather', 'sens', 'radio', 'story', 'garage', 'prop', 'weapons', 'bag'];
 const okSlot = o => (o && typeof o === 'object' && VT[o.type] && Number.isFinite(o.paint) && Number.isFinite(o.hp)
   ? { type: o.type, paint: o.paint, hp: clamp(o.hp, 1, VT[o.type].hp) } : null);
 function loadSave() {
@@ -109,6 +110,7 @@ function loadSave() {
     if (raw && typeof raw === 'object') {
       if (Number.isFinite(raw.money)) s.money = Math.max(0, raw.money);
       for (const k of ['done', 'best', 'ach']) if (raw[k] && typeof raw[k] === 'object') s[k] = raw[k];
+      for (const k of ['medal', 'met', 'perk']) if (raw[k] && typeof raw[k] === 'object') for (const q in raw[k]) { const v = +raw[k][q]; if (v > 0 && v <= 3) s[k][q] = Math.floor(v); }      // 支线：奖牌、认识了谁、全金牌的奖励
       if (raw.quality === 'high' || raw.quality === 'low') s.quality = raw.quality;
       if (raw.damage === 'low' || raw.damage === 'normal') s.damage = raw.damage;
       if (raw.vol && typeof raw.vol === 'object') { for (const k in VOL_DEFAULT) if (Number.isFinite(raw.vol[k])) s.vol[k] = clamp(raw.vol[k], 0, 1); }
@@ -250,7 +252,7 @@ function boot(hot) {
     car.kind = 'parked';
     G.cars.push(car);
   }
-  G.missions = new Missions(G);
+  G.missions = new Missions(G, JOBS);
   G.nav = new Nav(G);
   G.hud = new HUD(G);
   G.story = new Story(G);
@@ -790,6 +792,7 @@ function boot(hot) {
       areaT -= dt;
       if (areaT <= 0) { areaT = 0.5; G.hud.area(onFreeway(p.x, p.z, p.y) ? '晚霞快速路' : districtAt(p.x, p.z)); }
     }
+    if (G.state === 'play') G.missions.again(ctl);
     G.weather.update(dt);
     G.wetGrip = 1 - 0.22 * G.weather.wet;
     G.ramCool -= dt;
@@ -1060,7 +1063,7 @@ function boot(hot) {
     const keep = {};
     for (const k of ['quality', 'damage', 'vol', 'weather', 'sens', 'radio']) keep[k] = G.save[k];
     Object.assign(G.save, defaultSave(), keep);
-    G.arms.S = G.save.weapons; G.arms.select('fist');
+    G.arms.S = G.save.weapons; G.arms.select('fist'); G.hud.result(null); G.missions.redo = null;
     G.shop.hide(); dress(); G.radio.unlock({});
     G.missions.cancel();
     G.nav.waypoint = null;

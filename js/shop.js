@@ -8,6 +8,7 @@ const $ = id => document.getElementById(id), { sin, cos, atan2, hypot, PI, max, 
 const hex = c => '#' + c.toString(16).padStart(6, '0');
 export const money = n => '$' + Math.round(n).toLocaleString('en-US');
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const KEYS = '↑ ↓ 挑　← → 换颜色、换页　E 买　F 离开';
 const BUFF_CN = { fast: '跑得快', regen: '回血快', tough: '抗打', steady: '手稳', drunk: '头晕' };
 const THANKS = ['给我的？太好看了！', '哇，谢谢你！', '今天真是个好日子。', '我要插到最好看的瓶子里。', '好久没人送我花了……', '你人真好！'];
 
@@ -33,9 +34,9 @@ export class Shop {
   show(src) {
     const G = this.G;
     if (this.src) this.hide();
-    this.src = src; G.busy = true; this.turn = 0; this.yaw0 = null; this.rep = 0;
+    this.src = src; this.fresh = true; G.busy = true; this.turn = 0; this.yaw0 = null; this.rep = 0;
     this.look0 = Object.assign({}, G.player.look);
-    $('shName').textContent = src.title; $('shSub').textContent = src.sub || '';
+    $('shName').textContent = src.title; $('shSub').textContent = src.sub || ''; $('shKeys').textContent = src.keys || KEYS; this.box.classList.toggle('job', !!src.job);
     this.box.style.setProperty('--sb', hex(src.bg)); this.box.style.setProperty('--sf', hex(src.fg));
     this.load(); const at = src.at && this.all.find(q => q.id === src.at); this.tab = (at && at.tab) || this.tabs[0] || ''; this.i = 0; this.v = 0;
     this.box.classList.add('show'); document.body.classList.add('shopping');
@@ -102,6 +103,7 @@ export class Shop {
       const b = el('button', 'it'), p = priceOf(G, it), have = it.have ? it.have(G) : '', free = it.free && it.free(G);
       b.dataset.i = i; if (i === this.i) b.classList.add('on');
       if (it.icon && G.arms.hud.icons[it.icon]) { const im = el('img'); im.src = G.arms.hud.icons[it.icon]; im.alt = ''; b.append(im); b.classList.add('ic'); }
+      else if (it.md !== undefined) { b.append(el('i', `md m${max(0, it.md)}`)); b.classList.add('dt'); if (it.md < 0) b.classList.add('lock'); }
       else if (it.dot !== undefined) { const d = el('i'); d.style.background = hex(it.dot); b.append(d); b.classList.add('dt'); }
       const n = el('span', 'n', it.n); if (have) n.append(el('small', '', have));
       const c = el('b', p > cash ? 'no' : '', it.tag ? it.tag(G) : free ? '' : p ? money(p) : '免费');
@@ -151,6 +153,7 @@ export class Shop {
     const G = this.G, s = this.src;
     if (G.state !== 'play' || G.clock - G.lastHurt < 0.3 || G.playerCar || (s.room && G.rooms.cur !== s.room) || (s.clerk && (s.clerk.slain || s.clerk.fear > 0))) { this.hide(); return; }
     if (G.wanted >= 1 && G.policeSeen) { this.hide(); G.hud.toast('警察来了！', 'warn'); return; }
+    if (this.fresh) { this.fresh = false; this.camera(dt, st); return; }      // 打开面板的那一下按键不算
     // 上下左右：按住会连续动
     let dy = (st.nd ? 1 : 0) - (st.nu ? 1 : 0), dx = (st.nr ? 1 : 0) - (st.nl ? 1 : 0);
     const h = Math.abs(st.my) > 0.6 ? -Math.sign(st.my) : 0;

@@ -376,7 +376,9 @@ export class Phone {
   }
   v_task() {
     const G = this.G, M = G.missions, A = M.active, mk = G.story.marker(), g = M.giver;
-    const list = A ? '' : `<h3>接活</h3><ul>${M.givers.filter(q => !mk || mk.giver !== q.id).map(q => [this.dist(q.x, q.z), q]).sort((a, b) => a[0] - b[0]).map(([, q]) => `<li><i style="background:${hex(q.color)}"></i><div><b>${q.name.includes(INFO[q.id].title) ? q.name : `${q.name}，${INFO[q.id].title}`}</b><small>${INFO[q.id].brief}</small></div><button data-a="gps ${q.x.toFixed(1)} ${q.z.toFixed(1)}">${this.far(q.x, q.z)}</button></li>`).join('')}</ul>`;
+    // 战绩：有关卡的画奖牌，没关卡的写做过几次
+    const rec = q => { const J = M.jobs[q.id], n = G.save.done[q.id] || 0; return J && J.levels ? [`<span class="mds">${J.levels.map(L => `<i class="m${G.save.medal[L.id] || 0}" title="${L.n}"></i>`).join('')}</span>`, ''] : ['', n ? `　<span class="nb">做过 ${n} 次</span>` : '']; };
+    const list = A ? '' : `<h3>接活</h3><ul>${M.givers.filter(q => !mk || mk.giver !== q.id).map(q => [this.dist(q.x, q.z), q, rec(q)]).sort((a, b) => a[0] - b[0]).map(([, q, r]) => `<li><i style="background:${hex(q.color)}"></i><div><b>${q.name.includes(INFO[q.id].title) ? q.name : `${q.name}，${INFO[q.id].title}`}${r[0]}</b><small>${INFO[q.id].brief}${r[1]}</small></div><button data-a="gps ${q.x.toFixed(1)} ${q.z.toFixed(1)}">${this.far(q.x, q.z)}</button></li>`).join('')}</ul>`;
     return `${this.bar('任务')}<div class="p-b s-task">${A ? `<section><small>正在做</small><h2>${g && INFO[g.id] ? INFO[g.id].title : '主线'}</h2><p>${A.text || ''}</p><button class="p-btn alt${this.arm === 'quit' ? ' arm' : ''}" data-a="quit">${this.arm === 'quit' ? '再按一次，不做了' : '不做这一单了'}</button></section>` : mk ? `<section><small>主线第 ${mk.n} 章</small><h2>${mk.title}</h2><p>${G.story.status().split('· ').pop()}，离你 ${this.far(mk.x, mk.z)}</p><button class="p-btn" data-a="gps ${mk.x.toFixed(1)} ${mk.z.toFixed(1)}">导航过去</button></section>` : `<section><small>主线</small><h2>${G.story.done ? '旧港保住了' : '等一会儿'}</h2><p>${G.story.done ? '两幕十二章全部完成。潮爷下落不明，码头上的渔船又都出海了。' : '过一会儿会有人找你。'}</p></section>`}${list}</div>`;
   }
   v_ach() {

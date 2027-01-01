@@ -799,6 +799,22 @@ lampK = 1.6;`, {}, { post: sh => {
   } });
 }
 
+// 踩实的泥地、碎石地：rects 是 [x0, z0, x1, z1, 圆角]，边上参差不齐地和草地混在一起
+export function dirtMat(rects, key) {
+  const f = v => v.toFixed(3);
+  return patched('dirt-' + key, `
+vec2 p = vWP.xz; float d = 1e3; vec2 q_;
+${rects.map(([a, b, c, e, r = 1]) => `q_ = abs(p - vec2(${f((a + c) / 2)}, ${f((b + e) / 2)})) - vec2(${f((c - a) / 2 - r)}, ${f((e - b) / 2 - r)}); d = min(d, length(max(q_, 0.0)) + min(max(q_.x, q_.y), 0.0) - ${f(r)});`).join('\n')}
+float fd = 1.0 - smoothstep(35.0, 120.0, distance(vWP, uCam)), e_ = d + (fbm(p * 0.6) - 0.5) * 2.2 + (vn(p * 3.7) - 0.5) * 0.7;
+vec2 pr = mat2(0.8, -0.6, 0.6, 0.8) * p; vec3 c_ = mix(vec3(0.118, 0.086, 0.052), vec3(0.205, 0.156, 0.10), fbmR(pr * 0.27 + 7.0));
+c_ *= 0.84 + 0.30 * fbmR(pr * 1.9); c_ *= 1.0 + (vn(pr * 9.0 + 1.5 * vn(p * 5.0)) - 0.5) * 0.38 * (1.0 - smoothstep(14.0, 46.0, distance(vWP, uCam)));
+c_ *= 1.0 - 0.20 * smoothstep(0.50, 0.70, fbmR(p * vec2(0.22, 0.9) + 3.0));
+vec2 pp = mat2(0.8, -0.6, 0.6, 0.8) * p * 5.3 + 1.3 * vec2(vn(p * 1.7), vn(p * 1.7 + 9.0)), g_ = floor(pp), o_ = fract(pp) - 0.5; float h_ = h21(g_), s_ = step(0.80, h_) * (1.0 - smoothstep(0.05, 0.10 + 0.16 * fract(h_ * 51.0), length(o_ + 0.62 * (vec2(fract(h_ * 171.0), fract(h_ * 293.0)) - 0.5))));
+c_ = mix(c_, vec3(0.27, 0.25, 0.215) * (0.5 + 0.8 * fract(h_ * 91.0)), s_ * 0.8 * (1.0 - smoothstep(10.0, 38.0, distance(vWP, uCam))));
+c_ *= 1.0 - 0.45 * uWet;
+diffuseColor = vec4(c_, 1.0 - smoothstep(-0.9, 0.25, e_)); rough_ = mix(0.97, 0.6, uWet);`, { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+}
+
 // 顶点色 + 自发光属性（车灯、霓虹）的通用材质；顶点色已经是线性值
 export function vcMat(key = 'vc', params = {}) {
   const m = new T.MeshStandardMaterial(Object.assign({ vertexColors: true, roughness: 0.75, metalness: 0 }, params));

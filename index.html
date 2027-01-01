@@ -87,6 +87,46 @@ body:not(.playing) #hud{opacity:0}
 #banner.show{opacity:1;animation:pop .5s}
 #bTitle{font:400 clamp(44px,8vw,74px)/1.05 var(--disp);color:var(--bc);text-shadow:0 3px 0 rgba(0,0,0,.5),0 0 28px rgba(0,0,0,.4)}
 #bSub{font-weight:700;font-size:17px;margin-top:8px;text-shadow:0 2px 8px rgba(0,0,0,.75)}
+/* 支线的记分牌、成绩卡 */
+#score{position:absolute;left:50%;top:var(--st);transform:translateX(-50%);width:min(340px,36vw);background:var(--pill);border-radius:14px;padding:8px 16px 12px}
+#score[hidden]{display:none}
+#score .r{display:grid;grid-template-columns:1fr auto 1fr;align-items:baseline;gap:12px;font-weight:700;font-size:14px}
+#scL{opacity:.8}
+#scR{text-align:right;opacity:.9}
+#scN{font:700 42px/1 var(--num)}
+#scN.up{animation:scup .28s}
+#scN.dn{animation:scdn .4s}
+@keyframes scup{40%{transform:scale(1.18);color:var(--sun)}}
+@keyframes scdn{30%{transform:translateX(-5px);color:#ff8f73}60%{transform:translateX(5px);color:#ff8f73}}
+#scB{position:relative;height:6px;border-radius:3px;background:rgba(255,246,234,.2);margin:9px 6px 3px}
+#scB[hidden]{display:none}
+#scB i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:var(--sun);width:0;transition:width .2s}
+#scB u{position:absolute;top:50%;width:16px;height:16px;border-radius:50%;transform:translate(-50%,-50%);background:#3c4a52;box-shadow:0 0 0 2px #10202b;transition:background .2s}
+#scB u.on{background:radial-gradient(circle at 35% 30%,#fff 0,var(--mc) 55%)}
+#scC{position:absolute;left:50%;top:calc(100% + 8px);transform:translateX(-50%);white-space:nowrap;font-weight:900;font-size:19px;color:var(--sun);text-shadow:0 2px 0 rgba(0,0,0,.55),0 0 12px rgba(0,0,0,.45)}
+#scC.bad{color:#ff8f73}
+#result{position:absolute;left:50%;top:13%;transform:translate(-50%,-14px);width:min(92vw,440px);background:var(--paper);color:var(--ink);border-radius:20px;padding:20px 24px 18px;box-shadow:0 22px 60px rgba(0,0,0,.5);opacity:0;visibility:hidden;transition:opacity .3s,transform .3s,visibility .3s}
+#result.show{opacity:1;visibility:visible;transform:translate(-50%,0)}
+#result header{display:grid;grid-template-columns:auto 1fr;gap:4px 18px;align-items:center}
+#result.nm header{grid-template-columns:1fr}
+#result svg{width:78px;height:96px;grid-row:1/3}
+#result.nm svg{display:none}
+#rsT{font:400 36px/1.1 var(--disp);align-self:end}
+#rsS{font-weight:700;font-size:15px;align-self:start;color:#3c5560}
+#result.fail #rsT{color:#b23a1e}
+#rsR{display:grid;grid-template-columns:1fr auto;gap:5px 18px;margin:14px 0 0;padding-top:12px;border-top:1.5px solid rgba(20,35,43,.14);font-size:15px}
+#rsR dt{margin:0}
+#rsR dd{margin:0;font:600 18px/1.25 var(--num);text-align:right}
+#rsP{display:flex;justify-content:space-between;align-items:baseline;margin-top:10px;font-weight:700}
+#rsP[hidden]{display:none}
+#rsP b{font:700 30px/1 var(--num);color:#0d6656}
+.mds{display:inline-flex;gap:4px;vertical-align:-1px;margin-left:8px}
+.s-task li .mds{display:flex;margin:4px 0 3px}.s-task li small{display:block}.s-task li .nb{white-space:nowrap}
+.mds i,.it .md{width:12px;height:12px;border-radius:50%;background:rgba(127,140,148,.35);display:inline-block}
+.mds i.m1,.it .md.m1{background:radial-gradient(circle at 35% 30%,#ffe2c4 0,#c9854d 60%)}
+.mds i.m2,.it .md.m2{background:radial-gradient(circle at 35% 30%,#fff 0,#a9b6be 65%)}
+.mds i.m3,.it .md.m3{background:radial-gradient(circle at 35% 30%,#fff6d0 0,#eab02a 60%)}
+body.shopping #score,body.shopping #result{display:none}
 #prompt{position:absolute;left:50%;bottom:24%;transform:translateX(-50%);max-width:min(90vw,560px);text-align:center;padding:10px 18px;border-radius:999px;background:var(--pill);font-weight:700;font-size:15px;opacity:0;transition:opacity .2s}
 #prompt.show{opacity:1}
 #hurt{position:fixed;inset:0;pointer-events:none;z-index:6;opacity:0;background:radial-gradient(ellipse at center,transparent 50%,rgba(210,24,18,.6) 100%)}
@@ -307,6 +347,8 @@ input[type=range]:focus-visible{outline:3px solid var(--sun);outline-offset:2px;
 #shFoot #shBuy{background:var(--coral);color:var(--ink);min-width:128px}
 #shFoot #shBuy:disabled{background:rgba(20,35,43,.08);color:rgba(20,35,43,.55);cursor:default}
 #shKeys{padding:0 20px 13px;font-size:12px;opacity:.6;flex:none}
+#shop.job #shFoot>span{visibility:hidden}
+.it.lock{opacity:.5}
 body.shopping #tl{left:calc(var(--sl) + min(410px,46vw) + 16px);width:min(320px,34vw)}
 body.shopping #bl,body.shopping #prompt,body.shopping #gun{opacity:0!important}
 /* 旁人随口说的话、吃喝的效果 */
@@ -615,6 +657,8 @@ body.phoning #gun{opacity:0!important}
   <div id="hitm"></div>
   <canvas id="wheel"></canvas>
   <div id="banner"><div id="bTitle"></div><div id="bSub"></div></div>
+  <div id="score" hidden><div class="r"><span id="scL"></span><b id="scN"></b><span id="scR"></span></div><div id="scB"><i></i><u style="--mc:#c9854d"></u><u style="--mc:#cdd6dc"></u><u style="--mc:#ffcf4a"></u></div><div id="scC"></div></div>
+  <div id="result" role="status"><header><svg viewBox="0 0 78 96" aria-hidden="true"><path d="M17 0h16l10 34-15 6z" fill="#e0603f"/><path d="M61 0H45L35 34l15 6z" fill="#1aa6b7"/><circle cx="39" cy="62" r="32" class="rm0"/><circle cx="39" cy="62" r="26" class="rm1"/><path d="M39 43l5.6 12 13 1.6-9.6 9 2.5 13L39 72.200l-11.500 6.400 2.500-13-9.600-9 13-1.600z" class="rm2"/></svg><b id="rsT"></b><span id="rsS"></span></header><dl id="rsR"></dl><div id="rsP"><span>入账</span><b></b></div></div>
   <div id="prompt"></div>
   <div id="sub"><b id="subW"></b><span id="subT"></span></div>
   <div id="say"><b id="sayWho"></b><span id="sayText"></span><small id="sayHint"></small></div>

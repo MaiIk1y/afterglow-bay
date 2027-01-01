@@ -108,6 +108,7 @@ export class Arsenal {
     this.cam = { aim: 0, fov: 48, dist: 2.1, side: 0.68, scope: 0, kick: 0, kickY: 0 };
     this.pt = { x: 0, y: 0, z: 0, d: 50, what: '', ch: null };
     this.props = [];      // 任务里能打坏的东西（货堆）
+    this.marks = [];      // 自己判断打没打中的东西（靶子、飞碟）：ray(ox, oy, oz, dx, dy, dz, H) 更近就改 H，hit(H, dmg, w) 被打中
     this.nades = []; this.rockets = []; this.drops = []; this.gunT = 0; this.noiseT = 0; this.wheel = false; this.inCar = false; this.dirs = [];
     const ch = G.player; this.cur = WEAPONS[this.S.cur] && (this.S.cur === 'fist' || this.S.own[this.S.cur]) ? this.S.cur : 'fist';
     ch.wp = this.cur === 'fist' ? null : WEAPONS[this.cur]; ch.aimH = ch.h; ch.aimP = 0;
@@ -136,6 +137,16 @@ export class Arsenal {
     if (isNew && !quiet) this.G.hud.toast(`拿到了${w.cn}`);
     this.G.persist();
     return isNew || o.a > a0;
+  }
+  // 借来的枪（靶场、押运）：自己的先收着，还回去以后原样拿回来；借的时候只有借来的能用，也不会存进存档
+  lend(L, first) {
+    const S = this.S === this.lent ? this.mine : this.S; this.mine = S; this.lent = { cur: 'fist', own: {}, armor: S.armor };
+    for (const [id, a] of L) this.lent.own[id] = { m: WEAPONS[id].mag || 0, a };
+    this.S = this.lent; this.cur = 'fist'; this.back = null; this.autoRel = 0; this.select(first || L[0][0]);
+  }
+  giveBack() {
+    const L = this.lent, S = this.mine; if (!L) return; this.lent = this.mine = null; if (this.S !== L) return;
+    S.armor = L.armor; this.S = S; this.cur = 'fist'; this.back = null; this.autoRel = 0; this.rel = 0; const ch = this.G.player; ch.rel = ch.relN = 0; ch.wp = null; const id = S.cur; S.cur = 'fist'; if (id !== 'fist') this.select(id); else this.sw = 0.0001;
   }
   setArmor(v) { this.S.armor = clamp(v, 0, 100); this.G.persist(); }
 
@@ -266,6 +277,7 @@ export class Arsenal {
       this.carHit(c, ox, oy, oz, dx, dy, dz, H);
     }
     if (G.boats) for (const b of G.boats) if (b.rayHit && b !== o.car) b.rayHit(ox, oy, oz, dx, dy, dz, H);
+    for (const q of this.marks) q.ray(ox, oy, oz, dx, dy, dz, H);
     const pad = o.fat ? 0.03 : o.by === 'player' ? 0.05 : 0;
     for (const ch of G.chars) {
       if (ch === o.skip || !ch.visible || ch.state === 'seated' || (ch.slot < 0 && ch !== G.player)) continue;
@@ -349,7 +361,7 @@ export class Arsenal {
   // 现在的散布（度）
   spread() {
     const G = this.G, ch = G.player, w = this.w, k = this.aimKey ? 1 : 0, v = Math.min(1, ch.speed / 4);
-    const b = G.save.bag, sk = (b.sk.aim ? 0.82 : 1) * (b.gear.lens ? 0.88 : 1) * (G.buff.steady > 0 ? 0.7 : 1);      // 书、镜片、眼药水
+    const b = G.save.bag, sk = (b.sk.aim ? 0.82 : 1) * (G.save.perk.aim ? 0.85 : 1) * (b.gear.lens ? 0.88 : 1) * (G.buff.steady > 0 ? 0.7 : 1);      // 书、镜片、眼药水
     return ((w.spA || 0) * k + (w.spH || 0) * (1 - k) + this.bloom * (k ? 0.55 : 1) + v * (k ? 0.5 : 1.0) * (w.scope && k ? 0.3 : 1) + (ch.grounded ? 0 : 2) + (this.dv ? 0.45 + Math.min(1.3, G.playerCar.speed * 0.035) : 0)) * sk;
   }
   // 子弹落点：弹孔、碎屑、伤害。返回 1 打中人、2 爆头、3 打死
@@ -381,6 +393,7 @@ export class Arsenal {
       return 0;
     }
     if (h.what === 'boat') { if (near) { fx.sparks(x, y, z, 4, 3.5); this.snd.impact('metal', x, y, z); } if (h.boat && h.boat.damage) h.boat.damage(dmg * 0.4, G); return 0; }
+    if (h.what === 'mark') return by === 'player' ? h.mark.hit(h, dmg, w) || 0 : 0;
     if (h.what === 'shark') { this.snd.impact('flesh', x, y, z); if (G.shark.hit) G.shark.hit(dmg); return 1; }
     if (h.what === 'char') {
       if (near) { this.snd.impact('flesh', x, y, z); for (let i = 0; i < 4; i++) fx.soft.emit(x, y, z, -dx * rand(0.2, 1) + rand(-0.4, 0.4), rand(-0.1, 0.6), -dz * rand(0.2, 1) + rand(-0.4, 0.4), rand(0.25, 0.45), 0.06, 0.30, 0.42, 0.10, 0.09, 0.5, 1.5, 3); }

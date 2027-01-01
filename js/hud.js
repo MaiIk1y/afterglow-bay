@@ -216,6 +216,31 @@ export class HUD {
     b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
     this.bannerT = dur;
   }
+  // ---------- 支线：记分牌、成绩卡 ----------
+  // l 左边的字、n 分数、r 右边的字、need 三块奖牌的分数线、c 下面一行（连击），bad 表示那行是坏消息
+  score(o) {
+    this.set('score', 'scOn', !!o, (e, v) => (e.hidden = !v)); if (!o) { this.scN = undefined; return; }
+    const n = o.n, N = o.need, t = typeof n === 'number' ? String(Math.round(n)) : n;
+    this.set('scL', 'scL', o.l || '', (e, v) => (e.textContent = v)); this.set('scR', 'scR', o.r || '', (e, v) => (e.textContent = v));
+    this.set('scC', 'scC', o.c || '', (e, v) => (e.textContent = v)); this.set('scC', 'scCb', !!o.bad, (e, v) => e.classList.toggle('bad', v));
+    this.set('scN', 'scN', t, (e, v) => { e.textContent = v; if (typeof n === 'number' && this.scN !== undefined && Math.abs(n - this.scN) >= 1 && !o.calm) { e.classList.remove('up', 'dn'); void e.offsetWidth; e.classList.add(n > this.scN ? 'up' : 'dn'); } });
+    if (typeof n === 'number') this.scN = n;
+    this.set('scB', 'scBh', !N, (e, v) => (e.hidden = v)); if (!N) return;
+    const top = N[2] * 1.08, k = Math.max(0, Math.min(1, n / top)), m = n >= N[2] ? 3 : n >= N[1] ? 2 : n >= N[0] ? 1 : 0;
+    this.set('scB', 'scBn', N.join(), e => e.querySelectorAll('u').forEach((u, i) => (u.style.left = `${N[i] / top * 100}%`)));
+    this.set('scB', 'scBk', Math.round(k * 200), (e, v) => (e.firstElementChild.style.width = v / 2 + '%'));
+    this.set('scB', 'scBm', m, (e, v) => e.querySelectorAll('u').forEach((u, i) => u.classList.toggle('on', i < v)));
+  }
+  // 成绩卡：{ title, sub, medal 0–3, rows [[名目, 数]], pay, fail }；传 null 收起来
+  result(o) {
+    const e = $('result'); clearTimeout(this.rsT); if (!o) { e.classList.remove('show'); return; }
+    const C = [null, ['#a9673a', '#d29a68', '#f0c8a0'], ['#8f9ca5', '#c6d0d6', '#f4f8fa'], ['#c98a14', '#f2b92e', '#fff0b8']][o.medal || 0];
+    e.classList.toggle('nm', !C); e.classList.toggle('fail', !!o.fail); if (C) ['rm0', 'rm1', 'rm2'].forEach((k, i) => e.querySelector('.' + k).setAttribute('fill', C[i]));
+    $('rsT').textContent = o.title; $('rsS').textContent = o.sub || '';
+    $('rsR').replaceChildren(...(o.rows || []).flatMap(([a, b]) => { const t = document.createElement('dt'), d = document.createElement('dd'); t.textContent = a; d.textContent = b; return [t, d]; }));
+    $('rsP').hidden = !(o.pay > 0); $('rsP').lastElementChild.textContent = '+$' + Math.round(o.pay || 0).toLocaleString('en-US');
+    this.bannerT = 0; $('banner').classList.remove('show'); e.classList.add('show'); this.rsT = setTimeout(() => e.classList.remove('show'), 7600);
+  }
   // ---------- 对话字幕 ----------
   // lines：[[说话人, 内容], …]；整段说完后调用 done。正在说话时再来一段就排在后面
   say(lines, done) {
@@ -373,7 +398,7 @@ export class HUD {
     const gz = G.W.places.garage, lk = G.W.places.lockup;
     if (gz) dot(gz.x, gz.z, 4 * s, '#ffcf4a', G.wanted >= 1, '#10202b');
     if (lk) dot(lk.x, lk.z, 3.6 * s, G.save.garage && G.save.garage.owned ? LOCKUP : 'rgba(143,179,201,0.5)', false, '#10202b');
-    if (!M.active) for (const gv of M.givers) if (!mk || mk.giver !== gv.id) dot(gv.x, gv.z, 5 * s, hex(gv.color), true, '#10202b');
+    if (!M.active) { const L = M.givers.filter(gv => !mk || mk.giver !== gv.id).map(gv => [(gv.x - p.x) ** 2 + (gv.z - p.z) ** 2, gv]).sort((a, b) => a[0] - b[0]); L.forEach(([, gv], i) => dot(gv.x, gv.z, 5 * s, hex(gv.color), i < 4, '#10202b')); }
     if (mk) dot(mk.x, mk.z, 5.5 * s, GOLD, true, '#10202b');
     // 自己的家：绿色小房子
     if (G.estate) for (const h of G.estate.homes) if (G.estate.owns(h.id)) { const [sx, sy] = to(h.out.x, h.out.z); if (Math.hypot(sx - c, sy - c) < c - 7 * s) house(g, sx, sy, 5 * s, HOMEC); }

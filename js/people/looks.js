@@ -106,6 +106,14 @@ export const CAST = {
   boss: { outfit: 'm_suit', head: 'm6', skin: 0xe0ac86, hair: 0x120f0d, shirt: 0x2f3138, acc: 0xf0f0ec, pants: 0x2f3138, shoes: 0x1b1b1d, height: 1.0, build: 1.15 },
 };
 CAST.takedown = CAST.mei; CAST.lei = CAST.race;
+// 支线的联系人：靶场韩教练、山路阿弯、摩托艇阿豹、救生员阿澜、押运公司四姐、中介老魏、报社小舟
+CAST.range = { outfit: 'm_shirt', head: 'm4', hat: 'cap', hatC: 0x3d4a33, skin: 0xb87a56, hair: 0xb9b6ae, shirt: 0x5d6b45, pants: 0x4a4436, shoes: 0x2b211b, height: 0.99, build: 1.08 };
+CAST.drift = { female: true, outfit: 'f_jacket', head: 'f2', skin: 0xe0b592, hair: 0x1b1511, shirt: 0x1f2d3f, acc: 0xff8a3c, pants: 0x26272b, shoes: 0xeeeeea, height: 0.96 };
+CAST.regatta = { outfit: 'm_shorts', head: 'm3', skin: 0x8a5a3c, hair: 0x15100e, shirt: 0x18a0b8, accent: 0xffcf4a, pants: 0xd94f2b, shoes: 0xeeeeea, height: 1.02, build: 1.06 };
+CAST.rescue = { female: true, outfit: 'f_shorts', head: 'f6', hat: 'cap', hatC: 0xd8352a, skin: 0xb87e58, hair: 0x1b1410, shirt: 0xe8402f, accent: 0xf6efe0, pants: 0xd8352a, shoes: 0xf2f0ea, height: 0.96 };
+CAST.escort = { female: true, outfit: 'f_blouse', head: 'f3', skin: 0xd4a888, hair: 0x17110e, shirt: 0x24384f, pants: 0x1f2126, shoes: 0x1b1b1d, height: 0.98, build: 1.06 };
+CAST.bounty = { outfit: 'm_jacket', head: 'm2', hat: 'cap', hatC: 0x4b3a2a, skin: 0xc68a62, hair: 0x8c8a84, shirt: 0x6b4f33, acc: 0xd8cdb4, pants: 0x35322e, shoes: 0x2b211b, height: 0.98, build: 1.14 };
+CAST.photo = { outfit: 'm_hoodie', head: 'm5', skin: 0xe0ac86, hair: 0x2a1c14, shirt: 0xe3b23c, pants: 0x35506b, pat2: 'denim', shoes: 0xeeeeea, height: 0.98, build: 0.95 };
 // 第二幕：酒馆老板娘莺姐、渔船老大老张、走私的潮爷
 CAST.ying = { female: true, outfit: 'f_dress', head: 'f3', skin: 0xe2b793, hair: 0x17110e, shirt: 0x7a1f2e, shoes: 0x1b1b1d, height: 0.965 };
 CAST.zhang = { outfit: 'm_shirt', head: 'm1', hat: 'cap', hatC: 0x23384a, skin: 0xa9714c, hair: 0xb9b6ae, shirt: 0xc9c2ae, pat: 'stripe', accent: 0x23384a, pants: 0x3a4650, shoes: 0x2b211b, height: 0.96, build: 1.08 };

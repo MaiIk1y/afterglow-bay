@@ -143,8 +143,9 @@ export class Beam {
 }
 
 export class Missions {
-  constructor(G) {
-    this.G = G;
+  // jobs：新支线的登记表（jobs.js），键是联系人的 id
+  constructor(G, jobs = {}) {
+    this.G = G; this.jobs = jobs; this.late = []; this.redo = null;
     this.active = null;
     this.cool = 0;
     Object.assign(DOCK, G.W.places.dock);
@@ -168,14 +169,17 @@ export class Missions {
     this.beam.show(0, 0, 0, false);
     for (const b of this.smalls) b.show(0, 0, 0, false);
   }
+  later(t, fn) { this.late.push({ t, fn }); }
   update(dt) {
     const G = this.G, p = G.playerPos;
     this.cool -= dt;
+    for (let i = this.late.length - 1; i >= 0; i--) { const j = this.late[i]; if ((j.t -= dt) <= 0) { this.late.splice(i, 1); j.fn(); } }
+    if (this.redo && (this.active || (this.redo.t -= dt) <= 0 || G.state !== 'play')) this.redo = null;
     // 主线标记（白金色光柱）；落在某个联系人身上时，那人的普通任务先不接
     const mk = !this.active && G.story ? G.story.marker() : null;
     for (const g of this.givers) {
       const host = !!mk && mk.giver === g.id;
-      g.beam.show(g.x, 0.15, g.z, !this.active && !host, false);
+      g.beam.show(g.x, 0.15, g.z, !this.active && !host && !(G.shop && G.shop.open), false);
       const ch = g.char;
       ch.h = g.h;
       if (!this.active && d2(p.x, p.z, g.x, g.z) < 400) ch.h = Math.atan2(p.x - g.x, p.z - g.z);
@@ -185,7 +189,7 @@ export class Missions {
     this.storyBeam.show(mk ? mk.x : 0, mk && mk.y !== undefined ? mk.y : 0.15, mk ? mk.z : 0, !!mk && G.state !== 'title', !lo);
     if (!this.active) {
       this.hideBeams();
-      if (G.state !== 'play' || this.cool > 0 || G.hud.talking) return;
+      if (G.state !== 'play' || this.cool > 0 || G.hud.talking || G.busy) return;
       const r = G.playerCar ? 8.5 : 3.2, mr = mk && mk.foot ? (G.playerCar ? 0 : mk.foot) : r;
       if (mk && d2(p.x, p.z, mk.x, mk.z) < mr * mr) {
         G.prompt = `${G.touchHint('E')}主线 · 第 ${mk.n} 章「${mk.title}」`;
@@ -222,32 +226,53 @@ export class Missions {
     }
     for (; k < this.smalls.length; k++) this.smalls[k].show(0, 0, 0, false);
   }
+  // 刚做完（或者没做成）的新支线：过一会儿之内按 E 可以原样再来一次。别的东西都没占用 E 的时候才提示
+  again(inp) {
+    const G = this.G, r = this.redo; if (!r || G.prompt || G.claimed || G.busy || this.cool > 1.6 || G.hud.talking) return;
+    G.prompt = `${G.touchHint('E')}再来一次：${r.L ? r.L.n : INFO[r.g.id].title}`; G.claimed = true;
+    if (inp.action) { this.redo = null; this.begin(r.g, r.L); }
+  }
+  // 新支线：先看条件够不够，有好几关的先选一关
   start(g) {
-    const G = this.G;
-    const K = { courier: Courier, ride: Ride, race: Race, heist: Heist, takedown: Takedown, food: Food }[g.id];
+    const G = this.G, J = this.jobs[g.id];
+    if (J) {
+      const no = J.no && J.no(G); if (no) { G.hud.sub(no, g.who || g.name.split(' · ').pop()); G.sfx.talk(); this.cool = 2; return; }
+      const go = () => (J.levels ? J.choose(this, g, J) : this.begin(g, null));
+      if (J.hello && !G.save.met[g.id]) { G.save.met[g.id] = 1; G.hud.say(J.hello, go); } else go();
+      return;
+    }
+    this.begin(g, null);
+  }
+  begin(g, L) {
+    const G = this.G, J = this.jobs[g.id];
+    const K = J ? J.K : { courier: Courier, ride: Ride, race: Race, heist: Heist, takedown: Takedown, food: Food }[g.id];
     if (g.id === 'race' && (!G.playerCar || G.playerCar.isBoat)) { G.hud.toast('小雷：开着车来找我！', 'warn'); this.cool = 2; return; }
     if (g.id === 'takedown' && (!G.playerCar || G.playerCar.isBoat)) { G.hud.toast('阿梅：你得开辆车来，才追得上他。', 'warn'); this.cool = 2; return; }
-    this.giver = g;
-    this.active = new K(this, g);
-    if (this.active.bad) { this.active = null; G.hud.toast('现在附近没法开始，换个地方再试', 'warn'); this.cool = 2; return; }
-    G.hud.banner(INFO[g.id].title, INFO[g.id].brief, '#' + g.color.toString(16).padStart(6, '0'), 3.2);
+    this.giver = g; this.redo = null; G.hud.result(null);
+    this.active = new K(this, g, L); this.active.L = L || null;
+    if (this.active.bad) { const why = this.active.bad; this.active = null; G.hud.toast(typeof why === 'string' ? why : '现在附近没法开始，换个地方再试', 'warn'); this.cool = 2; return; }
+    G.hud.banner(L ? L.n : INFO[g.id].title, L ? L.d : INFO[g.id].brief, '#' + g.color.toString(16).padStart(6, '0'), 3.2);
     G.sfx.blip();
   }
-  win(reward, msg) {
-    const G = this.G, id = this.giver.id;
+  // card：成绩卡（新支线用）；没有就是一条横幅
+  win(reward, msg, card) {
+    const G = this.G, id = this.giver.id, L = this.active && this.active.L;
     this.cleanup();
     if (id === 'story') { G.story.complete(reward, msg); this.cool = 4; return; }
     G.save.done[id] = (G.save.done[id] || 0) + 1;
     G.addMoney(reward);
-    G.hud.banner('任务完成', `${msg}  +$${reward.toLocaleString('en-US')}`, '#ffcf4a', 3.6);
+    if (card) { card.pay = reward; G.hud.result(card); this.redo = { g: this.giver, L, t: 14 }; }
+    else G.hud.banner('任务完成', `${msg}  +$${reward.toLocaleString('en-US')}`, '#ffcf4a', 3.6);
     G.sfx.win();
     G.achieve('first_job');
     G.persist();
     this.cool = 3;
   }
-  fail(msg) {
-    const G = this.G, story = this.giver && this.giver.id === 'story';
+  fail(msg, card) {
+    const G = this.G, story = this.giver && this.giver.id === 'story', J = this.giver && this.jobs[this.giver.id], L = this.active && this.active.L;
     this.cleanup();
+    if (J && G.state === 'play') this.redo = { g: this.giver, L, t: 14 };
+    if (card) { card.fail = true; G.hud.result(card); G.sfx.fail(); this.cool = 3; return; }
     G.hud.banner('任务失败', story ? `${msg} · 回到白色光柱那里可以重来` : msg, '#ff6a4d', 3.6);
     G.sfx.fail();
     this.cool = 3;
