@@ -19,6 +19,7 @@ import { Input } from './input.js';
 import { HUD } from './hud.js';
 import { Missions } from './missions.js';
 import { JOBS } from './jobs.js';
+import { Scenes } from './scene.js';
 import { Nav } from './nav.js';
 import { Player, CamRig, ejectChar } from './player.js';
 import { clamp, lerp, damp, smoothstep, d2, dist, rand, pick, fmtMoney } from './util.js';
@@ -252,7 +253,7 @@ function boot(hot) {
     car.kind = 'parked';
     G.cars.push(car);
   }
-  G.missions = new Missions(G, JOBS);
+  G.missions = new Missions(G, JOBS); G.scenes = new Scenes(G, JOBS);
   G.nav = new Nav(G);
   G.hud = new HUD(G);
   G.story = new Story(G);
@@ -754,7 +755,7 @@ function boot(hot) {
     }
     carCharCollisions(G.cars, G.chars, G);
     W.street.update(dt, G);
-    G.missions.update(dt);
+    G.missions.update(dt); G.scenes.update(dt);
     G.story.update(dt);
     G.nav.update(dt);
     G.shark.update(dt);
@@ -835,7 +836,8 @@ function boot(hot) {
         if (dd < 90 * 90) {
           const sk = c.grounded && ((Math.abs(c.slip) > 3.2 && c.speed > 5) || (c.ctl.hb && c.speed > 5 && !!c.driver));
           G.fx.skidMark(c, sk);
-          if (sk && c === G.playerCar && Math.random() < dt * 20) G.fx.dust(c.x - s * hood, c.y, c.z - co * hood, 0.85, 0.85, 0.85, 1);
+          if (c.sl) { const k = clamp(Math.abs(c.slip) / 12, 0.25, 1), w = c.t.wid / 2 - 0.2; for (const q of [-w, w]) for (let n = dt * (45 + 90 * k); n > Math.random(); n--) G.fx.tyre(c.x - s * hood + co * q, c.y, c.z - co * hood - s * q, c.vx, c.vz, k); }
+          else if (sk && c === G.playerCar && Math.random() < dt * 20) G.fx.dust(c.x - s * hood, c.y, c.z - co * hood, 0.85, 0.85, 0.85, 1);
         }
       }
       if (nightEff > 0.05 && hl < HL_MAX && !c.dead && (c.driver || c === G.playerCar) && dd < 160 * 160) {
@@ -884,7 +886,7 @@ function boot(hot) {
     if (pc && !pc.dead && G.state !== 'title') {
       if (pc.grounded && !pc.isBoat) skid = clamp((Math.abs(pc.slip) - 2.5) / 6, 0, 1) + (pc.ctl.hb && pc.speed > 4 ? 0.5 : 0);
       wind = clamp(pc.speed / 55, 0, 1);
-      player = { id: pc.id, eng: pc.t.eng, vf: pc.vf, max: pc.t.max, thr: pc.ctl.thr, hb: pc.ctl.hb, grounded: pc.grounded, warm: !!pc.engineWarm, boat: !!pc.isBoat };
+      player = { id: pc.id, eng: pc.t.eng, vf: pc.sl ? Math.max(15, pc.speed * 1.2) : pc.vf, max: pc.t.max, thr: pc.ctl.thr, hb: pc.ctl.hb, grounded: pc.grounded, warm: !!pc.engineWarm, boat: !!pc.isBoat };
     }
     // 附近有人开的车（最近三辆，70 米内）
     const near = [];

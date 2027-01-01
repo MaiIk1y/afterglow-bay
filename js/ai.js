@@ -141,10 +141,12 @@ function choose(ai, nid, opts) {
   return weighted(opts, opts.map(o => (Math.abs(o.turn) < 0.5 ? 0.56 : o.turn < 0 ? 0.24 : 0.2) * (farN(o).deg === 1 ? 0.3 : 1) * (merge && o.e.kind === 'ramp' ? 0.35 : 1) * (o.e.kind === 'channel' ? 0 : 1)));
 }
 
+// 临时封掉的路（漂移赛）：车不往里开，也不在里面刷出来
+export const CLOSED = new Set();
 function planNext(car) {
   const ai = car.ai, net = NET, e = ai.e, dir = ai.dir;
   const nid = net.far(e, dir);
-  const opts = net.exits(nid, e, dir);
+  let opts = net.exits(nid, e, dir); if (CLOSED.size) { const q = opts.filter(o => !CLOSED.has(o.e.id)); if (q.length) opts = q; }
   if (!opts.length) {
     pushBulb(ai, e, dir);
     ai.dir = -dir;
@@ -520,7 +522,7 @@ export class Traffic {
     const G = this.G, f = G.focus, net = NET;
     for (let t = 0; t < 14; t++) {
       const a = Math.random() * Math.PI * 2, r = police ? rand(95, 150) : rand(55, 185);
-      const q = net.nearest(f.x + Math.cos(a) * r, f.z + Math.sin(a) * r, 40, { ok: e => e.kind !== 'ramp' && e.kind !== 'channel' });
+      const q = net.nearest(f.x + Math.cos(a) * r, f.z + Math.sin(a) * r, 40, { ok: e => e.kind !== 'ramp' && e.kind !== 'channel' && !CLOSED.has(e.id) });
       if (!q) continue;
       const e = q.e;
       if (q.u < e.ra + 6 || q.u > e.len - e.rb - 6) continue;

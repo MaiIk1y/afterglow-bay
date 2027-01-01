@@ -58,7 +58,7 @@ export function choose(M, g, J) {
       const m = medalOf(G, L.id), b = G.save.best[L.id], lock = i > 0 && !medalOf(G, J.levels[i - 1].id), unit = L.low ? secs : n => `${n} 分`;
       return {
         id: L.id, n: L.n, d: L.d, p: 0, firm: true, tag: () => (lock ? '没开放' : m ? MEDAL[m].n : '还没拿牌'), md: lock ? -1 : m,
-        fx: lock ? '先在前一关拿到铜牌' : `铜 ${unit(L.need[0])}　银 ${unit(L.need[1])}　金 ${unit(L.need[2])}${b === undefined ? '' : `　你的最好成绩 ${unit(b)}`}`,
+        fx: lock ? '先在前一关拿到铜牌' : `铜 ${unit(L.need[0])}　银 ${unit(L.need[1])}　金 ${unit(L.need[2])}${b === undefined ? '' : `　最好 ${unit(b)}`}`,
         no: () => (lock ? '还没开放' : L.no ? L.no(G) : ''), verb: () => '开始', buy: () => { G.shop.hide(); M.begin(g, L); },
       };
     }),

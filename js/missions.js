@@ -179,9 +179,10 @@ export class Missions {
     const mk = !this.active && G.story ? G.story.marker() : null;
     for (const g of this.givers) {
       const host = !!mk && mk.giver === g.id;
-      g.beam.show(g.x, 0.15, g.z, !this.active && !host && !(G.shop && G.shop.open), false);
+      g.beam.show(g.x, g.y || 0.15, g.z, !this.active && !host && !(G.shop && G.shop.open), false);
       const ch = g.char;
       ch.h = g.h;
+      // 走近了先看着你；开口说过话就一直看着
       if (!this.active && d2(p.x, p.z, g.x, g.z) < 400) ch.h = Math.atan2(p.x - g.x, p.z - g.z);
     }
     const lo = mk && mk.low;      // 屋里的目标：贴着地面一圈微光，不挡视线

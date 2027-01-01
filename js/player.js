@@ -9,6 +9,7 @@ import { clamp, damp, dampAngle, lerp, d2, rand } from './util.js';
 import { runnerOn } from './goods.js';
 import { ZL } from './city.js';
 import { AFLOAT, BF, boatCircle, boatFloor, boatRay, fromBoat, toBoat } from './deck.js';
+import { kitOf } from './vehicles.js';
 const T = window.THREE;
 
 const WALK = 3.9, RUN = 7.4, JUMP = 6.2, GRAV = 20, SWIM = 2.3, SPRINT_SWIM = 3.9;
@@ -315,6 +316,7 @@ export class Player {
     ch.state = 'seated'; ch.car = car; ch.seatSide = 1;
     ch.vx = ch.vz = ch.vy = 0; ch.fall = 0; ch.grounded = true; ch.speed = 0;
     G.playerCar = car; ch.visible = !car.t.inside;
+    if (!car.isBoat && !car.kit && G.save.perk.kit) car.kit = kitOf(car);      // 漂移套件（云顶车会的奖励）
     if (car.isBoat) { G.cam.startBlend(); G.sfx.stroke && G.sfx.stroke(1); } else G.sfx.door();
     if (crime) G.crime(crime, car);
   }

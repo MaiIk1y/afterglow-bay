@@ -244,6 +244,15 @@ export class Sfx {
       o.connect(og); og.connect(bp); o.start(t); o.stop(t + dur + 0.05);
     }
   }
+  // 一群人叫好：几层带通噪声慢慢起来再落下去，夹几声口哨
+  cheer(k = 1) {
+    if (!this.ready) return; const ctx = this.ctx, t = ctx.currentTime;
+    for (const [f, q, a, d] of [[620, 1.6, 0.2, 1.5], [1050, 2.2, 0.15, 1.3], [1750, 2.5, 0.07, 1.1]]) {
+      const s = ctx.createBufferSource(); s.buffer = this.noise; s.loop = true; const b = ctx.createBiquadFilter(); b.type = 'bandpass'; b.Q.value = q; b.frequency.setValueAtTime(f * 0.85, t); b.frequency.linearRampToValueAtTime(f * 1.15, t + 0.35); b.frequency.linearRampToValueAtTime(f * 0.9, t + d);
+      const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(a * k, t + 0.18); g.gain.setValueAtTime(a * k, t + d * 0.45); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.5); s.connect(b); b.connect(g); g.connect(this.sfxBus); s.start(t, Math.random()); s.stop(t + d + 0.6);
+    }
+    for (const w of [0.25, 0.62]) { this.tone(1900, 0.16, 0.035 * k, 'sine', w, 1.35); this.tone(2500, 0.24, 0.03 * k, 'sine', w + 0.16, 0.72); }
+  }
   thud() { this.burst(300, 0.18, 0.35); }
   step() { this.burst(900, 0.05, 0.04, 'highpass'); }
   // 划水、蹚水；落水的"扑通"

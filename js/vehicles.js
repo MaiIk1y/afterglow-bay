@@ -65,8 +65,11 @@ export function flashPolice(t, active) {
 export const CAR_LIGHT = { night: 0 };
 
 const BRAKE = 26, COAST = 2.2, REV_MAX = 11, DRAG = 0.0009, GRAV = 19, WALL_MU = 0.4;
-const tmpP = { x: 0, z: 0 };
+const tmpP = { x: 0, z: 0 }, SL = [0, 0];
 let carId = 0;
+// 漂移套件（见 Car.slide）：g 侧滑时还剩多少抓地力，max 最多甩开多少弧度，p 动力倍数
+const KITS = { haiyan: { g: 1.6, max: 0.92, p: 1 }, kestrel: { g: 1.5, max: 0.92, p: 1 }, thunder: { g: 1.4, max: 0.95, p: 1.08 } };
+export const kitOf = c => KITS[c.type] || { g: clamp(1.2 + c.t.grip * 0.045, 1.35, 1.6), max: 0.92, p: 1 };
 
 export class Car {
   constructor(scene, type, paint) {
@@ -99,7 +102,7 @@ export class Car {
   reset(x, z, h, y = 0) {
     this.x = x; this.z = z; this.h = h; this.y = groundAt(x, z, false, y);
     this.vx = 0; this.vz = 0; this.vy = 0; this.av = 0;
-    this.steer = 0; this.vf = 0; this.slip = 0; this.spin = 0;
+    this.steer = 0; this.vf = 0; this.slip = 0; this.spin = 0; this.sl = 0;
     this.roll = 0; this.troll = 0; this.pitch = 0; this.tpitch = 0; this.accP = 0;
     this.grounded = true; this.air = 0; this.lastImpact = 0;
     this.hp = this.t.hp; this.dead = false; this.fire = 0; this.exploded = false;
@@ -115,6 +118,20 @@ export class Car {
   makeWreck() { this.wreckGeo = true; this.mat.userData.u.uWreck.value = 1; this.glass.visible = false; }
   wake() { this.sleep = false; }
 
+  // 漂移套件（this.kit = { g 侧滑时的抓地力, max 车头最多甩开多少, p 动力 }）：带着方向点一下手刹，车尾就甩出去；之后方向管甩开多少，
+  // 松开方向自己收正，不会打转。一直拉着手刹不放就会甩过头，原地掉头。vf、vr 是这一帧的前向、侧向速度；返回 true：力和转向都算好了（结果在 SL 里）
+  slide(vf, vr, thr, hb, dt, G) {
+    const K = this.kit, v = Math.hypot(vf, vr), b = Math.atan2(vr, vf);
+    if (!this.sl) { if (!hb || vf < 7 || Math.abs(this.steer) < 0.15) return false; this.sl = 1e-3; this.sq = this.hT = 0; }
+    this.hT = hb ? this.hT + dt : 0; const want = -this.steer * (K.max + Math.max(0, this.hT - 0.55) * 2.2); this.sq = Math.abs(b) < 0.12 && Math.abs(want) < 0.12 ? this.sq + dt : 0;
+    if (v < 4 || vf < 0.3 || this.sq > 0.3) { if (Math.abs(b) > 1.2 && hb) this.av = Math.sign(b) * 3; this.sl = 0; return false; }
+    this.sl += dt; const w = (G && G.wetGrip) || 1, sr = v / this.t.max;
+    vf += (thr > 0.01 ? this.t.acc * K.p * (G && this === G.playerCar ? G.accK : 1) * thr * Math.max(0, 1 - sr * sr) : thr < -0.01 ? BRAKE * 0.6 * thr : -COAST) * dt;
+    if (hb) vf -= 6 * dt; vf -= vf * Math.abs(vf) * DRAG * dt; vr *= Math.exp(-K.g * w * dt);
+    // 车身摆到“行进方向 + 甩开的角度”；往回收、换边的时候快一些
+    const s = Math.sin(this.h), c = Math.cos(this.h), go = Math.atan2(s * vf - c * vr, c * vf + s * vr), b1 = Math.atan2(vr, vf);
+    this.h = go + b1 + (want - b1) * (1 - Math.exp(-(want * b1 < 0 ? 5 : Math.abs(want) < Math.abs(b1) ? 3.4 : 3.1) * dt)); SL[0] = vf; SL[1] = vr; return true;
+  }
   // 街机式驾驶物理：前向/侧向速度分解，侧向按抓地力衰减，转向角速度随车速变化
   update(dt, G) {
     if (this.sleep || !this.active) return;
@@ -142,7 +159,9 @@ export class Car {
       else if (this.y > 0.3) up = clamp((groundAt(this.x + s * 1.5, this.z + co * 1.5, false, this.y) - groundAt(this.x - s * 1.5, this.z - co * 1.5, false, this.y)) / 3, -0.3, 0.3);
     }
     if (up) vf -= 9.8 * up / Math.sqrt(1 + up * up) * dt;
-    if (this.grounded) {
+    if (!this.grounded || this.dead) this.sl = 0;
+    if (this.kit && this.grounded && !this.dead && this.slide(vf, vr, thr, hb, dt, G)) { vf = SL[0]; vr = SL[1]; }
+    else if (this.grounded) {
       if (thr > 0.01) {
         if (vf < -0.5) vf += BRAKE * thr * dt;
         else { const sr = vf / t.max; vf += t.acc * (G && this === G.playerCar ? G.accK : 1) * thr * Math.max(0, 1 - sr * sr) * dt; }
@@ -352,7 +371,7 @@ export class Wheels {
       for (let w = 0; w < 4; w++) {
         const left = (w & 1) === 1, front = w < 2;
         M.makeTranslation(left ? -wd.x : wd.x, wd.r, front ? wd.zf : wd.zr);
-        if (front) { R.makeRotationY(-c.steer * 0.5); M.multiply(R); }
+        if (front) { R.makeRotationY(c.sl ? clamp(-Math.atan2(c.slip, Math.max(1, c.vf)), -0.72, 0.72) : -c.steer * 0.5); M.multiply(R); }
         // 左侧的轮子掉个头（轮毂朝外），转动方向也反过来
         if (left) { R.makeRotationY(Math.PI); M.multiply(R); }
         R.makeRotationX(left ? -c.spin : c.spin); M.multiply(R);

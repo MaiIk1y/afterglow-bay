@@ -1,5 +1,5 @@
 // 粒子（烟、火、火花、尘土、水花）与刹车印
-import { particleMat } from './materials.js';
+import { particleMat, U } from './materials.js';
 import { rand } from './util.js';
 const T = window.THREE;
 
@@ -77,7 +77,7 @@ class PSys {
 
 export class FX {
   constructor(scene) {
-    this.soft = new PSys(scene, 900, false);
+    this.soft = new PSys(scene, 1300, false);
     this.glow = new PSys(scene, 700, true);
     // 刹车印
     const max = 360;
@@ -100,6 +100,10 @@ export class FX {
   }
   fire(x, y, z) {
     this.glow.emit(x + rand(-0.5, 0.5), y, z + rand(-0.5, 0.5), rand(-0.4, 0.4), rand(1.5, 3.5), rand(-0.4, 0.4), rand(0.4, 0.8), 1.4, 0.3, 1.0, rand(0.35, 0.6), 0.1, 0.9, -1, 0.5);
+  }
+  // 漂移时后轮搓出来的白烟：k 越大越浓
+  tyre(x, y, z, vx, vz, k) {
+    const c = rand(0.78, 0.92) * (1 - 0.62 * U.uNight.value); this.soft.emit(x + rand(-0.25, 0.25), y + 0.36, z + rand(-0.25, 0.25), vx * 0.2 + rand(-0.6, 0.6), rand(0.7, 1.5), vz * 0.2 + rand(-0.6, 0.6), rand(0.9, 1.7), 0.7, 1.9 + 1.6 * k, c, c, c, 0.09 + 0.12 * k, -0.2, 1.0);
   }
   sparks(x, y, z, n = 10, v = 6) {
     for (let i = 0; i < n; i++) this.glow.emit(x, y, z, rand(-v, v), rand(1, v), rand(-v, v), rand(0.25, 0.6), 0.16, 0.05, 1.0, rand(0.6, 0.85), 0.3, 1, 14, 0.5);
@@ -141,18 +145,18 @@ export class FX {
   // 车辆漂移/急刹时留下轮胎印
   skidMark(car, on) {
     const s = Math.sin(car.h), c = Math.cos(car.h);
-    const ax = car.t.wid / 2 - 0.2, az = car.t.len / 2 - 0.9;
+    const ax = car.t.wid / 2 - 0.2, az = car.t.len / 2 - 0.9, rise = Math.tan(car.tpitch || 0) * az, tilt = Math.tan(car.troll || 0) * ax;
     let prev = this.last.get(car.id);
-    const cur = [car.x - c * ax - s * az, car.z + s * ax - c * az, car.x + c * ax - s * az, car.z - s * ax - c * az];
-    if (!on || !car.grounded || car.y > 0.3) { this.last.delete(car.id); return; }
+    const cur = [car.x - c * ax - s * az, car.z + s * ax - c * az, car.x + c * ax - s * az, car.z - s * ax - c * az, car.y + rise - tilt, car.y + rise + tilt];
+    if (!on || !car.grounded) { this.last.delete(car.id); return; }
     if (!prev) { this.last.set(car.id, cur); return; }
     for (let w = 0; w < 2; w++) {
       const x0 = prev[w * 2], z0 = prev[w * 2 + 1], x1 = cur[w * 2], z1 = cur[w * 2 + 1];
       const L = Math.hypot(x1 - x0, z1 - z0);
       if (L < 0.05 || L > 4) continue;
       const o = this.o;
-      o.position.set((x0 + x1) / 2, 0.035, (z0 + z1) / 2);
-      o.rotation.set(0, Math.atan2(x1 - x0, z1 - z0), 0);
+      o.position.set((x0 + x1) / 2, (prev[4 + w] + cur[4 + w]) / 2 + 0.035, (z0 + z1) / 2);
+      o.rotation.set(-Math.atan2(cur[4 + w] - prev[4 + w], L), Math.atan2(x1 - x0, z1 - z0), 0, 'YXZ');
       o.scale.set(0.26, 1, L + 0.05);
       o.updateMatrix();
       this.skid.setMatrixAt(this.skidI, o.matrix);

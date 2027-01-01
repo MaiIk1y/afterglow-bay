@@ -2,6 +2,7 @@
 // layoutHills 只算数据（固定种子，不影响城里的随机数），最后把地形烘焙好；buildHills 建网格。
 import { bakeTerrain, terrainH, naturalH, terrainSlope, terrainGeometries, TCELL } from './terrain.js';
 import { settleRoads, banks } from './hillroad.js';
+import { layoutGuard, buildGuard } from './guard.js';
 import { BOUNDS } from './const.js';
 import { CITY } from './city.js';
 import { mulberry32 } from './util.js';
@@ -51,6 +52,8 @@ export function layoutHills(L, net, col) {
     for (const a of [0.6, 2.55]) H.benches.push({ x: cx + Math.cos(a) * 21.5, z: cz + Math.sin(a) * 21.5, y, ry: -a + Math.PI / 2 });
     L.signs.push({ text: '云顶天文台', sub: 'CLOUDTOP OBSERVATORY', x: cx + 5, y: y + 4.3, z: cz + 11.06, w: 8, h: 1.4, ry: 0, bg: '#1d2a36', fg: '#f4e9d0' });
     L.places.observatory = { x: cx, z: cz, y };
+    // 云顶车会的阿弯：站在天文台门口的回车场边上（漂移赛在 drift.js）
+    L.places.givers.push({ id: 'drift', name: '云顶车会 · 阿弯', who: '阿弯', x: 264.8, z: -292.2, y: y, h: Math.PI / 2 + 0.5, color: 0xff8a3c });
     for (const a of [0.0, 1.05, 2.1, 3.14, 4.2, 5.25]) L.lamps.push({ x: cx + Math.cos(a) * 22, z: cz + Math.sin(a) * 22, y, dx: -Math.cos(a), dz: -Math.sin(a) });
   }
 
@@ -299,6 +302,7 @@ export function layoutHills(L, net, col) {
   rocks(6007, 2600, 110, -50, 1860, -880, -460);
   rocks(6011, 9000, 120, -60, 1880, -965, -840, true);
   rocks(6013, 9000, 90, 1690, 1880, -840, 1000, true);
+  layoutGuard(L, H.drives);
   return H;
 }
 
@@ -483,4 +487,5 @@ export function buildHills(scene, L) {
   // 电视塔观景层的灯光、矮灯的光晕（夜里）
   if (H.tv) for (let a = 0; a < Math.PI * 2 - 0.01; a += Math.PI / 6) lampsG.push({ x: H.tv.x + Math.cos(a) * 8.3, y: H.tv.pod + 3.4, z: H.tv.z + Math.sin(a) * 8.3, c: 0xffe0b8, s: 4 });
   inst(scene, new T.PlaneGeometry(1, 1), haloMat(), lampsG, (o, l) => { o.position.set(l.x, l.y, l.z); o.scale.setScalar(l.s); }, false, false);
+  buildGuard(scene);
 }
