@@ -78,7 +78,7 @@ export class Estate {
     if (T.t < 0.55 || !T.ready) return;
     const h = T.h; T.done = true; T.t = 0;
     if (T.in) {
-      G.rooms.goHome(h); this.at = h; HOME.o = h;
+      if (this.at !== h) { this.drop(); G.rooms.goHome(h); this.at = h; HOME.o = h; }      // 万一已经在别的屋里：先把那间收掉
       const [X, Y, a] = h.spot.in, r = a * Math.PI / 180, lx = -Math.sin(r), ly = Math.cos(r), q = { x: 0, z: 0 }; let [x, z] = toWorld(h, X, Y); const hd = Math.atan2(h.ax * lx + h.nx * ly, h.az * lx + h.nz * ly);
       // 从门口往里走一步，背后留点地方给镜头
       [q.x, q.z] = toWorld(h, X + lx * 0.75, Y + ly * 0.75); if (roomCircle(HOME, q, 0.32, h.base + FLOOR) <= 0) { x = q.x; z = q.z; }

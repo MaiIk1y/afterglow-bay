@@ -63,7 +63,7 @@ export function flashPolice(t, active) {
 // 夜里车灯亮度（main.js 每帧设置）
 export const CAR_LIGHT = { night: 0 };
 
-const BRAKE = 26, COAST = 2.2, REV_MAX = 11, DRAG = 0.0009, GRAV = 19;
+const BRAKE = 26, COAST = 2.2, REV_MAX = 11, DRAG = 0.0009, GRAV = 19, WALL_MU = 0.4;
 const tmpP = { x: 0, z: 0 };
 let carId = 0;
 
@@ -220,8 +220,9 @@ export class Car {
         const e = 0.28;
         const ix = -(1 + e) * vn * hit.nx, iz = -(1 + e) * vn * hit.nz;
         this.vx += ix; this.vz += iz;
-        const tx = -hit.nz, tz = hit.nx, vt = this.vx * tx + this.vz * tz;
-        this.vx -= vt * 0.1 * tx; this.vz -= vt * 0.1 * tz;
+        // 蹭着墙走：摩擦跟压在墙上的力气成正比，轻轻贴着只慢一点，不会像被粘住
+        const tx = -hit.nz, tz = hit.nx, vt = this.vx * tx + this.vz * tz, fr = Math.sign(vt) * Math.min(Math.abs(vt), -vn * (1 + e) * WALL_MU);
+        this.vx -= fr * tx; this.vz -= fr * tz;
         this.av += ((co * off) * ix - (s * off) * iz) * 0.07 / t.mass;
         this.impact(-vn, G, tmpP.x - hit.nx * rad, tmpP.z - hit.nz * rad);
       }
