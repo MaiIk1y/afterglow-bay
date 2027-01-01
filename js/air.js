@@ -38,7 +38,8 @@ float airDist(vec3 v, float y0){
 export const AIR_COLOR = `
 uniform vec3 uAir[8];
 vec3 airHor(vec3 d){ return mix(uAir[6], uAir[1], smoothstep(-0.4, 1.0, dot(d.xz, uAir[5].yz))); }
-vec3 airSky(vec3 d){ float k = sqrt(clamp(d.y, 0.0, 1.0)), j = 1.0 - k; return airHor(d) * j * j + uAir[7] * (2.0 * j * k) + uAir[0] * k * k; }
+// k：仰角换成渐变的位置，大致是开平方；贴着地平线时起步要平，不然天边会有一道横线
+vec3 airSky(vec3 d){ float y = clamp(d.y, 0.0, 1.0), e = y + 0.016, k = y * y / (e * sqrt(e)) * 1.024, j = 1.0 - k; return airHor(d) * j * j + uAir[7] * (2.0 * j * k) + uAir[0] * k * k; }
 vec3 airColor(vec3 d){
   vec3 c = airSky(d);
   c = mix(c, uAir[4], uAir[5].x * smoothstep(0.0, 0.18, d.y));
