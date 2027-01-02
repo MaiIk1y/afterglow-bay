@@ -8,6 +8,7 @@ import { SEA_Y, waterAt } from './sea.js';
 import { clamp, damp, dampAngle, lerp, d2, rand } from './util.js';
 import { runnerOn } from './goods.js';
 import { ZL } from './city.js';
+import { PIER, PLAT } from './const.js';
 import { AFLOAT, BF, boatCircle, boatFloor, boatRay, fromBoat, toBoat } from './deck.js';
 import { kitOf } from './vehicles.js';
 const T = window.THREE;
@@ -316,6 +317,7 @@ export class Player {
     ch.state = 'seated'; ch.car = car; ch.seatSide = 1;
     ch.vx = ch.vz = ch.vy = 0; ch.fall = 0; ch.grounded = true; ch.speed = 0;
     G.playerCar = car; ch.visible = !car.t.inside;
+    if (car.isBoat && !car.lent && G.save.perk.prop) car.tune = 1.13;      // 竞赛螺旋桨（水上赛会的奖励）
     if (!car.isBoat && !car.kit && G.save.perk.kit) car.kit = kitOf(car);      // 漂移套件（云顶车会的奖励）
     if (car.isBoat) { G.cam.startBlend(); G.sfx.stroke && G.sfx.stroke(1); } else G.sfx.door();
     if (crime) G.crime(crime, car);
@@ -399,6 +401,10 @@ export class Player {
 }
 
 // ---------- 第三人称相机 ----------
+// 船、镜头、船马上要到的地方，离栈桥的桥面最近还有多远（在桥下是 0）
+const offRect = (x, z, r, z0, z1) => Math.hypot(Math.max(r.x0 - x, 0, x - r.x1), Math.max(z0 - z, 0, z - z1));
+const offPier = (x, z) => (x > -45 || z < 480 || z > 620 ? 99 : Math.min(offRect(x, z, PIER, PIER.z0, PIER.z1), offRect(x, z, PLAT, PLAT.z0, PLAT.z1)));
+const lidGap = (x, z, cx, cz, ax, az) => Math.min(offPier(x, z), offPier(cx, cz), offPier((x + cx) / 2, (z + cz) / 2), offPier(x + ax, z + az));
 export class CamRig {
   constructor(G, camera) {
     this.G = G; this.cam = camera;
@@ -515,6 +521,9 @@ export class CamRig {
       this.lift = damp(this.lift || 0, Math.min(lift, 8), lift > (this.lift || 0) ? 12 : 3, dt);
     } else this.lift = damp(this.lift || 0, 0, 3, dt);
     cy += this.lift;
+    // 开船、游泳从栈桥底下过：镜头压到桥板下面
+    const wet = (car && car.isBoat) || G.player.swim, lx = wet ? lidGap(tx, tz, cx, cz, car ? car.vx * 0.4 : 0, car ? car.vz * 0.4 : 0) : 99;
+    this.lid = damp(this.lid || 0, ty < 2.4 ? clamp((5 - lx) / 4, 0, 1) : 0, 9, dt); if (this.lid > 0.004) cy = lerp(cy, Math.max(Math.min(cy, PIER.h - 0.74), waterAt(cx, cz) + 0.5), this.lid);
     const sh = G.shake;
     if (sh > 0.01) { cx += (Math.random() - 0.5) * sh * 0.5; cy += (Math.random() - 0.5) * sh * 0.5; cz += (Math.random() - 0.5) * sh * 0.5; }
     if (this.blend < 1) {
@@ -522,7 +531,7 @@ export class CamRig {
       const e = this.blend * this.blend * (3 - 2 * this.blend);
       cam.position.set(lerp(this.from.x, cx, e), lerp(this.from.y, cy, e), lerp(this.from.z, cz, e));
     } else cam.position.set(cx, cy, cz);
-    cam.lookAt(tx, ty + 0.4 * (1 - ak) * Math.min(1, this.cur / 2.6), tz);      // 贴着墙、镜头凑得很近时不往上看
+    cam.lookAt(tx, ty + 0.4 * (1 - ak) * Math.min(1, this.cur / 2.6) * (1 - this.lid), tz);      // 贴着墙、镜头凑得很近时不往上看
     this.setFov(fov, 1 - Math.exp(-(4 + 9 * ak) * dt));
   }
   // 狙击镜：从眼睛的位置看出去，倍率由滚轮调；呼吸时准星轻轻晃，站稳了晃得小

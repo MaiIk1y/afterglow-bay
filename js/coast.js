@@ -127,7 +127,7 @@ export function buildSea(scene, L, W, groundAt) {
   W.seaU = {
     uSwell: { value: 1 }, uRain: { value: 0 }, uCam: U.uCam, uDepth: { value: depthMap(groundAt) }, uDepthBox: { value: new T.Vector4(DEP.x0, DEP.z0, DEP.w, DEP.d) },
     uShark: { value: new T.Vector4(0, 0, 0, 0) }, uShark2: { value: new T.Vector4(0, 0, 0, 0) },
-    uHullA: { value: vec6() }, uHullB: { value: vec6() }, uHullC: { value: vec6() }, uHullT: { value: new T.DataTexture(new Uint8Array(4), 1, 1) }, uHullN: { value: 8 }, uLampMap: U.uLampMap, uLampBox: U.uLampBox,
+    uHullA: { value: vec6() }, uHullB: { value: vec6() }, uHullC: { value: vec6() }, uHullT: { value: new T.DataTexture(new Uint8Array(4), 1, 1) }, uHullN: { value: 8 }, uLampMap: U.uLampMap, uLampBox: U.uLampBox, uBeamP: U.uBeamP, uBeamD: U.uBeamD,
   };
   const sea = new T.Mesh(seaGeometry(), waterMat(Object.assign({ uSky: u.uSky, uTop: u.uTop, uSun: u.uSun, uSunCol: u.uSunCol }, W.seaU)));
   sea.frustumCulled = false;

@@ -22,6 +22,7 @@ import { layoutFreeway, buildFreeway, deckAt, deckRay } from './freeway.js';
 import { ROOMS, HOME, NRM, inHome, roomCircle, roomRay, roomSight, roomFloor } from './indoor.js';
 import { siteDealer } from './dealersite.js';
 import { siteRange, buildRange } from './rangesite.js';
+import { siteBeach, buildBeach, postFloor } from './beachsite.js';
 import { siteHomes } from './homesite.js';
 import { layoutChannel, buildChannel, channelGround, chanH, BRIDGES, ACCESS, MOUTH } from './channel.js';
 const T = window.THREE;
@@ -460,7 +461,7 @@ export function layout() {
     }
   }
 
-  // ---- 西海岸：沙滩、棕榈、遮阳伞、救生员塔 ----
+  // ---- 西海岸：沙滩、棕榈、遮阳伞（救生塔在 beachsite.js） ----
   const zb0 = zn + 12, zb1 = CITY.portZ - 6;
   const clearBeach = (x, z) => !(z > 528 && z < 576) && !RAMPS.some(rp => rp.x < 0 && Math.abs(x - rp.x) < 12 && z > rp.z - 10 && z < rp.z + 115) && z > zb0 && z < zb1;
   for (let z = zb0 + 4; z < zb1; z += 17) if (clearBeach(xw - 6, z)) palm(xw - 6, z, r(0.9, 1.1));
@@ -470,8 +471,6 @@ export function layout() {
     if (R() < 0.4) palm(x, z, r(0.8, 1.1));
     else { L.umbrellas.push({ x, z, y: beachH(x), c: pk(PAL.umb) }); col(x - 0.2, z - 0.2, x + 0.2, z + 0.2, 2.2, -1.5); }
   }
-  L.guards = [[-50, 250], [-50, 470], [-50, 700]];
-  for (const [x, z] of L.guards) col(x - 1.6, z - 1.6, x + 1.6, z + 1.6, 4.5, -1);
   // 灯塔：港口西头的防波堤尽头
   L.lighthouse = { x: -50, z: CITY.quayZ - 12 };
   col(L.lighthouse.x - 5, L.lighthouse.z - 5, L.lighthouse.x + 5, L.lighthouse.z + 5, 30);
@@ -554,7 +553,7 @@ export function layout() {
   L.signs.push({ text: '车库', sub: '存车 · 3 个车位', x: bg.x1 + 0.06, y: 5.1, z: gz, w: 6.4, h: 1.6, ry: Math.PI / 2, bg: '#10202b', fg: '#ffcf4a' });
   siteHomes(L, col);
   siteDealer(L, col, palm);
-  siteRange(L, col);
+  siteRange(L, col); siteBeach(L, col);
   L.places.lockup = { x: bg.bx1 + 0.5, z: gz, r: 5.5, door: { x: bg.x1, z: gz }, spawn: { x: bg.bx1 + 1.5, z: gz, h: 0 } };
   // 车库门口、车行门口不停别的车
   L.parking = L.parking.filter(sp => !(Math.abs(sp.x - (bg.bx1 + 1.5)) < 6 && Math.abs(sp.z - gz) < 9));
@@ -824,7 +823,7 @@ export function groundAt(x, z, ped, y = 0) {
   if (d > g) g = d;
   // 码头；人还可以站在船上
   if (x < -44 || z > 990) {
-    const k = dockFloor(x, z, y); if (k > g) g = k;
+    let k = dockFloor(x, z, y); if (k > g) g = k; k = postFloor(x, z, y); if (k > g) g = k;
     if (ped && AFLOAT.length) { const b = boatFloor(x, z, y); if (b > g) g = b; }
   }
   return g;
@@ -883,15 +882,15 @@ export function onRoad(x, z) {
 // ---------- 网格构建 ----------
 function signTexture(s) {
   const cv = document.createElement('canvas');
-  const k = 96;
-  cv.width = Math.round(s.w * k / 3); cv.height = Math.round(s.h * k / 3);
+  const k = Math.max(32, Math.min(170, 120 / s.h));      // 每米多少像素：小牌子画细一些，走近了字也清楚
+  cv.width = Math.round(s.w * k); cv.height = Math.round(s.h * k);
   const draw = () => {
     const g = cv.getContext('2d');
     g.fillStyle = s.bg; g.fillRect(0, 0, cv.width, cv.height);
     g.fillStyle = s.fg; g.textAlign = 'center'; g.textBaseline = 'middle';
     const H = cv.height;
-    g.font = `900 ${Math.round(H * 0.5)}px "ZCOOL QingKe HuangYou","Noto Sans SC",sans-serif`;
-    g.fillText(s.text, cv.width / 2, H * 0.42, cv.width * 0.92);
+    g.font = `900 ${Math.round(H * (s.sub ? 0.5 : 0.66))}px "ZCOOL QingKe HuangYou","Noto Sans SC",sans-serif`;
+    g.fillText(s.text, cv.width / 2, H * (s.sub ? 0.42 : 0.53), cv.width * 0.92);
     g.font = `700 ${Math.round(H * 0.17)}px "Noto Sans SC",sans-serif`;
     g.fillText(s.sub, cv.width / 2, H * 0.82, cv.width * 0.92);
     if (s.neon) { g.strokeStyle = s.fg; g.lineWidth = H * 0.04; g.strokeRect(H * 0.05, H * 0.05, cv.width - H * 0.1, H - H * 0.1); }
@@ -978,7 +977,7 @@ export function buildWorld(scene, quality) {
   // 地面、沙滩、码头岸壁和海；北边、东边的山是地形网格（hills.js）
   buildSea(scene, L, W, groundAt);
   buildHarbor(scene, W);
-  buildRange(scene);
+  buildRange(scene); buildBeach(scene);
 
   // 道路：路面条带、路口铺面
   buildRoadMeshes(scene, L.net);
@@ -1109,13 +1108,6 @@ export function buildWorld(scene, quality) {
   }
   // 码头岸边：系缆桩（岸壁在 coast.js）
   for (const bl of L.bollards) S.geo(cyl8, bl.x, 0.35, bl.z, 0.28, 0.7, 0.28, 0x2b2f36);
-  // 救生员塔
-  for (const [x, z] of L.guards) {
-    for (const a of [-1, 1]) for (const b of [-1, 1]) S.box(x + a * 1.3, 1.3, z + b * 1.3, 0.2, 3.4, 0.2, 0xf1ebe0);
-    S.box(x, 3.3, z, 3.2, 0.25, 3.2, 0xf1ebe0);
-    S.box(x, 4.3, z, 2.6, 1.8, 2.6, 0xff6a4d);
-    S.box(x, 5.3, z, 3.4, 0.2, 3.4, 0xf4f1ea);
-  }
   // 跳台
   for (const rp of RAMPS) {
     const pb = new GeoBuilder();

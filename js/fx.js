@@ -1,11 +1,11 @@
 // 粒子（烟、火、火花、尘土、水花）与刹车印
-import { particleMat, U } from './materials.js';
+import { particleMat } from './materials.js';
 import { rand } from './util.js';
 const T = window.THREE;
 
 class PSys {
-  constructor(scene, max, additive) {
-    this.max = max;
+  constructor(scene, max, kind) {
+    const additive = kind === 'glow'; this.max = max;
     this.n = 0;
     this.pos = new Float32Array(max * 3);
     this.col = new Float32Array(max * 4);
@@ -20,6 +20,7 @@ class PSys {
     this.grav = new Float32Array(max);
     this.drag = new Float32Array(max);
     this.flo = new Float32Array(max);
+    this.seed = new Float32Array(max * 2);      // 第几种样子、转了多少度；过了多少（0–1）
     const g = new T.BufferGeometry();
     this.aPos = new T.BufferAttribute(this.pos, 3).setUsage(T.DynamicDrawUsage);
     this.aCol = new T.BufferAttribute(this.col, 4).setUsage(T.DynamicDrawUsage);
@@ -27,9 +28,10 @@ class PSys {
     g.setAttribute('position', this.aPos);
     g.setAttribute('aCol', this.aCol);
     g.setAttribute('aSize', this.aSize);
+    if (!additive) g.setAttribute('aSeed', (this.aSeed = new T.BufferAttribute(this.seed, 2).setUsage(T.DynamicDrawUsage)));
     g.setDrawRange(0, 0);
     this.geo = g;
-    this.mat = particleMat(additive);
+    this.mat = particleMat(kind);
     this.points = new T.Points(g, this.mat);
     this.points.frustumCulled = false;
     this.points.renderOrder = additive ? 3 : 2;
@@ -43,7 +45,7 @@ class PSys {
     this.vel[i * 3] = vx; this.vel[i * 3 + 1] = vy; this.vel[i * 3 + 2] = vz;
     this.life[i] = life; this.ml[i] = life; this.s0[i] = s0; this.s1[i] = s1;
     this.rgb[i * 3] = r; this.rgb[i * 3 + 1] = g; this.rgb[i * 3 + 2] = b; this.a0[i] = a;
-    this.grav[i] = grav; this.drag[i] = drag; this.flo[i] = floor;
+    this.grav[i] = grav; this.drag[i] = drag; this.flo[i] = floor; this.seed[i * 2] = Math.random(); this.seed[i * 2 + 1] = 0;
   }
   move(from, to) {
     for (let k = 0; k < 3; k++) {
@@ -52,7 +54,7 @@ class PSys {
       this.rgb[to * 3 + k] = this.rgb[from * 3 + k];
     }
     this.life[to] = this.life[from]; this.ml[to] = this.ml[from]; this.s0[to] = this.s0[from]; this.s1[to] = this.s1[from];
-    this.a0[to] = this.a0[from]; this.grav[to] = this.grav[from]; this.drag[to] = this.drag[from]; this.flo[to] = this.flo[from];
+    this.a0[to] = this.a0[from]; this.grav[to] = this.grav[from]; this.drag[to] = this.drag[from]; this.flo[to] = this.flo[from]; this.seed[to * 2] = this.seed[from * 2];
   }
   update(dt) {
     let i = 0;
@@ -65,20 +67,21 @@ class PSys {
       this.pos[k] += this.vel[k] * dt; this.pos[k + 1] += this.vel[k + 1] * dt; this.pos[k + 2] += this.vel[k + 2] * dt;
       if (this.pos[k + 1] < this.flo[i] && this.grav[i] > 0) { this.pos[k + 1] = this.flo[i]; this.vel[k + 1] *= -0.3; this.vel[k] *= 0.6; this.vel[k + 2] *= 0.6; }
       const t = 1 - this.life[i] / this.ml[i];
-      this.size[i] = this.s0[i] + (this.s1[i] - this.s0[i]) * t;
+      this.size[i] = this.s0[i] + (this.s1[i] - this.s0[i]) * t; this.seed[i * 2 + 1] = t;
       this.col[i * 4] = this.rgb[k]; this.col[i * 4 + 1] = this.rgb[k + 1]; this.col[i * 4 + 2] = this.rgb[k + 2];
       this.col[i * 4 + 3] = this.a0[i] * (1 - t) * Math.min(1, t * 8 + 0.2);
       i++;
     }
     this.geo.setDrawRange(0, this.n);
-    this.aPos.needsUpdate = true; this.aCol.needsUpdate = true; this.aSize.needsUpdate = true;
+    this.aPos.needsUpdate = true; this.aCol.needsUpdate = true; this.aSize.needsUpdate = true; if (this.aSeed) this.aSeed.needsUpdate = true;
   }
 }
 
 export class FX {
   constructor(scene) {
-    this.soft = new PSys(scene, 1300, false);
-    this.glow = new PSys(scene, 700, true);
+    this.soft = new PSys(scene, 1300, 'soft');
+    this.wet = new PSys(scene, 900, 'wet');
+    this.glow = new PSys(scene, 700, 'glow');
     // 刹车印
     const max = 360;
     this.skidMax = max; this.skidI = 0;
@@ -92,8 +95,8 @@ export class FX {
     this.o = new T.Object3D();
     this.last = new Map();
   }
-  setScale(s) { this.soft.mat.uniforms.uScale.value = s; this.glow.mat.uniforms.uScale.value = s; }
-  update(dt) { this.soft.update(dt); this.glow.update(dt); }
+  setScale(s) { for (const k of ['soft', 'wet', 'glow']) this[k].mat.uniforms.uScale.value = s; }
+  update(dt) { this.soft.update(dt); this.wet.update(dt); this.glow.update(dt); }
   smoke(x, y, z, dark = 0.3, amt = 1) {
     const c = 0.25 + (1 - dark) * 0.5;
     this.soft.emit(x + rand(-0.3, 0.3), y, z + rand(-0.3, 0.3), rand(-0.4, 0.4), rand(1.2, 2.4), rand(-0.4, 0.4), rand(1.2, 2.2), 0.8 * amt, 3.2 * amt, c, c, c * 1.02, 0.5, -0.3, 0.6);
@@ -103,7 +106,7 @@ export class FX {
   }
   // 漂移时后轮搓出来的白烟：k 越大越浓
   tyre(x, y, z, vx, vz, k) {
-    const c = rand(0.78, 0.92) * (1 - 0.62 * U.uNight.value); this.soft.emit(x + rand(-0.25, 0.25), y + 0.36, z + rand(-0.25, 0.25), vx * 0.2 + rand(-0.6, 0.6), rand(0.7, 1.5), vz * 0.2 + rand(-0.6, 0.6), rand(0.9, 1.7), 0.7, 1.9 + 1.6 * k, c, c, c, 0.09 + 0.12 * k, -0.2, 1.0);
+    const c = rand(0.78, 0.92); this.soft.emit(x + rand(-0.25, 0.25), y + 0.36, z + rand(-0.25, 0.25), vx * 0.2 + rand(-0.6, 0.6), rand(0.7, 1.5), vz * 0.2 + rand(-0.6, 0.6), rand(0.9, 1.7), 0.7, 1.9 + 1.6 * k, c, c, c, 0.09 + 0.12 * k, -0.2, 1.0);
   }
   sparks(x, y, z, n = 10, v = 6) {
     for (let i = 0; i < n; i++) this.glow.emit(x, y, z, rand(-v, v), rand(1, v), rand(-v, v), rand(0.25, 0.6), 0.16, 0.05, 1.0, rand(0.6, 0.85), 0.3, 1, 14, 0.5);
@@ -112,20 +115,20 @@ export class FX {
     for (let i = 0; i < n; i++) this.soft.emit(x + rand(-0.3, 0.3), y + 0.2, z + rand(-0.3, 0.3), rand(-0.8, 0.8), rand(0.3, 1.0), rand(-0.8, 0.8), rand(0.6, 1.2), 0.6, 2.2, r, g, b, 0.35, -0.1, 1.2);
   }
   spray(x, y, z) {
-    this.soft.emit(x + rand(-0.2, 0.2), y, z + rand(-0.2, 0.2), rand(-1.2, 1.2), rand(4, 6), rand(-1.2, 1.2), rand(0.8, 1.2), 0.35, 0.6, 0.8, 0.92, 1.0, 0.6, 9, 0.2);
+    this.wet.emit(x + rand(-0.2, 0.2), y, z + rand(-0.2, 0.2), rand(-1.2, 1.2), rand(4, 6), rand(-1.2, 1.2), rand(0.8, 1.2), 0.5, 1.1, 0.8, 0.92, 1.0, 0.85, 9, 0.2);
   }
   // 落水的水花：一圈往外溅的水珠，中间一股往上冒；k 是大小
   splash(x, y, z, k = 1) {
-    const S = this.soft, n = Math.round(14 + 24 * k), r0 = 0.35 * k;
+    const S = this.wet, n = Math.round(14 + 24 * k), r0 = 0.35 * k;
     for (let i = 0; i < n; i++) {
       const a = rand(0, 6.283), v = rand(0.8, 2.6) * (0.6 + 0.5 * k);
-      S.emit(x + Math.cos(a) * r0, y, z + Math.sin(a) * r0, Math.cos(a) * v, rand(2.0, 4.6) * (0.55 + 0.45 * k), Math.sin(a) * v, rand(0.5, 1.0), 0.12 + 0.1 * k, 0.32 + 0.34 * k, 0.86, 0.93, 0.97, 0.62, 10, 0.4, y - 0.15);
+      S.emit(x + Math.cos(a) * r0, y, z + Math.sin(a) * r0, Math.cos(a) * v, rand(2.0, 4.6) * (0.55 + 0.45 * k), Math.sin(a) * v, rand(0.5, 1.0), 0.24 + 0.2 * k, 0.6 + 0.62 * k, 0.86, 0.93, 0.97, 0.9, 10, 0.4, y - 0.15);
     }
-    for (let i = 0; i < 4 * k; i++) S.emit(x + rand(-r0, r0), y + 0.1, z + rand(-r0, r0), rand(-0.5, 0.5), rand(3, 5.5) * (0.5 + 0.5 * k), rand(-0.5, 0.5), rand(0.7, 1.1), 0.3 * k, 0.75 * k, 0.9, 0.95, 0.98, 0.42, 10, 0.3, y - 0.2);
+    for (let i = 0; i < 4 * k; i++) S.emit(x + rand(-r0, r0), y + 0.1, z + rand(-r0, r0), rand(-0.5, 0.5), rand(3, 5.5) * (0.5 + 0.5 * k), rand(-0.5, 0.5), rand(0.7, 1.1), 0.5 * k, 1.25 * k, 0.9, 0.95, 0.98, 0.75, 10, 0.3, y - 0.2);
   }
   // 撞断的消防栓：白花花的水柱，散开的水珠，落地溅起的水花
   jet(x, y, z, v) {
-    const S = this.soft;
+    const S = this.wet;
     for (let i = 0; i < 2; i++) S.emit(x + rand(-0.05, 0.05), y + rand(0, 0.5), z + rand(-0.05, 0.05), rand(-0.3, 0.3), v * rand(0.92, 1.06), rand(-0.3, 0.3), rand(0.7, 1.0), 0.3, 0.62, 0.9, 0.95, 1.0, 0.75, 9.5, 0.1);
     S.emit(x, y + 0.2, z, rand(-1.7, 1.7), v * rand(0.7, 1.0), rand(-1.7, 1.7), rand(1.3, 2.0), 0.2, 0.75, 0.84, 0.92, 1.0, 0.5, 9.5, 0.1);
     if (Math.random() < 0.6) { const a = rand(0, 6.283), r = rand(0.3, 2.6); S.emit(x + Math.cos(a) * r, 0.2, z + Math.sin(a) * r, rand(-0.5, 0.5), rand(0.6, 1.8), rand(-0.5, 0.5), rand(0.25, 0.45), 0.25, 0.8, 0.88, 0.94, 1.0, 0.4, 6, 0.4); }

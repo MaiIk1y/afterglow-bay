@@ -34,11 +34,11 @@ export class Job extends Act {
   score(n, pay, rows, { title, msg, lost = '没够铜牌' } = {}) {
     const G = this.G, L = this.L, S = G.save, m = this.grade(n), m0 = medalOf(G, L.id), b0 = S.best[L.id], rec = b0 === undefined || (L.low ? n < b0 : n > b0);
     if (rec && m) S.best[L.id] = Math.round(n * 10) / 10;
-    const best = [L.low ? '最快' : '最好成绩', L.low ? secs(rec && m ? n : b0 ?? n) : String(Math.round(rec && m ? n : b0 ?? n))], card = { title: title || L.n, medal: m, rows: [...rows, ...(b0 === undefined ? [] : [best])], rec: rec && m && b0 !== undefined };
-    if (!m) { const k = L.need[0]; card.sub = `${lost}，铜牌要${L.low ? `在 ${secs(k)}内` : ` ${k} 分`}`; this.M.fail(card.sub, card); return 0; }
+    const f = L.fmt || (L.low ? secs : q => String(Math.round(q))), best = [L.low && !L.fmt ? '最快' : '最好成绩', f(rec && m ? n : b0 ?? n)], card = { title: title || L.n, medal: m, rows: [...rows, ...(b0 === undefined ? [] : [best])], rec: rec && m && b0 !== undefined };
+    if (!m) { const k = L.need[0]; card.sub = L.fmt ? `${f(n)}，${f(k)}才有铜牌` : `${lost}，铜牌要${L.low ? `在 ${secs(k)}内` : ` ${k} 分`}`; this.M.fail(card.sub, card); return 0; }
     let add = 0; for (let k = m0 + 1; k <= m; k++) add += BONUS[k];
     S.medal[L.id] = Math.max(m, m0); if (add) card.rows.push(['奖牌奖金', `$${add.toLocaleString('en-US')}`]);
-    const nx = m < 3 ? L.need[m] : 0; card.sub = m === 3 ? '金牌！这一关到顶了' : `${MEDAL[m].n}，离${MEDAL[m + 1].n}还差 ${L.low ? secs(n - nx) : Math.ceil(nx - n) + ' 分'}`;
+    const nx = m < 3 ? L.need[m] : 0; card.sub = m === 3 ? '金牌！这一关到顶了' : L.fmt ? `${MEDAL[m].n}，${f(nx)}就是${MEDAL[m + 1].n}` : `${MEDAL[m].n}，离${MEDAL[m + 1].n}还差 ${L.low ? secs(n - nx) : Math.ceil(nx - n) + ' 分'}`;
     this.M.win(Math.round((pay + add) / 10) * 10, msg || MEDAL[m].n, card); this.perk(); return m;
   }
   // 一类支线的关卡全拿了金牌：送一样东西（在登记表里写）
@@ -55,7 +55,7 @@ export function choose(M, g, J) {
   G.shop.show({
     title: J.title, sub: J.sub || '', bg: g.color, fg: J.fg || 0x10202b, hi, clerk: g.char, keys: '↑ ↓ 选　E 开始　F 离开', job: true,
     items: () => J.levels.map((L, i) => {
-      const m = medalOf(G, L.id), b = G.save.best[L.id], lock = i > 0 && !medalOf(G, J.levels[i - 1].id), unit = L.low ? secs : n => `${n} 分`;
+      const m = medalOf(G, L.id), b = G.save.best[L.id], lock = i > 0 && !medalOf(G, J.levels[i - 1].id), unit = L.fmt || (L.low ? secs : n => `${n} 分`);
       return {
         id: L.id, n: L.n, d: L.d, p: 0, firm: true, tag: () => (lock ? '没开放' : m ? MEDAL[m].n : '还没拿牌'), md: lock ? -1 : m,
         fx: lock ? '先在前一关拿到铜牌' : `铜 ${unit(L.need[0])}　银 ${unit(L.need[1])}　金 ${unit(L.need[2])}${b === undefined ? '' : `　最好 ${unit(b)}`}`,

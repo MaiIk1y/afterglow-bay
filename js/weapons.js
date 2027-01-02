@@ -381,7 +381,7 @@ export class Arsenal {
       }
       return 0;
     }
-    if (h.what === 'water') { if (near) { fx.jet ? fx.jet(x, y, z, 0.35) : 0; for (let i = 0; i < 6; i++) fx.soft.emit(x, y, z, rand(-0.6, 0.6), rand(1.5, 4), rand(-0.6, 0.6), rand(0.3, 0.6), 0.08, 0.2, 0.86, 0.93, 0.97, 0.7, 10, 0.4, y - 0.1); this.snd.impact('water', x, y, z); } return 0; }
+    if (h.what === 'water') { if (near) { fx.jet ? fx.jet(x, y, z, 0.35) : 0; for (let i = 0; i < 6; i++) fx.wet.emit(x, y, z, rand(-0.6, 0.6), rand(1.5, 4), rand(-0.6, 0.6), rand(0.3, 0.6), 0.14, 0.4, 0.86, 0.93, 0.97, 0.95, 10, 0.4, y - 0.1); this.snd.impact('water', x, y, z); } return 0; }
     if (h.glass || (h.what === 'car' && h.kind === 'glass')) {
       const t = h.glass || h.t, k = t - h.t, X = x + dx * k, Y = y + dy * k, Z = z + dz * k, c = h.car || (h.ch && h.ch.car);
       if (c && near) { S.hole(X, Y, Z, h.nx, h.ny, h.nz, 2, 0.075, c); for (let i = 0; i < 5; i++) fx.soft.emit(X, Y, Z, h.nx * rand(0.5, 2) + rand(-0.8, 0.8), rand(0, 1.6), h.nz * rand(0.5, 2) + rand(-0.8, 0.8), rand(0.3, 0.6), 0.04, 0.03, 0.8, 0.9, 0.95, 0.9, 11, 0.2, Y - 1.4); this.snd.impact('glass', X, Y, Z); }

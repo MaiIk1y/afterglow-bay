@@ -544,14 +544,14 @@ function boot(hot) {
   G.onWade = (car, w) => {
     if (camDist(car.x, car.z) > 90 || Math.random() > 0.5) return;
     const s = Math.sin(car.h), c = Math.cos(car.h), sd = Math.random() < 0.5 ? 1 : -1, f = car.t.len * 0.32, x = car.x + s * f + c * sd * car.t.wid * 0.5, z = car.z + c * f - s * sd * car.t.wid * 0.5, v = Math.min(1.5, car.speed / 12);
-    G.fx.soft.emit(x, w + 0.05, z, c * sd * rand(1, 3) * v + car.vx * 0.3, rand(1.5, 3.4) * v, -s * sd * rand(1, 3) * v + car.vz * 0.3, rand(0.4, 0.8), 0.3, 1.1, 0.86, 0.93, 0.97, 0.55, 9, 0.5, w - 0.1);
+    G.fx.wet.emit(x, w + 0.05, z, c * sd * rand(1, 3) * v + car.vx * 0.3, rand(1.5, 3.4) * v, -s * sd * rand(1, 3) * v + car.vz * 0.3, rand(0.4, 0.8), 0.4, 1.5, 0.86, 0.93, 0.97, 0.85, 9, 0.5, w - 0.1);
     if (Math.random() < 0.3) G.wake.emit(car.x - s * f, car.z - c * f, 0.8, 2.6, 2.4, 0.5);
   };
   G.onSink = (car, w) => {
     if (camDist(car.x, car.z) > 90 || Math.random() > 0.25) return;
     const x = car.x + rand(-1, 1), z = car.z + rand(-1.6, 1.6);
     G.wake.emit(x, z, 0.3, 1.6, 1.8, 0.6);
-    G.fx.soft.emit(x, w, z, 0, rand(0.4, 1.0), 0, rand(0.3, 0.6), 0.15, 0.4, 0.9, 0.95, 0.98, 0.5, 5, 0, w - 0.1);
+    G.fx.wet.emit(x, w, z, 0, rand(0.4, 1.0), 0, rand(0.3, 0.6), 0.25, 0.65, 0.9, 0.95, 0.98, 0.8, 5, 0, w - 0.1);
   };
   G.onCharHit = (ch, car, sp) => {
     if (camDist(ch.x, ch.z) < 60) G.sfx.thud();
@@ -810,7 +810,7 @@ function boot(hot) {
   // 海面网格跟着镜头；浪的大小跟着天气
   const seaTo = p => {
     SEA.cx = p.x; SEA.cz = p.z;
-    SEA.swell = W.seaU.uSwell.value = 1 + 0.9 * G.weather.rain;
+    G.swellK = (G.swellK || 0) + ((G.surge || 0) - (G.swellK || 0)) * 0.03; SEA.swell = W.seaU.uSwell.value = 1 + 0.9 * G.weather.rain + G.swellK;      // surge：有的任务里浪更大
     W.seaU.uRain.value = G.weather.rain;
     W.moveSea(p);
   };

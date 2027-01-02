@@ -3,7 +3,7 @@
 import { CITY } from './city.js';
 import { QZ, SEA_Y } from './sea.js';
 
-const QX = CITY.seaX - 1;       // 旧港西墙的外沿
+const QX = CITY.seaX - 1, PI_ = Math.PI;       // QX：旧港西墙的外沿
 export const FLOAT_Y = -0.6;    // 浮码头的面（比海面高 0.6 米）
 // x0 z0 x1 z1；y0 y1：两头的高度（ax = 'x' 从 x0 到 x1，'z' 从 z0 到 z1）；k：timber 木栈桥、float 浮码头、gang 引桥；run：走道的方向
 export const DECKS = [];
@@ -124,6 +124,26 @@ const WID = { jetski: 1.16, dinghy: 1.95, runabout: 2.44, gofast: 2.75, console:
   for (const [x, z, h] of [[-300, 392, 0.7], [-338, 446, 0.9], [-286, 660, 0.6], [-352, 716, 0.8], [-318, 60, 0.5]]) berth('sea', 'sailer', x, z, h, { anchor: 1 });
 }
 
+// 摆在沙滩拖架上的两辆水上摩托（赛会营地）
+export const SHOWBOATS = [{ type: 'jetski', x: -52.6, z: 449.6, h: 1.25, paint: 1 }, { type: 'jetski', x: -53.2, z: 452.9, h: 1.5, paint: 2 }];
+// ---------- 海上跳台 ----------
+// 漂在水上的斜台：水上摩托、快艇从低的一头冲上去能飞起来。(x, z) 是台子中心，h 是上坡的方向；L 长 W 宽 H 台口比水面高多少
+export const KICK = { L: 11, W: 7.4, H: 2.15, y: SEA_Y - 0.16 };
+export const KICKS = [{ x: -157, z: 424, h: 0 }, { x: -168, z: 730, h: -0.075 }, { x: -297, z: 588, h: 2.93 }, { x: -404, z: 560, h: PI_ }];
+export const kickRise = k => KICK.H * (0.3 * k + 0.7 * k * k);
+// (x, z) 落在哪座跳台上：{ r, u 沿坡 −L/2…L/2, v 横向 }，m 往外放宽多少
+const kq = { r: null, u: 0, v: 0 };
+export function kickAt(x, z, m = 0) {
+  if (x > -140 || x < -420) return null;
+  for (const r of KICKS) {
+    const dx = x - r.x, dz = z - r.z; if (dx * dx + dz * dz > 230) continue;
+    const s = Math.sin(r.h), c = Math.cos(r.h), u = dx * s + dz * c, v = dx * c - dz * s;
+    if (Math.abs(v) < KICK.W / 2 + m && Math.abs(u) < KICK.L / 2 + m) { kq.r = r; kq.u = u; kq.v = v; return kq; }
+  }
+  return null;
+}
+export function kickY(x, z) { const q = kickAt(x, z); return q ? KICK.y + kickRise(q.u / KICK.L + 0.5) : -99; }
+
 // 上面这些长方形按 16 米一格存好，查得快
 const CELL = 16, grid = new Map();
 for (const d of DECKS) for (let i = Math.floor(d.x0 / CELL); i <= Math.floor(d.x1 / CELL); i++) for (let j = Math.floor(d.z0 / CELL); j <= Math.floor(d.z1 / CELL); j++) { const k = i * 4096 + j; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(d); }
@@ -134,6 +154,7 @@ export function dockFloor(x, z, y) {
   const L = grid.get(Math.floor(x / CELL) * 4096 + Math.floor(z / CELL));
   let best = -99;
   if (L) for (const d of L) if (x >= d.x0 && x <= d.x1 && z >= d.z0 && z <= d.z1) { const h = topOf(d, x, z); if (h > best && h < y + 1.2) best = h; }
+  const k = kickY(x, z); if (k > best && k < y + 1.2) best = k;
   return best;
 }
 // 船、游泳的人撞上的码头：一块块盒子（world.js 建图的时候交给 col）

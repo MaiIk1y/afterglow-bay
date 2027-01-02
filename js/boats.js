@@ -1,9 +1,9 @@
 // 船：模型和船漆（models/boats.bin）、开船的物理、停在码头上随浪轻轻晃的船、上下船、外海上自己开来开去的船。
 // 坐标和车一样：h 是朝向，船头朝 +z，左舷是 +x；y 是船身水线那一圈的高度（模型里 y = 0）。
-import { U, patched } from './materials.js';
+import { U, patched, particleMat } from './materials.js';
 import { SEA, QZ, QX, BEACH, seaY, waterAt, offshore } from './sea.js';
 import { collideCircle, groundAt } from './world.js';
-import { BERTHS, SLIPS, boatLen, AFLOAT, halfWidth, toBoat, fromBoat, dockFloor, boatFloor, BF } from './deck.js';
+import { BERTHS, SLIPS, boatLen, AFLOAT, halfWidth, toBoat, fromBoat, dockFloor, boatFloor, BF, KICK, kickAt, kickRise, SHOWBOATS } from './deck.js';
 import { clamp, damp, lerp, rand, pick, d2 } from './util.js';
 import { Ropes } from './harbor.js';
 import { GLASS_MAT } from './carmodel.js';
@@ -43,6 +43,34 @@ const HELM = {
   sailer: { c: [0, 1.30, -4.45], r: 0.46, tilt: 0.12, floor: 0.52, stand: 1, at: [0, 1.4, -4.88] }, cruiser: { c: [0.65, 4.15, 0.95], r: 0.19, tilt: 0.4, floor: 3.55, rake: 0.12 }, superyacht: { c: [0, 9.26, 2.86], r: 0.2, tilt: 0.4, floor: 8.6, rake: 0.12 },
 };
 let KINDS = [];
+
+// ---------- 夜航灯：左红右绿、船尾白，抛锚的桅顶一盏白灯；玩家的船还有一盏跟着视线转的探照灯 ----------
+class Lamps {
+  constructor(G) {
+    this.G = G; const N = (this.N = 240), g = new T.BufferGeometry(), A = (n, k) => { const a = new T.BufferAttribute(new Float32Array(N * n), n).setUsage(T.DynamicDrawUsage); g.setAttribute(k, a); return a; };
+    this.p = A(3, 'position'); this.c = A(4, 'aCol'); this.s = A(1, 'aSize'); g.setDrawRange(0, 0); this.g = g; this.m = new T.Points(g, particleMat('glow')); this.m.frustumCulled = false; this.m.renderOrder = 4; G.scene.add(this.m);
+    // 光柱：淡淡的一道，越远越淡
+    const L = 46, cone = new T.CylinderGeometry(5.6, 0.1, L, 28, 1, true).translate(0, L / 2, 0).rotateX(PI / 2);
+    this.beam = new T.Mesh(cone, new T.ShaderMaterial({ uniforms: { uK: { value: 0 } }, transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending,
+      vertexShader: 'varying float vT; varying vec3 vN, vV; void main(){ vT = position.z / 46.0; vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = -mv.xyz; vN = normalMatrix * normal; gl_Position = projectionMatrix * mv; }',
+      fragmentShader: 'uniform float uK; varying float vT; varying vec3 vN, vV; void main(){ float e = abs(dot(normalize(vN), normalize(vV))); gl_FragColor = vec4(vec3(1.0, 0.94, 0.80), uK * pow(1.0 - vT, 2.2) * smoothstep(0.0, 0.9, e) * smoothstep(0.5, 3.0, length(vV))); }' }));
+    this.beam.frustumCulled = false; this.beam.visible = false; this.beam.renderOrder = 3; G.scene.add(this.beam); this.k = 0; this.yaw = 0;
+  }
+  begin() { this.n = 0; this.on = clamp((U.uNight.value - 0.15) * 2.2, 0, 1); }
+  dot(e, x, y, z, r, g, b, a, d, s = 0.34) { const n = this.n; if (n >= this.N) return; this.n++; this.p.setXYZ(n, e[0] * x + e[4] * y + e[8] * z + e[12], e[1] * x + e[5] * y + e[9] * z + e[13], e[2] * x + e[6] * y + e[10] * z + e[14]); this.c.setXYZW(n, r, g, b, a * this.on); this.s.setX(n, max(s, d * 0.0062)); }
+  boat(b, e, d) {
+    const t = b.t, z = t.L * 0.2, w = halfWidth(t, z) * 0.96, y = b.sheer(z) + 0.1; if (b.anchor) return this.dot(e, 0, t.top + 0.1, 0, 1, 0.95, 0.85, 0.9, d); if (!b.driver && !b.ai) return;
+    this.dot(e, w, y, z, 1, 0.10, 0.06, 0.95, d); this.dot(e, -w, y, z, 0.08, 1, 0.35, 0.9, d); this.dot(e, 0, b.sheer(-t.L * 0.48) + (t.L < 5 ? 0.02 : 0.25), -t.L * 0.49, 1, 0.94, 0.84, 0.75, d, 0.2);
+  }
+  end(dt) {
+    this.g.setDrawRange(0, this.n); this.m.visible = this.n > 0; this.p.needsUpdate = this.c.needsUpdate = this.s.needsUpdate = true;
+    // 探照灯：船头往视线方向照，最多转到两侧
+    const G = this.G, b = G.playerCar && G.playerCar.isBoat && !G.playerCar.dead ? G.playerCar : null; this.k = damp(this.k, b ? this.on : 0, 4, dt); const P = U.uBeamP.value, D = U.uBeamD.value, B = this.beam; B.visible = this.k > 0.02; P.w = this.k > 0.02 ? 2.3 * this.k : 0; if (!B.visible || !b) return;
+    const e = b.sync(), z = b.t.L * 0.34, y = b.sheer(z) + 0.5; P.x = e[4] * y + e[8] * z + e[12]; P.y = e[5] * y + e[9] * z + e[13]; P.z = e[6] * y + e[10] * z + e[14];
+    let a = G.cam.yaw - b.h; a -= 2 * PI * Math.round(a / (2 * PI)); this.yaw = damp(this.yaw, clamp(a, -1.5, 1.5), 9, dt); const h = b.h + this.yaw, q = clamp(-0.05 - P.y * 0.012 - (G.cam.pitch - 0.2) * 0.55, -0.5, 0.06), c = cos(q); D.x = sin(h) * c; D.y = sin(q); D.z = cos(h) * c;
+    B.position.set(P.x, P.y, P.z); B.rotation.set(-q, h, 0, 'YXZ'); B.material.uniforms.uK.value = 0.16 * this.k;
+  }
+}
 const CLEAR = 17;
 
 // ---------- 模型 ----------
@@ -176,6 +204,8 @@ function hullPen(B, cx, cz, r) {
   return pen;
 }
 const bedAt = (x, z) => groundAt(x, z, false, -9);
+// 船底下的面：海面，或者海上跳台的斜面
+const surf = (x, z) => { const y = seaY(x, z), q = kickAt(x, z); return q ? max(y, KICK.y + kickRise(q.u / KICK.L + 0.5)) : y; };
 const polRed = new T.MeshBasicMaterial({ color: 0xff2020, toneMapped: false }), polBlue = new T.MeshBasicMaterial({ color: 0x2050ff, toneMapped: false }), polGeo = new T.BoxGeometry(0.34, 0.1, 0.16);
 
 let boatId = 500000;
@@ -187,7 +217,7 @@ export class Boat {
     this.mesh = new T.Object3D(); this.mesh.rotation.order = 'YXZ';
     if (t.bar) { for (const [m, e] of [[polRed, 1], [polBlue, -1]]) { const b = new T.Mesh(polGeo, m); b.position.set(e * t.bar[0], t.bar[1], t.bar[2]); this.mesh.add(b); } G.scene.add(this.mesh); }
     this.A = new Float32Array(4); this.B = new Float32Array(4); this.pi = Number.isInteger(o.paint) && t.p[o.paint] ? o.paint : Math.floor(Math.random() * t.p.length); this.setPaint(Array.isArray(o.paint) ? o.paint : t.p[this.pi]);
-    this.ph = rand(0, 9); this.lit = o.lit ?? ((type === 'superyacht' || type === 'cruiser' || t.fixed) ? 1 : Math.random() < 0.18 ? 1 : 0);
+    if (o.y !== undefined) this.dry = o.y; this.ph = rand(0, 9); this.lit = o.lit ?? ((type === 'superyacht' || type === 'cruiser' || t.fixed) ? 1 : Math.random() < 0.18 ? 1 : 0);
     this.reset(x, z, h);
   }
   setPaint(p) { this.paint = p; const a = Array.isArray(p) ? p : [p, WHITE]; lin3(a[0], this.A, 0); lin3(a[1], this.B, 0); this.A[3] = this.t.stain ? 1 : 0; this.B[3] = (this.id * 0.377) % 1; }
@@ -204,6 +234,7 @@ export class Boat {
 
   // 停着：跟着海面起伏，缆绳拉着，被撞开了会慢慢荡回来
   bob(dt) {
+    if (this.dry !== undefined) { this.y = this.dry; return; }
     const t = this.t, s = sin(this.h), c = cos(this.h), a = t.L * 0.38, b = t.wid * 0.36, x = this.x, z = this.z;
     if (this.vx || this.vz) {
       this.vx += ((this.mx - x) * 1.4 - this.vx * 1.6) * dt; this.vz += ((this.mz - z) * 1.4 - this.vz * 1.6) * dt; this.x += this.vx * dt; this.z += this.vz * dt;
@@ -224,7 +255,7 @@ export class Boat {
     const t = this.t, c = this.ctl, me = this === G.playerCar, s = sin(this.h), co = cos(this.h), x0 = this.x, z0 = this.z;
     let vf = this.vx * s + this.vz * co, vr = -this.vx * co + this.vz * s;
     const a = t.L * 0.38, b = t.wid * 0.36;
-    const F = seaY(x0 + s * a, z0 + co * a), K = seaY(x0 - s * a, z0 - co * a), Lh = seaY(x0 + co * b, z0 - s * b), Rh = seaY(x0 - co * b, z0 + s * b), w = (F + K + Lh + Rh) / 4;
+    const F = surf(x0 + s * a, z0 + co * a), K = surf(x0 - s * a, z0 - co * a), Lh = surf(x0 + co * b, z0 - s * b), Rh = surf(x0 - co * b, z0 + s * b), w = (F + K + Lh + Rh) / 4;
     const wv = dt > 0 && this.wl !== undefined ? clamp((w - this.wl) / dt, -7, 7) : 0; this.wl = w;
     this.steer = damp(this.steer, this.dead ? 0 : c.steer, t.yl * 1.6, dt);
     const tn = this.tune || 1, thr = this.dead ? 0 : c.thr, sp = abs(vf) / (t.max * tn), inW = this.y - w < t.dr * 0.7, vf0 = vf;
@@ -271,9 +302,20 @@ export class Boat {
     if (!this.driver && !this.dead && this.speed < 0.25 && abs(this.yr) < 0.03 && this.grounded) { this.still += dt; if (this.still > 1.2) { this.live = false; this.moored = true; this.mx = this.x; this.mz = this.z; this.vx = this.vz = this.vf = this.yr = 0; } } else this.still = 0;
   }
 
+  // 海上跳台：停在坡上会往下滑；从侧面、背面撞上去就是一堵墙
+  kick(dt, G, s, co, ia) {
+    const t = this.t, v = this.speed, q0 = kickAt(this.x, this.z, t.L / 2 + 1.5); if (!q0) return; const r = q0.r, rs = sin(r.h), rc = cos(r.h);
+    if (abs(q0.v) < KICK.W / 2 && abs(q0.u) < KICK.L / 2 && this.grounded) { const g = 9.8 * KICK.H / KICK.L * (0.3 + 1.4 * (q0.u / KICK.L + 0.5)) * 0.8 * dt; this.vx -= rs * g; this.vz -= rc * g; }
+    if (abs(q0.v) < KICK.W / 2 + 0.3 && (v < 0.6 || this.vx * rs + this.vz * rc > v * 0.45 || q0.u < 0)) return;      // 顺着坡上来的
+    for (const [oz, cr] of t.circ) {
+      const bx = this.x + s * oz, bz = this.z + co * oz, q = kickAt(bx, bz, cr); if (!q || this.y > KICK.y + kickRise(clamp(q.u / KICK.L + 0.5, 0, 1)) - 0.5) continue;
+      const pv = KICK.W / 2 + cr - abs(q.v), pu = KICK.L / 2 + cr - q.u, e = q.v < 0 ? -1 : 1; let nx, nz, p; if (pv < pu) { nx = rc * e; nz = -rs * e; p = pv; } else { nx = rs; nz = rc; p = pu; }
+      this.x += nx * p; this.z += nz * p; this.bounce(nx, nz, oz, s, co, ia, 1e9, null, G, bx, bz);
+    }
+  }
   // 撞东西：码头、岸壁、浅滩、别的船
   walls(dt, G, s, co) {
-    const t = this.t, ia = min(0.12, 2.2 / (t.L * t.L)), y = this.y;
+    const t = this.t, ia = min(0.12, 2.2 / (t.L * t.L)), y = this.y; if (this.x < -140 && this.x > -420) this.kick(dt, G, s, co, ia);
     let shoal = 0, gx = 0, gz = 0;
     for (const [oz, r] of t.circ) {
       const bx = this.x + s * oz, bz = this.z + co * oz; let nx = 0, nz = 0, dx = 0, dz = 0;
@@ -315,7 +357,7 @@ export class Boat {
     this.av = clamp(this.av + (co * off * ix - s * off * iz) * ia, -2, 2);
     const v = -vn; if (v < 3) { if (v > 0.8 && this === G.playerCar && !(this.scr > 0)) { this.scr = 0.4; G.sfx.thud(); } return; }
     if (G.onImpact) G.onImpact(this, v, px, pz);
-    this.damage((v - 4) * 2.6 / Math.sqrt(max(0.6, t.mass * 0.5)), G);
+    this.damage((v - 4) * 2.6 / Math.sqrt(max(2.2, t.mass * 0.5)), G);
     if (o && !o.t.fixed) { o.damage((v - 4) * 2.2 * min(1.5, t.mass / o.t.mass), G); o.hitByPlayer = this === G.playerCar ? G.clock : o.hitByPlayer; if (o.t.police && this === G.playerCar && G.ramCool <= 0) { G.ramCool = 3; G.crime('ramcop'); } }
   }
   damage(d, G) {
@@ -331,7 +373,7 @@ export class Boat {
     this.pitch = damp(this.pitch, -0.5 * ss(1, 9, k), 0.6, dt); this.roll = damp(this.roll, 0.22 * sin(this.ph) * ss(2, 9, k), 0.5, dt);
     this.y = max(w - 0.06 * k * k * (1 + 0.3 * t.dr), bed - 0.5);
     if (this.y < w - t.top - t.len * 0.3 || this.y <= bed - 0.45) { if (k > 12) this.gone = true; }
-    else if (Math.random() < dt * 9) { const z = rand(-0.4, 0.4) * t.L, x = this.x + sin(this.h) * z, q = this.z + cos(this.h) * z; G.wake.emit(x, q, 0.4, 2.4, 2.4, 0.7); G.fx.soft.emit(x, w, q, 0, rand(0.6, 1.6), 0, 0.6, 0.2, 0.6, 0.9, 0.95, 0.98, 0.5, 5, 0, w - 0.1); }
+    else if (Math.random() < dt * 9) { const z = rand(-0.4, 0.4) * t.L, x = this.x + sin(this.h) * z, q = this.z + cos(this.h) * z; G.wake.emit(x, q, 0.4, 2.4, 2.4, 0.7); G.fx.wet.emit(x, w, q, 0, rand(0.6, 1.6), 0, 0.6, 0.3, 0.9, 0.9, 0.95, 0.98, 0.8, 5, 0, w - 0.1); }
   }
   // 子弹、火箭弹：沿射线一小步一小步看进没进船壳、舱室
   rayHit(ox, oy, oz, dx, dy, dz, H) {
@@ -389,6 +431,7 @@ export class Fleet {
     const hm = hullMap(); this.hullU = [];
     const S = G.W.seaU; S.uHullT.value = hm.tex; S.uHullN.value = hm.rows;
     for (const b of BERTHS) if (!b.mine) this.add(b.type, b.x, b.z, b.h, { a: b.a, anchor: b.anchor });
+    for (const b of SHOWBOATS) this.add(b.type, b.x, b.z, b.h, { kind: 'show', paint: b.paint, lit: 0, y: groundAt(b.x, b.z) + 0.45 + BT[b.type].dr });
     this.mat = boatMat(); this.glassMat = GLASS_MAT.clone(); this.glassMat.color.setHex(0x1a262c).convertSRGBToLinear(); this.glassMat.transmission = 0.80; this.ropes = new Ropes(G);
     const cap = {}; for (const b of this.list) cap[b.type] = (cap[b.type] || 0) + 1;
     for (const k of KINDS) this.sets[k] = BT[k].geo.map((g, l) => {
@@ -479,7 +522,7 @@ export class Fleet {
     const pl = v / t.max, rate = clamp((v - 3) * 2.4, 0, 46) * (t.lift ? 1 : 0.6); let n = rate * dt; n = Math.floor(n) + (Math.random() < n % 1 ? 1 : 0);
     for (let i = 0; i < n; i++) {
       const e = Math.random() < 0.5 ? 1 : -1, z = lerp(0.34, -0.05, pl * 0.8) * t.L + rand(-0.12, 0.1) * t.L, o = e * (halfWidth(t, z) * 0.92 + 0.05), x = b.x + c * o + s * z, q = b.z - s * o + c * z, u = rand(0.10, 0.26) * v, w = seaY(x, q);
-      G.fx.soft.emit(x, w + 0.08, q, c * e * u + b.vx * 0.55, rand(0.06, 0.17) * v + 0.4, -s * e * u + b.vz * 0.55, rand(0.35, 0.8), 0.12 + W * 0.03, 0.4 + W * 0.09, 0.88, 0.94, 0.97, 0.5, 9, 0.8, w - 0.1);
+      G.fx.wet.emit(x, w + 0.08, q, c * e * u + b.vx * 0.55, rand(0.06, 0.17) * v + 0.4, -s * e * u + b.vz * 0.55, rand(0.35, 0.8), 0.28 + W * 0.05, 0.85 + W * 0.2, 0.9, 0.95, 0.98, 0.8, 9, 0.8, w - 0.1);
     }
   }
 
@@ -488,7 +531,7 @@ export class Fleet {
     const G = this.G, p = G.playerPos;
     if (!this.lanes) this.lanes = LANES.map((l, i) => ({ l, b: null, i, t: 0 }));
     for (const L of this.lanes) {
-      const b = L.b;
+      const b = L.b; if (this.clear && L.l.pts[0][1] < 1000) { if (b && b !== G.playerCar) { this.remove(b); L.b = null; } L.t = 1; continue; }      // 有比赛：海湾里的船先请走
       if (!b) {
         const P = L.l.pts, k = Math.floor(Math.random() * P.length), a = P[k], c = P[(k + 1) % P.length];
         if (d2(a[0], a[1], p.x, p.z) < 260 * 260 && G.state === 'play' && L.t !== 0) continue;
@@ -583,9 +626,9 @@ export class Fleet {
   reach(ch) {
     let best = null, bd = 2.3;
     if (!AFLOAT.length) return null;
-    if (!ch.swim) { boatFloor(ch.x, ch.z, ch.y + 0.2); const on = BF.b; if (on) return on.t.seat && !on.dead && !on.sunk ? on : null; }
+    if (!ch.swim) { boatFloor(ch.x, ch.z, ch.y + 0.2); const on = BF.b; if (on) return on.t.seat && !on.dead && !on.sunk && on.dry === undefined ? on : null; }
     for (const b of AFLOAT) {
-      const t = b.t; if (!t.seat || b.dead || t.fixed || b.speed > 5 || abs(ch.y - b.y) > 4) continue;
+      const t = b.t; if (!t.seat || b.dead || b.dry !== undefined || t.fixed || b.speed > 5 || abs(ch.y - b.y) > 4) continue;
       const q = toBoat(b, ch.x, ch.z, q_), hl = t.L / 2, d = hypot(max(0, abs(q.x) - halfWidth(t, clamp(q.z, -hl, hl))), max(0, abs(q.z) - hl)); if (d < bd) { bd = d; best = b; }
     }
     return best;
@@ -625,7 +668,7 @@ export class Fleet {
   // ---------- 画 ----------
   view(cam) {
     if (!this.ok || this.warmOn) return;
-    const G = this.G, cp = cam.position, far = U.fogFar.value, lo = U.uQ.value ? 1 : 0.6, dt = this.vdt || 0, cand = [];
+    const G = this.G, cp = cam.position, far = U.fogFar.value, lo = U.uQ.value ? 1 : 0.6, dt = this.vdt || 0, cand = [], lamps = this.lamps || (this.lamps = new Lamps(G)); lamps.begin();
     for (const k of KINDS) for (const m of this.sets[k]) m.count = 0;
     const put = (m, b, e) => { const u = m.userData, i = m.count; if (i >= u.n) return; m.instanceMatrix.array.set(e, i * 16); u.A.array.set(b.A, i * 4); u.B.array.set(b.B, i * 4); const S = u.S.array; S[i * 4] = b.driver ? 1 : b.lit; S[i * 4 + 1] = b.wreck; S[i * 4 + 2] = b.t.boot; S[i * 4 + 3] = b.ph; m.count = i + 1; };
     for (const b of this.list) {
@@ -634,14 +677,14 @@ export class Fleet {
       if (!vis) { if (!b.gone && dd < 90 * 90) cand.push([dd, b]); continue; }
       if (!b.live && !b.near && !b.sunk) b.bob(dt);
       const e = b.sync(), l = dd < ((24 + t.len * 1.5) * lo) ** 2 ? 0 : 1;
-      put(this.sets[b.type][l], b, e); if (b.sail > 0.5 && this.sets.sails) put(this.sets.sails[l], b, e);
+      put(this.sets[b.type][l], b, e); if (lamps.on && !b.dead && !b.sunk && !b.wreck) lamps.boat(b, e, Math.sqrt(dd)); if (b.sail > 0.5 && this.sets.sails) put(this.sets.sails[l], b, e);
       if (b.dead && !b.sunk) { if (Math.random() < dt * 26) G.fx.fire(b.x - sin(b.h) * t.len * 0.25, b.y + 1.1, b.z - cos(b.h) * t.len * 0.25); if (Math.random() < dt * 9) G.fx.smoke(b.x - sin(b.h) * t.len * 0.25, b.y + 1.8, b.z - cos(b.h) * t.len * 0.25, 0.85, 1.4); }
       else if (b.wreck && b.sunk < 7 && Math.random() < dt * 8) G.fx.smoke(b.x, b.y + 1.2, b.z, 0.8, 1.6);
       else if (b.hp < t.hp * 0.45 && Math.random() < dt * 24 * (0.45 - b.hp / t.hp)) G.fx.smoke(b.x - sin(b.h) * t.L * 0.4, b.y + t.sh[0], b.z - cos(b.h) * t.L * 0.4, (0.45 - b.hp / t.hp) * 2);
       if (dd < 170 * 170) cand.push([dd - t.len * t.len * 0.2, b]);
     }
     for (const k of KINDS) for (const m of this.sets[k]) { m.visible = m.count > 0; if (m.userData.w) { m.userData.w.count = m.count; m.userData.w.visible = m.visible; } if (m.count) { m.instanceMatrix.needsUpdate = true; const u = m.userData; u.A.needsUpdate = u.B.needsUpdate = u.S.needsUpdate = true; } }
-    this.ropes.update(this.list, cp);
+    lamps.end(dt); this.ropes.update(this.list, cp);
     // 离镜头最近的几条船：告诉海面它们的外形
     cand.sort((a, b) => a[0] - b[0]);
     const S = G.W.seaU;

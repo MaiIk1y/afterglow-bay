@@ -90,6 +90,7 @@ body:not(.playing) #hud{opacity:0}
 /* 支线的记分牌、成绩卡 */
 #score{position:absolute;left:50%;top:var(--st);transform:translateX(-50%);width:min(340px,36vw);background:var(--pill);border-radius:14px;padding:8px 16px 12px}
 #score[hidden]{display:none}
+#hud:has(#score:not([hidden])) #tl{width:min(360px,58vw,calc(50vw - min(170px,18vw) - var(--sl) - 10px))}
 #score .r{display:grid;grid-template-columns:1fr auto 1fr;align-items:baseline;gap:12px;font-weight:700;font-size:14px}
 #scL{opacity:.8}
 #scR{text-align:right;opacity:.9}

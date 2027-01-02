@@ -123,7 +123,7 @@ export class Weather {
         this.splash -= 1;
         const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * 16;
         const x = f.x + Math.cos(a) * r, z = f.z + Math.sin(a) * r;
-        G.fx.soft.emit(x, groundAt(x, z, true) + 0.04, z, rand(-0.5, 0.5), rand(1.1, 1.9), rand(-0.5, 0.5), rand(0.16, 0.26), 0.06, 0.15, 0.86, 0.9, 0.95, 0.5, 9, 0.5);
+        G.fx.wet.emit(x, groundAt(x, z, true) + 0.04, z, rand(-0.5, 0.5), rand(1.1, 1.9), rand(-0.5, 0.5), rand(0.16, 0.26), 0.07, 0.24, 0.86, 0.9, 0.95, 0.7, 9, 0.5);
       }
       this.splash = Math.min(this.splash, 4);
     }

@@ -43,7 +43,17 @@ export const U = {
   uRoom: { value: new Float32Array(60) }, uRoomP: { value: null },
   // 名车馆的大厅：原点 xz、地面高、灯多亮（0 = 离得远，不算）；uHallN：外面照进来多少天光
   uHall: { value: new T.Vector4() },
+  // 玩家船上的探照灯：位置和亮度（0 = 关着）；方向和照多宽（夹角的余弦）
+  uBeamP: { value: new T.Vector4() }, uBeamD: { value: new T.Vector4(0, 0, 1, 0.953) },
 };
+const BEAM = `// 船头的探照灯照到这里有多亮
+uniform vec4 uBeamP, uBeamD;
+vec3 beamLight(vec3 wp){
+  if (uBeamP.w <= 0.0) return vec3(0.0);
+  vec3 d = wp - uBeamP.xyz; float l = length(d), c = dot(d, uBeamD.xyz) / max(l, 0.01);
+  return vec3(1.0, 0.94, 0.80) * uBeamP.w * (smoothstep(uBeamD.w, uBeamD.w + 0.042, c) * (1.0 - smoothstep(70.0, 130.0, l)) / (1.0 + l * l * 0.0016) + 0.13 * (1.0 - smoothstep(0.6, 5.0, l)));
+}
+`;
 
 const HASH = `
 const mat2 ROT1 = mat2(0.80, -0.60, 0.60, 0.80), ROT2 = mat2(0.36, 0.93, -0.93, 0.36);   // 细的那几层噪声转个角度，免得叠出横平竖直的格子
@@ -194,7 +204,7 @@ for (int s_ = 0; s_ < 5; s_++) {
 function injectWorld(sh, extraFrag, opt = {}) {
   Object.assign(sh.uniforms, {
     uNight: U.uNight, uTime: U.uTime, uCam: U.uCam, uWet: U.uWet, uSkyH: U.uSkyH,
-    uLampMap: U.uLampMap, uLampBox: U.uLampBox, uSunDir: U.uSunDir, uSunC: U.uSunC, uQ: U.uQ,
+    uLampMap: U.uLampMap, uLampBox: U.uLampBox, uSunDir: U.uSunDir, uSunC: U.uSunC, uQ: U.uQ, uBeamP: U.uBeamP, uBeamD: U.uBeamD,
     uRooms: U.uRooms, uShop: U.uShop, uSign: U.uSign, uKit: U.uKit, uHomeP: U.uHomeP, uHomeQ: U.uHomeQ, uHomeE: U.uHomeE,
   });
   sh.vertexShader = sh.vertexShader
@@ -245,12 +255,12 @@ uniform sampler2D uLampMap; uniform vec4 uLampBox; uniform vec3 uSunDir; uniform
 #define FLATV varying
 #endif
 varying vec3 vWP; varying vec3 vWN; FLATV float vTop; FLATV float vSeed; FLATV float vFlags; varying vec3 vLoc; FLATV vec3 vSize; varying vec3 vLN;
-${HASH}
+${HASH}${BEAM}
 // 路灯照到这里的光（夜里才有）；离地越高越暗
 vec3 lampLight(vec3 wp){
-  vec2 uv = (wp.xz - uLampBox.xy) / uLampBox.zw;
-  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec3(0.0);
-  return texture2D(uLampMap, uv).rgb * (1.4 * uNight) * (1.0 - smoothstep(3.0, 13.0, wp.y));
+  vec2 uv = (wp.xz - uLampBox.xy) / uLampBox.zw; vec3 b = beamLight(wp);
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return b;
+  return b + texture2D(uLampMap, uv).rgb * (1.4 * uNight) * (1.0 - smoothstep(3.0, 13.0, wp.y));
 }
 ${opt.pre || ''}`)
     .replace('#include <color_fragment>', `#include <color_fragment>
@@ -396,7 +406,7 @@ rough_ = mix(rough_, rough_ * 0.75, uWet);
 metal_ = 0.0;
 vec2 luv = (vWP.xz - uLampBox.xy) / uLampBox.zw;
 if (luv.x > 0.0 && luv.y > 0.0 && luv.x < 1.0 && luv.y < 1.0) glow += col * texture2D(uLampMap, luv).rgb * 1.4 * uNight;
-lampK = 0.0;`);
+glow += col * beamLight(vWP); lampK = 0.0;`);
   m.polygonOffset = true; m.polygonOffsetFactor = 2; m.polygonOffsetUnits = 4;
   return m;
 }
@@ -819,7 +829,7 @@ diffuseColor = vec4(c_, 1.0 - smoothstep(-0.9, 0.25, e_)); rough_ = mix(0.97, 0.
 export function vcMat(key = 'vc', params = {}) {
   const m = new T.MeshStandardMaterial(Object.assign({ vertexColors: true, roughness: 0.75, metalness: 0 }, params));
   m.onBeforeCompile = sh => {
-    sh.uniforms.uL = U.uLights; for (const k of ['uLampMap', 'uLampBox', 'uNight']) sh.uniforms[k] = U[k];
+    sh.uniforms.uL = U.uLights; for (const k of ['uLampMap', 'uLampBox', 'uNight', 'uBeamP', 'uBeamD']) sh.uniforms[k] = U[k];
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float emit;\nvarying float vEmit; varying vec3 vPW;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -831,9 +841,9 @@ vEmit = emit;
   vPW = (modelMatrix * w_).xyz; }`);
     // 夜里路灯也照得到（跟 lampLight 一样）
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vEmit; varying vec3 vPW;\nuniform float uL; uniform sampler2D uLampMap; uniform vec4 uLampBox; uniform float uNight;')
+      .replace('#include <common>', '#include <common>\nvarying float vEmit; varying vec3 vPW;\nuniform float uL; uniform sampler2D uLampMap; uniform vec4 uLampBox; uniform float uNight;\n' + BEAM)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-totalEmissiveRadiance += vColor * vEmit * uL * 2.0;
+totalEmissiveRadiance += vColor * vEmit * uL * 2.0 + diffuseColor.rgb * beamLight(vPW);
 { vec2 lu = (vPW.xz - uLampBox.xy) / uLampBox.zw;
   if (lu.x > 0.0 && lu.y > 0.0 && lu.x < 1.0 && lu.y < 1.0) totalEmissiveRadiance += diffuseColor.rgb * texture2D(uLampMap, lu).rgb * (1.4 * uNight) * (1.0 - smoothstep(3.0, 13.0, vPW.y)); }`);
   };
@@ -1189,7 +1199,7 @@ varying vec3 vW; varying float vD;
 uniform float uSwell, uRain; uniform vec3 uCam; uniform sampler2D uDepth; uniform vec4 uDepthBox, uShark, uShark2;
 // 镜头附近的船：A 位置和朝向，B 半长、速度、半宽、吃水，C 高度、俯仰、侧倾、第几种船；uHullT 是船壳在各个高度的宽度
 uniform vec4 uHullA[6], uHullB[6], uHullC[6]; uniform sampler2D uHullT, uLampMap; uniform float uHullN; uniform vec4 uLampBox;
-${HASH}${SEA_GLSL}
+${HASH}${BEAM}${SEA_GLSL}
 // 水底下的鲨鱼：一道前宽后窄、尾巴摆来摆去的影子
 float sharkShade(vec2 p, vec4 s, float t){
   if (s.w <= 0.0) return 0.0;
@@ -1309,6 +1319,8 @@ void main(){
   }
   foam *= mix(0.55, 1.0, far);
   col = mix(col, (uSky * 0.55 + vec3(0.30) * (1.0 - uNight) + uSunCol * 0.22 * (1.0 - uNight)) , clamp(foam, 0.0, 1.0) * 0.86);
+  // 探照灯扫过水面：水里透出一点蓝绿，浪尖反光，泡沫最亮
+  if (uBeamP.w > 0.0) { vec3 bl = beamLight(vW); col += bl * (vec3(0.012, 0.05, 0.055) + 0.10 * max(0.0, dot(n, normalize(uBeamP.xyz - vW)) * 1.4 - 0.12) * vec3(0.7, 0.9, 1.0) + 0.42 * clamp(foam, 0.0, 1.0)); }
   alpha = clamp(max(1.0 - exp(-max(dm, 0.0) * 1.15), max(fr * smoothstep(0.0, 0.25, dm), foam * 0.9)), 0.0, 1.0);
 #endif
   col = mix(col, airColor(-v), smoothstep(fogNear, fogFar, airDist(vW - cameraPosition, cameraPosition.y)));
@@ -1359,7 +1371,43 @@ void main(){
 }
 
 // 粒子（烟、火、火花）
-export function particleMat(additive) {
+// 烟团、碎水珠的样子：2×2 四种，只用透明度
+function puffTex(wet) {
+  const S = 256, c = document.createElement('canvas'); c.width = c.height = S * 2; const g = c.getContext('2d'); let q = wet ? 7 : 3; const R = () => ((q = (q * 16807) % 2147483647) / 2147483647), PI2 = Math.PI * 2;
+  const blob = (x, y, r, a) => { const d = g.createRadialGradient(x, y, 0, x, y, r); d.addColorStop(0, `rgba(255,255,255,${a})`); d.addColorStop(0.45, `rgba(255,255,255,${a * 0.55})`); d.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = d; g.beginPath(); g.arc(x, y, r, 0, PI2); g.fill(); };
+  for (let k = 0; k < 4; k++) {
+    const X = (k % 2 + 0.5) * S, Y = ((k >> 1) + 0.5) * S;
+    if (!wet) { for (let i = 0; i < 74; i++) { const a = R() * PI2, r = Math.pow(R(), 0.7) * 0.29 * S, s = (0.07 + 0.13 * R()) * S; blob(X + Math.cos(a) * r, Y + Math.sin(a) * r, s, 0.10 + 0.12 * R()); } continue; }
+    // 几小撮不规则的碎沫：每撮中间一团雾，周围散着大大小小的水珠
+    const G2 = () => (R() + R() + R() - 1.5) / 1.5, n = 5 + Math.floor(R() * 3);
+    for (let j = 0; j < n; j++) {
+      const a = R() * PI2, r = Math.sqrt(R()) * 0.24 * S, x = X + Math.cos(a) * r, y = Y + Math.sin(a) * r, w = (0.10 + 0.12 * R()) * S, e = R() * PI2, ce = Math.cos(e), se = Math.sin(e); blob(x, y, w * 1.05, 0.34); blob(x + G2() * w * 0.5, y + G2() * w * 0.5, w * 0.6, 0.38);
+      for (let i = 0; i < 46; i++) { const u = G2() * w * 1.7, v = G2() * w * 0.8, px = x + u * ce - v * se, py = y + u * se + v * ce, d = Math.hypot(px - X, py - Y) / (0.47 * S); if (d > 0.96) continue; g.fillStyle = `rgba(255,255,255,${(0.35 + 0.6 * R()) * (1 - 0.4 * d)})`; g.beginPath(); g.ellipse(px, py, 0.9 + 4.2 * Math.pow(R(), 4), 0.9 + 3.4 * Math.pow(R(), 4), R() * 3, 0, PI2); g.fill(); }
+    }
+  }
+  const t = new T.CanvasTexture(c); t.anisotropy = 2; return t;
+}
+// kind：'glow' 发光的（火、火花）、'soft' 烟和尘土、'wet' 水花；烟和水花自己不发光，夜里会暗下去，探照灯照到才亮
+export function particleMat(kind) {
+  const additive = kind === 'glow', wet = kind === 'wet';
+  if (!additive) return new T.ShaderMaterial({
+    uniforms: { uScale: { value: 800 }, uNight: U.uNight, uBeamP: U.uBeamP, uBeamD: U.uBeamD, tP: { value: puffTex(wet) } },
+    vertexShader: `
+attribute vec4 aCol; attribute float aSize; attribute vec2 aSeed; varying vec4 vCol; varying vec4 vR; varying vec2 vT;
+uniform float uScale, uNight;
+${BEAM}
+void main(){
+  float a = aSeed.x * 40.0 + aSeed.y * (aSeed.x - 0.5) * 1.6, k = floor(fract(aSeed.x * 7.31) * 4.0); vR = vec4(cos(a), sin(a), mod(k, 2.0), floor(k / 2.0)); vT = vec2(aSeed.y, smoothstep(0.10, 0.24, aSize));
+  vCol = vec4(aCol.rgb * (mix(vec3(1.0), ${wet ? 'vec3(0.13, 0.17, 0.27)' : 'vec3(0.30, 0.33, 0.42)'}, uNight) + beamLight((modelMatrix * vec4(position, 1.0)).xyz) * 0.7), aCol.a);
+  vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = clamp(aSize * uScale / max(0.5, -mv.z), 1.0, 260.0); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `
+varying vec4 vCol; varying vec4 vR; varying vec2 vT; uniform sampler2D tP;
+void main(){ vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) discard; float a = smoothstep(0.5, 0.1, d);
+  float p = texture2D(tP, (vec2(c.x * vR.x - c.y * vR.y, c.x * vR.y + c.y * vR.x) + 0.5 + vR.zw) * 0.5).a;
+  ${wet ? 'p = clamp(p * (1.1 + 0.5 * vT.x) - 0.42 * vT.x * vT.x, 0.0, 1.0);' : ''}
+  gl_FragColor = vec4(vCol.rgb, vCol.a * mix(a, p * ${wet ? '1.25' : 'smoothstep(0.5, 0.42, d) * 1.1'}, vT.y)); }`,
+    transparent: true, depthWrite: false,
+  });
   return new T.ShaderMaterial({
     uniforms: { uScale: { value: 800 } },
     vertexShader: `
@@ -1372,7 +1420,7 @@ void main(){ vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) dis
   gl_FragColor = vec4(vCol.rgb, vCol.a * a); }`,
     transparent: true,
     depthWrite: false,
-    blending: additive ? T.AdditiveBlending : T.NormalBlending,
+    blending: T.AdditiveBlending,
   });
 }
 

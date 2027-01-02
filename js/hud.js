@@ -330,7 +330,7 @@ export class HUD {
     const M = G.missions;
     const obj = M.objective();
     this.set('objText', 'obj', obj ? obj.text : '', (e, v) => { e.textContent = v; $('obj').hidden = !v; });
-    const tm = obj && obj.timer != null ? fmtTime(obj.timer) : '';
+    const tm = obj && obj.timer != null ? fmtTime(obj.timer) : obj && typeof obj.up === 'number' ? fmtTime(obj.up) : '';      // timer 倒计时，up 正着数
     this.set('objTimer', 'tm', tm, (e, v) => { e.textContent = v; e.hidden = !v; });
     this.set('objTimer', 'tmw', obj && obj.timer != null && obj.timer < 10, (e, v) => e.classList.toggle('warn', v));
     this.set('prompt', 'prompt', G.prompt || '', (e, v) => { e.textContent = v; e.classList.toggle('show', !!v); });
