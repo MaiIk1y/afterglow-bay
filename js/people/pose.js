@@ -139,7 +139,7 @@ function gait(v) {
 }
 
 // ---------- 每个人记住的平滑量 ----------
-const newAnim = () => ({ gl: 0, gr: 0, fold: 0, hold: 0, aimk: 0, fight: 0, relw: 0, v: 0, wave: 0, hands: 0, air: 0, grab: 0, down: 0, crouch: 0, seed: Math.random(), turn: 0, h: null, swim: 0, prone: 0, climb: 0, sos: 0 });
+const newAnim = () => ({ gl: 0, gr: 0, fold: 0, hold: 0, aimk: 0, fight: 0, relw: 0, v: 0, wave: 0, hands: 0, air: 0, grab: 0, down: 0, crouch: 0, seed: Math.random(), turn: 0, h: null, swim: 0, prone: 0, climb: 0, sos: 0, haul: 0 });
 
 // 静止站立的几种站法：身体重心偏向哪条腿、手怎么放
 function spineTo(pitch, yaw, roll, chest) {
@@ -293,6 +293,8 @@ function solve(ch, A, t, seat) {
       if (ch.climbH) { const q = sm(0.05, 0.4, ch.climbT); swingTo(sd, climb_, sd * 0.24, lerp(-0.1, -0.95, q), lerp(0.75, 0.42, q), sd * 0.02, lerp(0.35, -1, q), lerp(0.7, 0.3, q)); }      // 翻栏杆：两手往前一伸，撑在栏杆上
       else swingTo(sd, climb_, sd * 0.2, 0.35 - 1.1 * ch.climbT, 0.75, sd * 0.05, 0.75 - 1.6 * ch.climbT, 0.35);
     }
+    // 双手抱着东西走（搬钱袋、搬箱子）
+    if (A.haul > 0.001) swingTo(sd, A.haul, sd * 0.30, -0.90, 0.26, -sd * 0.34, 0.10 + 0.02 * sin(ch.phase * 2 || 0), 0.95);
     if (A.grab > 0.001) swingTo(sd, A.grab, sd * 0.05, -0.18, 0.95, -sd * 0.05, 0.10, 1.0);
     // 举手：手过头顶，一直在抖
     if (A.hands > 0.001) { const q = 0.03 * sin(t * 23 + sd); swingTo(sd, A.hands, sd * 0.80, 0.30, 0.34, sd * (0.02 + q), 1.0, 0.10 - q); }
@@ -650,6 +652,7 @@ export function poseChar(ch, body, data, off, t, dt) {
   A.prone += ((ch.swim ? sm(0.5, 1.5, ch.speed) : 0) - A.prone) * damp(4);
   A.climb += ((ch.climbT !== undefined && ch.climbT < 1 ? 1 : 0) - A.climb) * damp(12);
   A.sos += ((ch.sos && ch.swim ? 1 : 0) - A.sos) * damp(6);
+  A.haul += ((ch.haul && !seated && ch.state !== 'down' ? 1 : 0) - A.haul) * damp(9);
   A.hold += ((ch.wp && (!seated || (ch.aiming && ch.wp.side)) ? 1 : 0) - A.hold) * damp(16);
   A.aimk += ((ch.aiming ? 1 : 0) - A.aimk) * damp(ch.aiming ? 15 : 8);
   A.phk = (A.phk || 0) + ((ch.wp && ch.wp.id === 'phone' && !seated && ch.state !== 'down' ? 1 : 0) - (A.phk || 0)) * damp(7);

@@ -5,6 +5,8 @@ import { Range, RANGES } from './range.js';
 import { Drift, DRIFTS } from './drift.js';
 import { Regatta, RACES } from './regatta.js';
 import { Rescue, SHIFTS } from './rescue.js';
+import { Escort, RUNS, CREW } from './escort.js';
+import { armorUp, NAVY } from './vankit.js';
 import { fullLook } from './people.js';
 
 Object.assign(INFO, {
@@ -12,6 +14,7 @@ Object.assign(INFO, {
   drift: { title: '云顶漂移', brief: '借你一辆车，一路漂到山脚。' },
   regatta: { title: '水上竞速', brief: '借你一条艇，跟五个对手抢名次。' },
   rescue: { title: '海上救援', brief: '开救生艇出海，把落水的人接回来。' },
+  escort: { title: '武装押运', brief: '开装甲运钞车送钱，一路上有人抢。' },
 });
 class Soon { constructor() { this.bad = '还没开张'; } }
 export const JOBS = {
@@ -46,6 +49,12 @@ export const JOBS = {
       x: -50, z: 226, cars: [['shanmao', 0xd8341c, -43.4, 231.8, 2.7]],
       crew: [[fullLook({ female: true, outfit: 'f_shorts', head: 'f5', hat: 'cap', hatC: 0xd8352a, skin: 0xe0ac86, hair: 0x1b1410, shirt: 0xf2c014, pants: 0xd8352a, shoes: 0xf2f0ea }), -55.9, 228.1, -1.57, null, 1.72], [fullLook({ outfit: 'm_shorts', head: 'm1', skin: 0xb07c58, hair: 0x15100e, shirt: 0xe8402f, pants: 0xd8352a, shoes: 0xf2f0ea }), -50.9, 219.9, -2.2]],
     },
+  },
+  escort: {
+    K: Escort, title: '晚霞押运', sub: 'AFTERGLOW SECURE TRANSIT', levels: RUNS, hi: ['今天跑哪趟？车加好油了。', '钱不等人，挑一趟。', '阿虎已经坐上副驾了，就等你。'], no: G => (G.wanted >= 1 ? '你身上还背着通缉？开运钞车更招眼，先去避避。' : ''),
+    hello: [['四姐', '会开大车吗？我这儿正缺司机。'], ['四姐', '车是装甲的，子弹打不着驾驶室。可后门挨撞挨多了会震开，钱袋就掉在路上。'], ['四姐', '有人追就按 E 撒钉刺。掉了东西，慢下来从旁边过，阿虎会捡。'], ['四姐', '三趟都拿金牌，我让人给你每一辆车都衬上防弹钢板。']],
+    perk: { id: 'plate', n: '防弹钢板', d: '以后开什么车都少受四成伤' },
+    scene: { x: 870, z: 104, cars: [['hauler', NAVY, 885, 100.9, 0, armorUp], ['hauler', NAVY, 893, 100.9, 0, armorUp]], crew: [[CREW[0], 871.1, 109.1, -1.2], [CREW[1], 859.7, 98.3, 0.3, null, 1.05]] },
   },
 };
 for (const k in JOBS) JOBS[k].choose = choose;

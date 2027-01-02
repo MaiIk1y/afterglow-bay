@@ -708,7 +708,7 @@ function boot(hot) {
   };
   const advanceTime = (dt, fast) => {
     const t = G.time % 24, isNight = t >= 20 || t < 5;
-    G.time = (G.time + (dt / (isNight ? 15 : 30)) * (fast ? 24 : 1)) % 24;
+    G.time = (G.time + (dt / (isNight ? 15 : 30)) * (fast ? 24 : G.clockK ?? 1)) % 24;      // clockK：任务里让时钟走慢点，天色不会中途变样
   };
 
   // ---------- 每帧 ----------

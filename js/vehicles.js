@@ -105,7 +105,7 @@ export class Car {
     this.steer = 0; this.vf = 0; this.slip = 0; this.spin = 0; this.sl = 0;
     this.roll = 0; this.troll = 0; this.pitch = 0; this.tpitch = 0; this.accP = 0;
     this.grounded = true; this.air = 0; this.lastImpact = 0;
-    this.hp = this.t.hp; this.dead = false; this.fire = 0; this.exploded = false;
+    this.hp = this.t.hp; this.dead = false; this.fire = 0; this.exploded = false; this.flat = 0;
     this.sleep = true; this.active = true; this.siren = false;
     this.wet = 0; this.drowned = false;   // 掉进深水里多久了；发动机进水熄火
     this.ctl.thr = 0; this.ctl.steer = 0; this.ctl.hb = false;
@@ -285,7 +285,7 @@ export class Car {
   damage(d, G) {
     if (this.dead || d <= 0) return;
     // 玩家正在开的车按设置减伤（正常 / 低受损）
-    if (G && this === G.playerCar && G.dmgMul) d *= G.dmgMul;
+    if (G && this === G.playerCar && G.dmgMul) d *= G.dmgMul * (G.save.perk.plate && !this.mission ? 0.6 : 1);      // 防弹钢板：押运公司三趟全金牌送的
     this.hp -= d;
     if (this.hp <= 0) {
       this.hp = 0; this.dead = true; this.fire = 4.5; this.wake();     // 停着的车被打着火也要醒过来，才会倒计时爆炸
@@ -312,7 +312,7 @@ export class Car {
     }
     const rollT = clamp(-this.steer * Math.abs(this.vf) * 0.0045 + this.slip * 0.006, -0.08, 0.08);
     this.roll = damp(this.roll, rollT, 8, 1 / 60);
-    m.position.set(this.x, this.y, this.z);
+    m.position.set(this.x, this.flat ? this.y - 0.07 : this.y, this.z);      // flat：四个胎都瘪了
     m.rotation.set(this.tpitch + this.accP, this.h, this.roll + this.troll);
     // 刹车灯、夜间车灯（有人开的车才亮）
     const u = this.mat.userData.u, c = this.ctl;

@@ -46,7 +46,7 @@ export class Job extends Act {
     const G = this.G, J = this.M.jobs[this.g.id]; if (!J || !J.perk || G.save.perk[J.perk.id] || !J.levels.every(L => medalOf(G, L.id) === 3)) return;
     G.save.perk[J.perk.id] = 1; this.M.later(2.4, () => { G.hud.toast(`${J.perk.n}：${J.perk.d}`, 'ach'); this.G.sfx.win(); if (J.perk.give) J.perk.give(G); G.persist(); });
   }
-  cleanup() { this.G.hud.score(null); this.G.raceHold = false; super.cleanup(); }
+  cleanup() { this.G.hud.score(null); this.G.raceHold = false; this.G.clockK = 1; super.cleanup(); }
 }
 
 // 选关卡：借用商店的价目单

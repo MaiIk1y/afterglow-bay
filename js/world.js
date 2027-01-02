@@ -22,6 +22,7 @@ import { layoutFreeway, buildFreeway, deckAt, deckRay } from './freeway.js';
 import { ROOMS, HOME, NRM, inHome, roomCircle, roomRay, roomSight, roomFloor } from './indoor.js';
 import { siteDealer } from './dealersite.js';
 import { siteRange, buildRange } from './rangesite.js';
+import { siteEscort, buildEscort } from './escortsite.js';
 import { siteBeach, buildBeach, postFloor } from './beachsite.js';
 import { siteHomes } from './homesite.js';
 import { layoutChannel, buildChannel, channelGround, chanH, BRIDGES, ACCESS, MOUTH } from './channel.js';
@@ -553,7 +554,7 @@ export function layout() {
   L.signs.push({ text: '车库', sub: '存车 · 3 个车位', x: bg.x1 + 0.06, y: 5.1, z: gz, w: 6.4, h: 1.6, ry: Math.PI / 2, bg: '#10202b', fg: '#ffcf4a' });
   siteHomes(L, col);
   siteDealer(L, col, palm);
-  siteRange(L, col); siteBeach(L, col);
+  siteRange(L, col); siteBeach(L, col); siteEscort(L, col);
   L.places.lockup = { x: bg.bx1 + 0.5, z: gz, r: 5.5, door: { x: bg.x1, z: gz }, spawn: { x: bg.bx1 + 1.5, z: gz, h: 0 } };
   // 车库门口、车行门口不停别的车
   L.parking = L.parking.filter(sp => !(Math.abs(sp.x - (bg.bx1 + 1.5)) < 6 && Math.abs(sp.z - gz) < 9));
@@ -977,7 +978,7 @@ export function buildWorld(scene, quality) {
   // 地面、沙滩、码头岸壁和海；北边、东边的山是地形网格（hills.js）
   buildSea(scene, L, W, groundAt);
   buildHarbor(scene, W);
-  buildRange(scene); buildBeach(scene);
+  buildRange(scene); buildBeach(scene); buildEscort(scene);
 
   // 道路：路面条带、路口铺面
   buildRoadMeshes(scene, L.net);

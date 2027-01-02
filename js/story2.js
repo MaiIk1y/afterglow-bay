@@ -6,7 +6,8 @@ import { Act, Pile, Float, near, GOLD, RED } from './act.js';
 import { toWorld, FLOOR } from './indoor.js';
 import { curbSpot } from './homesite.js';
 import { NET } from './roads.js';
-import { DOCK_POS, roadSpot, spawnRunner, hpPct } from './missions.js';
+import { DOCK_POS, hpPct } from './missions.js';
+import { Tail } from './tail.js';
 import { waterAt } from './sea.js';
 import { Sheet, loadDuo } from './papers.js';
 import { HALL } from './dealersite.js';
@@ -270,44 +271,6 @@ class Ch9 extends Act {
     ], () => this.M.win(6000, '五箱「货」全捞上来了'), '老张在撬箱子');
   }
   end() { for (const c of this.crates) c.remove(); this.crates.length = 0; if (this.own && this.own.kind === 'mission') this.own.kind = 'moored'; }
-}
-
-// ---------- 开车时的追兵：从身后追上来，或者从前面的路口插进来 ----------
-// 顺着导航线往前一百来米，那附近的路口（没有导航线就在身边随便找）
-function cutIn(G, minD) {
-  const p = G.playerPos, P = G.nav.path; let x = p.x, z = p.z, L = 105;
-  if (P) for (let i = 0; i + 1 < P.length && L > 0; i++) { const dx = P[i + 1][0] - x, dz = P[i + 1][1] - z, l = Math.hypot(dx, dz) || 1, k = Math.min(1, L / l); x += dx * k; z += dz * k; L -= l; }
-  return roadSpot(G, x, z, 20, 85, p, (a, b) => dist(a, b, p.x, p.z) > minD) || roadSpot(G, p.x, p.z, minD, 160);
-}
-class Tail {
-  // max 一共来几辆；two 同时最多几辆；first、gap 第一辆和后面每辆隔几秒；cut 第几辆从路口插进来；make(n) 给出 { type, paint, look, gun, keep }
-  constructor(A, o) { this.A = A; this.G = A.G; this.o = o; this.list = []; this.n = 0; this.t = o.first; this.path = []; this.off = false; }
-  get live() { return this.list.filter(c => c.active && !c.dead && c.ai && c.ai.mode === 'hunt'); }
-  near(r) { const p = this.G.playerPos; return this.live.filter(c => dist(c.x, c.z, p.x, p.z) < r).length; }
-  marks() { return this.live.map(c => ({ x: c.x, z: c.z, r: 1, small: true, foe: true, color: RED })); }
-  // 你刚开过的路上、大约 d 米以前的地方（开得还不够远、那儿有车挡着就先不来）
-  behind(d) {
-    let q = null, L = 0; const T = this.path; for (let i = T.length - 1; i > 0; i--) { L += dist(T[i].x, T[i].z, T[i - 1].x, T[i - 1].z); if (L > d) { q = T[i - 1]; break; } }
-    return q && !this.G.cars.some(c => dist(c.x, c.z, q.x, q.z) < 7) ? { x: q.x, z: q.z, y: q.y, h: q.h } : null;
-  }
-  // 每帧：v 是你开的车，left 是离目的地多远
-  step(dt, v, left) {
-    const G = this.G, o = this.o, p = G.playerPos, T = this.path, q = T[T.length - 1];
-    if (!q || dist(q.x, q.z, p.x, p.z) > 4) { T.push({ x: p.x, z: p.z, y: v.y, h: atan2(v.vx, v.vz) }); if (T.length > 40) T.shift(); }
-    if (!this.off && (this.t -= dt) <= 0 && this.n < o.max && this.live.length < o.two && left > 170) {
-      const cut = this.n === o.cut, s = cut ? cutIn(G, 75) : this.behind(52); this.t = s ? o.gap : 0.5;
-      if (s) {
-        const n = this.n++, k = o.make(n), c = spawnRunner(G, s, k.type, k.paint, k.look, k.keep ? { mode: 'hunt', fast: 23, gap: k.keep } : { mode: 'hunt', fast: 23 });
-        if (!cut) { const u = Math.min(20, v.speed + 2); c.vx = sin(s.h) * u; c.vz = cos(s.h) * u; } this.list.push(c); this.A.cars.push(c);
-        if (k.gun) { G.gang.add(-0.38, -0.1, 0, { car: c, gun: k.gun, look: k.look, hp: 80, view: 60 }); G.gang.rouse(); } if (o.came) o.came(n);
-      }
-    }
-    // 甩远了就不追了
-    for (const c of this.live) if (dist(c.x, c.z, p.x, p.z) > (o.lose || 260)) { c.lostT = (c.lostT || 0) + dt; if (c.lostT > 4) this.drop(c); } else c.lostT = 0;
-  }
-  drop(c) { for (const o of this.G.chars) if (o.car === c && o.gm) o.gm.out = true; this.G.removeCar(c); }
-  // 快到地方了：掉头走人。真有人在追才返回 true
-  quit() { const L = this.live, p = this.G.playerPos; this.off = true; for (const c of L) { c.ai.mode = 'flee'; c.ai.gap = 0; c.ai.flee = p; } if (L.length) for (const o of this.G.gang.list) if (o.car) o.gm.mode = 'wait'; return L.length > 0; }
 }
 
 // ---------- 第十章 · 看房：装成买家进潮爷的别墅，找三样东西；下山的时候有人追 ----------
