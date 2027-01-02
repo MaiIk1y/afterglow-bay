@@ -128,6 +128,8 @@ body:not(.playing) #hud{opacity:0}
 .mds i.m2,.it .md.m2{background:radial-gradient(circle at 35% 30%,#fff 0,#a9b6be 65%)}
 .mds i.m3,.it .md.m3{background:radial-gradient(circle at 35% 30%,#fff6d0 0,#eab02a 60%)}
 body.shopping #score,body.shopping #result{display:none}
+/* 窗口矮的时候：成绩卡往上挪，字幕让到最底下，别压在卡片上 */
+@media (max-height:790px){#result{top:5%}#result.show~#prompt{opacity:0}#result.show~#sub{bottom:16px}}
 #prompt{position:absolute;left:50%;bottom:24%;transform:translateX(-50%);max-width:min(90vw,560px);text-align:center;padding:10px 18px;border-radius:999px;background:var(--pill);font-weight:700;font-size:15px;opacity:0;transition:opacity .2s}
 #prompt.show{opacity:1}
 #hurt{position:fixed;inset:0;pointer-events:none;z-index:6;opacity:0;background:radial-gradient(ellipse at center,transparent 50%,rgba(210,24,18,.6) 100%)}

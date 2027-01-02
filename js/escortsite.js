@@ -10,7 +10,7 @@ const Y = YARD, DECK = { x0: 855.3, x1: 861.7, z1: 99.3, y: 1.05 };
 const BLUE = '#14304a', GOLD = '#f2b84a', CREAM = '#f4e9cf';
 const RUNS = () => [[[Y.x0, 113.2], [Y.gx[0], 113.2]], [[Y.gx[1] + 0.1, 113.2], [Y.x1, 113.2]], [[Y.x0, 97.0], [Y.x0, 113.2]], [[Y.x1, 97.0], [Y.x1, 113.2]], [[Y.x0, 97.0], [850.5, 97.0]], [[899.5, 97.0], [Y.x1, 97.0]], [[872.6, 96.9], [877.4, 96.9]]];
 
-export function siteEscort(L, col) {
+export function siteEscort(L, col, blk) {
   const inY = (x, z) => x > 846 && x < 904 && z > 96 && z < 114.5;
   for (const k of ['trees', 'palms']) if (L[k]) L[k] = L[k].filter(t => !inY(t.x, t.z));
   const S = (text, sub, x, y, z, w, h, ry, bg, fg) => L.signs.push({ text, sub, x, y, z, w, h, ry, bg, fg });
@@ -22,7 +22,9 @@ export function siteEscort(L, col) {
   // 碰撞：围栏、岗亭、升降杆座、装卸台和台阶、金库门、灯杆、杂物
   for (const [[ax, az], [bx, bz]] of RUNS()) col(Math.min(ax, bx) - 0.07, Math.min(az, bz) - 0.07, Math.max(ax, bx) + 0.07, Math.max(az, bz) + 0.07, 2.75);
   col(871.7, 109.9, 874.1, 112.5, 2.75); col(870.9, 110.5, 871.35, 110.95, 1.1);
-  col(DECK.x0, Y.z0 - 0.2, DECK.x1, DECK.z1, DECK.y); for (let i = 0; i < 3; i++) col(DECK.x0 - 0.34 * (3 - i), 97.0, DECK.x0 - 0.34 * (2 - i), 98.5, DECK.y * (i + 1) / 4);
+  // 平台和三级台阶：一级一级能走上去（up 是多高以内算迈得上去），从侧面、从地上就被挡住
+  const pads = [{ x0: DECK.x0, z0: Y.z0 - 0.2, x1: DECK.x1, z1: DECK.z1, y: DECK.y }]; for (let i = 0; i < 3; i++) pads.push({ x0: DECK.x0 - 0.34 * (3 - i), z0: 97.0, x1: DECK.x0 - 0.34 * (2 - i), z1: 98.5, y: DECK.y * (i + 1) / 4 });
+  for (const q of pads) { col(q.x0, q.z0, q.x1, q.z1, q.y); L.boxes[L.boxes.length - 1].up = 0.55; } if (blk) (blk.pads = blk.pads || []).push(...pads);
   for (const [x, z] of [[855.5, 99.1], [861.5, 99.1]]) col(x - 0.07, z - 0.07, x + 0.07, z + 0.07, 4.1);
   col(856.5, 97.4, 857.5, 98.1, 2.1, 1.0); col(858.1, 97.3, 859.1, 98.0, 2.1, 1.0);
   for (const [x, z] of [[850.1, 112.2], [900.1, 112.2]]) col(x - 0.16, z - 0.16, x + 0.16, z + 0.16, 7.4);

@@ -554,7 +554,7 @@ export function layout() {
   L.signs.push({ text: '车库', sub: '存车 · 3 个车位', x: bg.x1 + 0.06, y: 5.1, z: gz, w: 6.4, h: 1.6, ry: Math.PI / 2, bg: '#10202b', fg: '#ffcf4a' });
   siteHomes(L, col);
   siteDealer(L, col, palm);
-  siteRange(L, col); siteBeach(L, col); siteEscort(L, col);
+  siteRange(L, col); siteBeach(L, col); siteEscort(L, col, blkAt(colAt(858), rowAt(98)));
   L.places.lockup = { x: bg.bx1 + 0.5, z: gz, r: 5.5, door: { x: bg.x1, z: gz }, spawn: { x: bg.bx1 + 1.5, z: gz, h: 0 } };
   // 车库门口、车行门口不停别的车
   L.parking = L.parking.filter(sp => !(Math.abs(sp.x - (bg.bx1 + 1.5)) < 6 && Math.abs(sp.z - gz) < 9));
@@ -628,7 +628,7 @@ export function collideCircle(p, r, y = 0, ht = 1.6) {
   let best = 0;
   for (let i = 0; i < list.length; i++) {
     const b = list[i];
-    if (y > b.h - 0.05 || y + ht < b.y0 || (b.soft && (b.off || r > 0.6))) continue;      // soft：街道家具，只挡人；车撞上由 street.js 撞飞
+    if (y > b.h - (b.up || 0.05) || y + ht < b.y0 || (b.soft && (b.off || r > 0.6))) continue;      // soft：街道家具，只挡人；车撞上由 street.js 撞飞
     // 楼里有开着门的店：在店里、门口按房间的墙和家具算
     if (b.rooms && r < 0.6) {
       const q = roomCircle(b, p, r, y);
