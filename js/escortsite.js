@@ -60,7 +60,7 @@ function chest() {
 
 // ---------- 铁丝网 ----------
 let meshM = null;
-function linkMat() {
+export function linkMat() {
   if (meshM) return meshM; const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); g.lineWidth = 5; g.lineCap = 'round';
   for (const [o, s] of [[2, '#5d666b'], [0, '#b9c1c5']]) { g.strokeStyle = s; for (let i = -1; i < 3; i++) for (const d of [1, -1]) { g.beginPath(); g.moveTo(i * 64 + o, (d > 0 ? 0 : 128) + o); g.lineTo(i * 64 + 128 + o, (d > 0 ? 128 : 0) + o); g.stroke(); } }
   const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; t.encoding = T.sRGBEncoding; return (meshM = new T.MeshStandardMaterial({ map: t, transparent: true, alphaTest: 0.03, side: T.DoubleSide, depthWrite: false, roughness: 0.55, metalness: 0.35 }));

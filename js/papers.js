@@ -128,6 +128,7 @@ function track(g, W, H, G, t = 99) {
 const KINDS = { chart: [1200, 780, chart], photo: [1060, 780, photo], slip: [900, 780, slip], track: [1200, 760, track] };
 export const LIVE = { track: '合上电脑' };      // 会动的画面（要一直重画）→ 看完按 E 的提示
 export function drawPaper(G, kind, cv, t) {
+  if (typeof kind === 'function') { kind(cv); return cv; }      // 临时画的一张（悬赏令）
   const [W, H, fn] = KINDS[kind]; if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; } const g = cv.getContext('2d'); g.clearRect(0, 0, W, H); g.save(); fn(g, W, H, G, t); g.restore(); return cv;
 }
 

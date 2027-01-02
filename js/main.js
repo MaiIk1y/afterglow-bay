@@ -378,7 +378,7 @@ function boot(hot) {
     if (type === 'gunfire') { if (G.clock - (G.gunCrime || -9) < 4) return; G.gunCrime = G.clock; }     // 连着开枪只算一次
     if (add <= 0) return;
     const before = Math.floor(G.wanted);
-    G.setWanted(Math.min(5, G.wanted + add));
+    G.setWanted(Math.min(5, G.wanted + add * (G.save.perk.card ? 0.6 : 1)));      // card：老魏的名片
     if (G.wanted >= 1) {
       G.alertT = Math.max(G.alertT, before >= 1 ? 2 : 3);
       G.lastKnown.x = p.x; G.lastKnown.y = p.y; G.lastKnown.z = p.z; G.policeSeen = true; G.evade = 0;
@@ -556,6 +556,7 @@ function boot(hot) {
   G.onCharHit = (ch, car, sp) => {
     if (camDist(ch.x, ch.z) < 60) G.sfx.thud();
     if (ch === G.player) { G.hurt(sp * 2.4); return; }
+    if (ch.prey) { ch.prey.rammed(ch, car, sp); return; }
     if (ch.gm) { const l = Math.hypot(car.vx, car.vz) || 1; if (car === G.playerCar) G.arms.hurtChar(ch, sp * 6, { by: 'player', kind: 'car', dx: car.vx / l, dz: car.vz / l }); return; }      // 撞倒开枪的打手：不犯法，还挺疼
     if (car === G.playerCar && ch.kind !== 'thug') G.crime(ch.kind === 'cop' ? 'hitcop' : 'hitped');
     for (const o of G.chars) if (o.kind === 'ped' && o !== ch && d2(o.x, o.z, ch.x, ch.z) < 400) flee(o, ch.x, ch.z, rand(4, 7));
@@ -813,6 +814,18 @@ function boot(hot) {
     G.swellK = (G.swellK || 0) + ((G.surge || 0) - (G.swellK || 0)) * 0.03; SEA.swell = W.seaU.uSwell.value = 1 + 0.9 * G.weather.rain + G.swellK;      // surge：有的任务里浪更大
     W.seaU.uRain.value = G.weather.rain;
     W.moveSea(p);
+  };
+  // 闪光灯
+  G.flash = () => { const f = $('flash'); f.classList.remove('on'); void f.offsetWidth; f.classList.add('on'); };
+  // 借主画面拍一张：镜头挪到 v 画一帧，抄进小画布（监控照片、手机相机）。放在画正式那一帧之前叫，屏幕上看不出来
+  G.snap = (v, cv, settle = 0) => {
+    const F = G.focus, S = { p: camera.position.clone(), q: camera.quaternion.clone(), f: camera.fov, a: camera.aspect, x: F.x, z: F.z }, w = cv.width, h = cv.height, el = renderer.domElement, k = renderer.getPixelRatio(), s = Math.min(1, el.width / w, el.height / h), pw = Math.floor(w * s), ph = Math.floor(h * s);
+    if (camera.view && camera.view.enabled) camera.clearViewOffset(); camera.position.set(v.x, v.y, v.z); camera.lookAt(v.lx, v.ly, v.lz); camera.fov = v.fov || 45; camera.aspect = w / h; camera.updateProjectionMatrix();
+    if (v.far) { F.x = v.lx; F.z = v.lz; applySky(); } updateFrustum(); U.uCam.value.copy(camera.position); seaTo(camera.position); visuals(0);
+    for (let i = 0; i < settle; i++) { G.people.t -= 0.1; G.people.render(G.chars, camera); }      // 刚摆出来的人：让姿势走到位
+    cullChunks(camera.position, scene.fog.far); renderer.setScissorTest(true); renderer.setViewport(0, 0, pw / k, ph / k); renderer.setScissor(0, 0, pw / k, ph / k); renderer.render(scene, camera);
+    cv.getContext('2d').drawImage(el, 0, el.height - ph, pw, ph, 0, 0, w, h); renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight);
+    camera.position.copy(S.p); camera.quaternion.copy(S.q); camera.fov = S.f; camera.aspect = S.a; camera.updateProjectionMatrix(); if (v.far) { F.x = S.x; F.z = S.z; applySky(); } updateFrustum(); U.uCam.value.copy(camera.position); seaTo(camera.position);
   };
   const visuals = dt => {
     const cp = camera.position, far2 = (U.fogFar.value / airDensity(cp.y, 1.5) + 4) ** 2;

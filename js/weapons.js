@@ -413,6 +413,7 @@ export class Arsenal {
     const G = this.G;
     if (ch === G.player) { G.hurt(dmg, { x: ch.x - (o.dx || 0) * 5, z: ch.z - (o.dz || 0) * 5, armor: true }); return 1; }
     if (ch.kind === 'giver' || ch.slain || ch.safe || (ch.gm && ch.gm.boss) || (ch.kind === 'passenger' && !(ch.car && ch.car.ai))) return 0;     // 联系人、任务里的乘客打不伤
+    if (ch.prey) return ch.prey.hurt(ch, dmg * (o.head ? 3 : 1), o);      // 悬赏的人：打到服软就不打了
     const cop = ch.kind === 'cop', mine = o.by === 'player', dx = o.dx || 0, dz = o.dz || 0, p = G.playerPos;
     ch.hp -= dmg * (o.head ? 5 : 1) * (cop ? 0.8 : 1);
     if (ch.hp <= 0) { this.kill(ch, o); return 3; }
@@ -458,7 +459,7 @@ export class Arsenal {
   }
   scare(x, z, R, k) {
     if (this.G.rooms.staff) this.G.rooms.staff.panic(x, z, Math.min(R, 22));
-    for (const o of this.G.chars) if (o.kind === 'ped' && o.state !== 'fight' && d2(o.x, o.z, x, z) < R * R && chance(k)) flee(o, x + rand(-3, 3), z + rand(-3, 3), rand(6, 12));
+    for (const o of this.G.chars) if (o.kind === 'ped' && o.state !== 'fight' && d2(o.x, o.z, x, z) < R * R && chance(k)) flee(o, x + rand(-3, 3), z + rand(-3, 3), rand(6, 12)); else if (o.prey) o.prey.spook(x, z);
   }
   scareCar(c, t) { const ai = c.ai; if (!ai || ai.police || ai.mode) return; if (!(ai.scared > 0)) { ai.offT = 0; ai.fast = rand(15, 21); } ai.scared = Math.max(ai.scared || 0, t); }
 

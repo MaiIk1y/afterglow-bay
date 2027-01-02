@@ -235,6 +235,12 @@ export function updatePed(ch, dt, G) {
       if (dd < 0.36 && ch.onArrive) { const f = ch.onArrive; ch.onArrive = null; f(ch); }
       break;
     }
+    case 'bolt': {
+      const [dx, dz] = toward(ch, ch.tx, ch.tz); if (dx * dx + dz * dz < 1.6) boltNext(ch);
+      const hit = moveChar(ch, dx, dz, ch.boltSpd || 6.4, dt, 9);
+      ch.jam = hit || ch.speed < 1.5 ? (ch.jam || 0) + dt : 0; if (ch.jam > 1.1) { ch.jam = 0; boltNext(ch); }
+      break;
+    }
     case 'wave':
       ch.wave += dt; ch.speed = 0;
       if (ch.thank > 0 && (ch.thank -= dt) <= 0) resumeWalk(ch, blocks);      // 收了花：谢完接着走
@@ -281,6 +287,24 @@ export function knockDown(ch, vx, vz, up, time = 2.6) {
 export function flee(ch, fx, fz, time = 5) {
   if (ch.slain || ch.state === 'down' || ch.state === 'getup' || ch.state === 'seated' || ch.kind === 'player' || ch.kind === 'giver' || ch.kind === 'clerk' || ch.kind === 'cop' || ch.state === 'goto') return;
   ch.state = 'flee'; ch.timer = time; ch.fx = fx; ch.fz = fz;
+}
+
+// 拼命跑（悬赏里的逃犯）：沿人行道、过马路，每到一个路口挑离追的人远的那边拐，少走回头路
+export function bolt(ch, by) {
+  const b = cellBlock(clamp(colAt(ch.x), 0, NX - 1), clamp(rowAt(ch.z), 0, NZ - 1)); Object.assign(ch, { state: 'bolt', by, cross: false, still: false, last: null, jam: 0, duck: false, onArrive: null });
+  if (!b) { const dx = ch.x - by.x, dz = ch.z - by.z, l = Math.hypot(dx, dz) || 1; ch.blk = null; ch.tx = ch.x + dx / l * 40; ch.tz = ch.z + dz / l * 40; return; }
+  // 脚边是哪条边，就往那条边的两头跑
+  const C = [0, 1, 2, 3].map(k => corner(b, k)); let e = 0, ed = 1e9;
+  for (let k = 0; k < 4; k++) { const p = C[k], q = C[(k + 1) % 4], dx = q[0] - p[0], dz = q[1] - p[1], u = clamp(((ch.x - p[0]) * dx + (ch.z - p[1]) * dz) / (dx * dx + dz * dz), 0, 1), d = d2(ch.x, ch.z, p[0] + dx * u, p[1] + dz * u); if (d < ed) { ed = d; e = k; } }
+  const s = k => ((C[k][0] - ch.x) * (ch.x - by.x) + (C[k][1] - ch.z) * (ch.z - by.z)) / (Math.hypot(C[k][0] - ch.x, C[k][1] - ch.z) || 1), k = s(e) > s((e + 1) % 4) ? e : (e + 1) % 4;
+  ch.blk = b; ch.corner = k; ch.tx = C[k][0]; ch.tz = C[k][1];
+}
+function boltNext(ch) {
+  const by = ch.by; if (!ch.blk) { bolt(ch, by); return; } const b = ch.blk, k = ch.corner, here = corner(b, k), L = [[b, (k + 1) % 4], [b, (k + 3) % 4]], [ci, cj] = cornerCell(b, k);
+  for (const [di, dj, k2] of CROSS[k]) { const nb = cellBlock(ci + di, cj + dj); if (!nb || nb === b) continue; const c = corner(nb, k2); if (d2(c[0], c[1], here[0], here[1]) < 900) L.push([nb, k2]); }
+  let best = null, bs = -1e9; const ax = here[0] - by.x, az = here[1] - by.z, al = Math.hypot(ax, az) || 1;
+  for (const [nb, q] of L) { const c = corner(nb, q), dx = c[0] - here[0], dz = c[1] - here[1], l = Math.hypot(dx, dz) || 1; let s = (dx * ax + dz * az) / (l * al) + Math.random() * 0.7; if (ch.last && d2(c[0], c[1], ch.last[0], ch.last[1]) < 9) s -= 1.3; if (s > bs) { bs = s; best = [nb, q, c]; } }
+  ch.last = here; ch.blk = best[0]; ch.corner = best[1]; ch.tx = best[2][0]; ch.tz = best[2][1];
 }
 
 // 看见冲过来的车就跳开

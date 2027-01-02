@@ -7,6 +7,8 @@ import { Regatta, RACES } from './regatta.js';
 import { Rescue, SHIFTS } from './rescue.js';
 import { Escort, RUNS, CREW } from './escort.js';
 import { armorUp, NAVY } from './vankit.js';
+import { Bounty, CASES, inCell } from './bounty.js';
+import { LOT } from './bountysite.js';
 import { fullLook } from './people.js';
 
 Object.assign(INFO, {
@@ -15,6 +17,7 @@ Object.assign(INFO, {
   regatta: { title: '水上竞速', brief: '借你一条艇，跟五个对手抢名次。' },
   rescue: { title: '海上救援', brief: '开救生艇出海，把落水的人接回来。' },
   escort: { title: '武装押运', brief: '开装甲运钞车送钱，一路上有人抢。' },
+  bounty: { title: '悬赏追逃', brief: '照着照片把人找出来，抓回来领赏。' },
 });
 class Soon { constructor() { this.bad = '还没开张'; } }
 export const JOBS = {
@@ -55,6 +58,12 @@ export const JOBS = {
     hello: [['四姐', '会开大车吗？我这儿正缺司机。'], ['四姐', '车是装甲的，子弹打不着驾驶室。可后门挨撞挨多了会震开，钱袋就掉在路上。'], ['四姐', '有人追就按 E 撒钉刺。掉了东西，慢下来从旁边过，阿虎会捡。'], ['四姐', '三趟都拿金牌，我让人给你每一辆车都衬上防弹钢板。']],
     perk: { id: 'plate', n: '防弹钢板', d: '以后开什么车都少受四成伤' },
     scene: { x: 870, z: 104, cars: [['hauler', NAVY, 885, 100.9, 0, armorUp], ['hauler', NAVY, 893, 100.9, 0, armorUp]], crew: [[CREW[0], 871.1, 109.1, -1.2], [CREW[1], 859.7, 98.3, 0.3, null, 1.05]] },
+  },
+  bounty: {
+    K: Bounty, title: '魏记悬赏', sub: 'WEI BOUNTY OFFICE', levels: CASES, hi: ['板上又多了几张，挑一个？', '活的全价，死的四折，规矩没变。', '咖啡还热着，喝一口再走。'], no: G => (G.wanted >= 1 ? '你自己还挂着通缉呢。先去甩干净，我这儿可就在警察局后院。' : ''),
+    hello: [['老魏', '看照片认人，会吗？'], ['老魏', '我给照片，你去找人。照片在哪儿拍的，人就在哪儿附近。看招牌，看衣服，别认错。'], ['老魏', '靠太近、盯太久，他会起疑心。跑了就追，贴上去按 E 扑倒，再上铐。'], ['老魏', '三张单子都拿金牌，我给你一张名片。以后犯了小事，局里会给我几分面子。']],
+    perk: { id: 'card', n: '老魏的名片', d: '以后犯了事，通缉涨得慢四成' },
+    scene: { x: LOT.drop.x, z: LOT.drop.z, cars: [['thunder', 0x8a4a22, ...LOT.car]], crew: inCell },
   },
 };
 for (const k in JOBS) JOBS[k].choose = choose;

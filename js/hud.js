@@ -132,6 +132,8 @@ function shadeHills(g, W, Hp, S, X0, Z0) {
 }
 
 const hex = c => '#' + c.toString(16).padStart(6, '0');
+// 地图上的一片地方：虚线圈，里面淡淡填色
+const ring = (g, x, y, r, c, w) => { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fillStyle = rgba(c, 0.28); g.fill(); g.lineWidth = w; g.strokeStyle = hex(c); g.setLineDash([w * 4, w * 3]); g.stroke(); g.setLineDash([]); };
 const rgba = (c, a) => `rgba(${(c >> 16) & 255},${(c >> 8) & 255},${c & 255},${a})`;
 const WPC = hex(WP_COLOR);
 const GOLD = '#fff1c0', LOCKUP = '#8fb3c9';
@@ -413,7 +415,7 @@ export class HUD {
     const blink = Math.floor(G.clock * 4) % 2;
     for (const car of G.cars.concat(G.fleet.cops)) if (car.kind === 'police' && car.active && !car.dead && car.ai) dot(car.x, car.z, 3.6 * s, G.wanted >= 1 ? (blink ? '#ff3b3b' : '#3b6bff') : '#7fa0ff', !!G.save.bag.gear.scan, '#10202b');
     for (const o of G.traffic.officers) dot(o.x, o.z, 2.6 * s, '#3b6bff');
-    for (const t of M.targets()) if (t.foe) dot(t.x, t.z, 3 * s, '#ff5a46', false, '#10202b'); else dot(t.x, t.z, (t.small ? 4 : 6) * s, t.small ? rgba(t.color || 0xffcf4a, 0.55) : hex(t.color || 0xffcf4a), !t.small, '#10202b');
+    for (const t of M.targets()) if (t.area) { const [sx, sy] = to(t.x, t.z), L = Math.hypot(sx - c, sy - c), R = t.area * k; if (L < c + R) { g.save(); g.beginPath(); g.arc(c, c, c - 1, 0, Math.PI * 2); g.clip(); ring(g, sx, sy, R, t.color, 2 * s); g.restore(); } if (L > c - 8) dot(t.x, t.z, 6 * s, hex(t.color), true, '#10202b'); } else if (t.foe) dot(t.x, t.z, 3 * s, '#ff5a46', false, '#10202b'); else dot(t.x, t.z, (t.small ? 4 : 6) * s, t.small ? rgba(t.color || 0xffcf4a, 0.55) : hex(t.color || 0xffcf4a), !t.small, '#10202b');
     if (nav && nav.waypoint) dot(nav.waypoint.x, nav.waypoint.z, 5.5 * s, WPC, true, '#10202b');
     // 玩家箭头
     const h = G.playerCar ? G.playerCar.h : G.player.h;
@@ -480,7 +482,7 @@ export class HUD {
     if (!M.active) for (const gv of M.givers) if (!mk || mk.giver !== gv.id) pin(gv.x, gv.z, hex(gv.color), gv.name, 'b', 0.45, 6);
     if (mk) pin(mk.x, mk.z, GOLD, `主线 · 第 ${mk.n} 章`, 'b', 0.55, 9);
     for (const t of M.targets()) {
-      if (!t.small) pin(t.x, t.z, hex(t.color || 0xffcf4a), t.label || '目标', 'b', 0.45, 10);
+      if (t.area) { const [ax, ay] = to(t.x, t.z); ring(g, ax, ay, t.area * m.S * sc, t.color, fs * 0.16); pin(t.x, t.z, rgba(t.color, 0), t.label, 'b', 0.3, 10); } else if (!t.small) pin(t.x, t.z, hex(t.color || 0xffcf4a), t.label || '目标', 'b', 0.45, 10);
       else if (t.label) pin(t.x, t.z, rgba(t.color || 0xffcf4a, 0.7), t.label, 'b', 0.36, 8);
     }
     if (nav && nav.waypoint) pin(nav.waypoint.x, nav.waypoint.z, WPC, '导航点', 'b', 0.45, 9);

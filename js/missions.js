@@ -132,11 +132,11 @@ export class Beam {
     this.arrow.visible = false;
     scene.add(this.arrow);
   }
-  show(x, y, z, on = true, arrow = true) {
+  show(x, y, z, on = true, arrow = true, up = 4.2, k = 1) {
     this.mesh.visible = on; this.arrow.visible = on && arrow;
     if (!on) return;
     this.mesh.position.set(x, y, z);
-    this.arrow.position.set(x, y + 4.2 + Math.sin(performance.now() / 300) * 0.4, z);
+    this.arrow.position.set(x, y + up + Math.sin(performance.now() / 300) * 0.4 * k, z); this.arrow.scale.setScalar(k);
     this.arrow.rotation.y += 0.04;
   }
   color(c) { this.mat.uniforms.uC.value.setHex(c); this.arrow.material.color.setHex(c); }
@@ -214,11 +214,13 @@ export class Missions {
     if (!this.active) return;
     const t = a.targets();
     const main = t.find(x => !x.small);
-    if (main) { this.beam.color(main.color || 0xffcf4a); this.beam.mesh.scale.set(main.r / 4.5, main.low ? main.low / 70 : 1, main.r / 4.5); this.beam.show(main.x, main.y ?? 0.1, main.z, true, !main.low); }
+    if (main && main.area) this.beam.show(0, 0, 0, false);      // 一片地方：只在小地图上画圈
+    else if (main && main.tip) { this.beam.color(main.color || 0xffcf4a); this.beam.show(main.x, main.y ?? 0.1, main.z, true, true, main.tip, 0.34); this.beam.mesh.visible = false; }      // 一个人：头顶一个小箭头
+    else if (main) { this.beam.color(main.color || 0xffcf4a); this.beam.mesh.scale.set(main.r / 4.5, main.low ? main.low / 70 : 1, main.r / 4.5); this.beam.show(main.x, main.y ?? 0.1, main.z, true, !main.low); }
     else this.beam.show(0, 0, 0, false);
     let k = 0;
     for (const s of t) {
-      if (!s.small || s.foe || k >= this.smalls.length) continue;
+      if (!s.small || s.foe || s.area || k >= this.smalls.length) continue;
       const b = this.smalls[k++];
       b.color(s.color || 0xffcf4a);
       b.mesh.scale.set(s.r / 4.5, s.low ? s.low / 30 : 1, s.r / 4.5);
