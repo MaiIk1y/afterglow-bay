@@ -4,12 +4,14 @@ import { choose } from './job.js';
 import { Range, RANGES } from './range.js';
 import { Drift, DRIFTS } from './drift.js';
 import { Regatta, RACES } from './regatta.js';
+import { Rescue, SHIFTS } from './rescue.js';
 import { fullLook } from './people.js';
 
 Object.assign(INFO, {
   range: { title: '靶场打靶', brief: '三组靶子，枪和子弹都借给你。' },
   drift: { title: '云顶漂移', brief: '借你一辆车，一路漂到山脚。' },
   regatta: { title: '水上竞速', brief: '借你一条艇，跟五个对手抢名次。' },
+  rescue: { title: '海上救援', brief: '开救生艇出海，把落水的人接回来。' },
 });
 class Soon { constructor() { this.bad = '还没开张'; } }
 export const JOBS = {
@@ -34,6 +36,15 @@ export const JOBS = {
     scene: {
       x: -48, z: 450, cars: [['mule', 0xf3f2ee, -41.2, 461.5, 0.35]],
       crew: [[fullLook({ outfit: 'm_shorts', head: 'm2', skin: 0xb87e58, hair: 0x15100e, shirt: 0xf2c014, pants: 0x23303a, shoes: 0xeeeeea }), -49.9, 450.6, -1.9], [fullLook({ female: true, outfit: 'f_shorts', head: 'f4', skin: 0xe0ac86, hair: 0x2a1712, shirt: 0xf6efe0, pants: 0x1c6fd0, shoes: 0xeeeeea }), -42.9, 449.5, 1.4], [fullLook({ outfit: 'm_tee', head: 'm5', skin: 0xe0ac86, hair: 0x15100e, shirt: 0x1fa58a, pants: 0x3a3d44, shoes: 0xeeeeea }), -46.2, 455.9, -1.7]],
+    },
+  },
+  rescue: {
+    K: Rescue, title: '海岸救生队', sub: 'COAST RESCUE', levels: SHIFTS, fg: 0x3a1408, hi: ['海上又有人喊救命，能出一趟吗？', '艇就在水边，随时能走。', '多一双手，就多救一个人。'], no: G => (G.wanted >= 1 ? '你身后怎么跟着警察？先去把事情说清楚。' : ''),
+    hello: [['阿澜', '你会开船？太好了，今天我们人手不够。'], ['阿澜', '记住三件事：看谁体力最低；靠过去要慢，浪会把人打下去；够近了就抛救生圈，把人拉过来。'], ['阿澜', '座位坐满了先送回沙滩。三班都拿金牌，我把队里的专业脚蹼送你，游泳快一大截。']],
+    perk: { id: 'fins', n: '专业脚蹼', d: '以后在水里游得快一大截' },
+    scene: {
+      x: -50, z: 226, cars: [['shanmao', 0xd8341c, -43.4, 231.8, 2.7]],
+      crew: [[fullLook({ female: true, outfit: 'f_shorts', head: 'f5', hat: 'cap', hatC: 0xd8352a, skin: 0xe0ac86, hair: 0x1b1410, shirt: 0xf2c014, pants: 0xd8352a, shoes: 0xf2f0ea }), -55.9, 228.1, -1.57, null, 1.72], [fullLook({ outfit: 'm_shorts', head: 'm1', skin: 0xb07c58, hair: 0x15100e, shirt: 0xe8402f, pants: 0xd8352a, shoes: 0xf2f0ea }), -50.9, 219.9, -2.2]],
     },
   },
 };

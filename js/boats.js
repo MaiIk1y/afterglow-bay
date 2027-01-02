@@ -431,7 +431,7 @@ export class Fleet {
     const hm = hullMap(); this.hullU = [];
     const S = G.W.seaU; S.uHullT.value = hm.tex; S.uHullN.value = hm.rows;
     for (const b of BERTHS) if (!b.mine) this.add(b.type, b.x, b.z, b.h, { a: b.a, anchor: b.anchor });
-    for (const b of SHOWBOATS) this.add(b.type, b.x, b.z, b.h, { kind: 'show', paint: b.paint, lit: 0, y: groundAt(b.x, b.z) + 0.45 + BT[b.type].dr });
+    for (const b of SHOWBOATS) this.add(b.type, b.x, b.z, b.h, { kind: 'show', paint: b.paint, lit: 0, y: groundAt(b.x, b.z) + (b.up ?? 0.45) + BT[b.type].dr });
     this.mat = boatMat(); this.glassMat = GLASS_MAT.clone(); this.glassMat.color.setHex(0x1a262c).convertSRGBToLinear(); this.glassMat.transmission = 0.80; this.ropes = new Ropes(G);
     const cap = {}; for (const b of this.list) cap[b.type] = (cap[b.type] || 0) + 1;
     for (const k of KINDS) this.sets[k] = BT[k].geo.map((g, l) => {

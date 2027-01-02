@@ -96,7 +96,7 @@ export class Player {
     const yaw = G.cam.yaw, fx = Math.sin(yaw), fz = Math.cos(yaw);
     let dx = fx * st.my - fz * st.mx, dz = fz * st.my + fx * st.mx, L = Math.hypot(dx, dz);
     if (L > 1) { dx /= L; dz /= L; L = 1; }
-    const spd = (st.sprint ? SPRINT_SWIM : SWIM) * (G.save.bag.sk.swim ? 1.3 : 1);
+    const spd = (st.sprint ? SPRINT_SWIM : SWIM) * (G.save.bag.sk.swim ? 1.3 : 1) * (G.save.perk.fins ? 1.7 : 1);      // fins：专业脚蹼（海岸救生队的奖励）
     ch.vx = damp(ch.vx, dx * spd, 2.4, dt); ch.vz = damp(ch.vz, dz * spd, 2.4, dt);
     ch.speed = Math.hypot(ch.vx, ch.vz);
     if (ch.speed > 0.25) ch.h = dampAngle(ch.h, Math.atan2(ch.vx, ch.vz), 4.5, dt);
@@ -469,10 +469,16 @@ export class CamRig {
       want = (4.4 + car.t.len * 0.55 + Math.min(car.speed, 45) * 0.04) * this.zoom;
       // 船：越大离得越远；高度不跟着每一个浪头抖
       if (car.isBoat) { const L = car.t.len, y0 = SEA_Y + 1.25 + L * 0.09; this.by = damp(Math.abs((this.by ?? 99) - car.y) > 5 ? car.y : this.by, car.y, 3.2, dt); ty = y0 + (this.by - SEA_Y) * 0.8; want = (4.0 + L * (car.t.sail ? 1.05 : 0.82) + Math.min(car.speed, 40) * 0.06) * this.zoom; }
+      // focus { x, z, k }：任务里要看清的地方（落水的人……），镜头凑近、抬高一些，朝着那边；玩家自己转镜头时不抢
+      const F = this.focus, fk = (this.fk = damp(this.fk || 0, F ? F.k : 0, 2.4, dt)); if (F) { this.fx = F.x; this.fz = F.z; }
       if (this.idle > 1.0 && car.speed > 3) {
         const target = car.vf > -1 ? Math.atan2(car.vx, car.vz) : car.h;
-        this.yaw = dampAngle(this.yaw, target, 2.3, dt);
-        this.pitch = damp(this.pitch, 0.22, 1.4, dt);
+        this.yaw = dampAngle(this.yaw, target, 2.3 * (1 - fk), dt);
+        this.pitch = damp(this.pitch, 0.22, 1.4 * (1 - fk), dt);
+      }
+      if (fk > 0.003) {
+        if (this.idle > 0.6) { this.yaw = dampAngle(this.yaw, Math.atan2(this.fx - car.x, this.fz - car.z), 1.9 * fk, dt); this.pitch = damp(this.pitch, 0.5, 1.6 * fk, dt); }
+        tx += (this.fx - tx) * 0.42 * fk; tz += (this.fz - tz) * 0.42 * fk; want *= 1 - 0.3 * fk;
       }
       fov = 62 + clamp((Math.abs(car.vf) - 12) * 0.36, 0, 17);
       if (da > 0.001) { want *= 1 - 0.2 * da; ty += (0.55 + (car.isBoat ? car.t.len * 0.03 : 0)) * da; fov = lerp(fov, 54, da * 0.8); }

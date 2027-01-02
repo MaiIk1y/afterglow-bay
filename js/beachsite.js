@@ -43,6 +43,7 @@ export function siteBeach(L, col) {
   S('救生站', 'LIFEGUARD', HX[1] + 0.03, P.y + 1.55, P.z - 0.55, 1.3, 0.42, PI / 2, '#c9281e', '#ffffff');
   S('救生站', '有人溺水请大声呼救', HX[0] + 0.98, P.y + 1.5, HZ[0] - 0.03, 1.6, 0.46, PI, '#c9281e', '#ffffff');
   L.places.post = { x: P.x, z: P.z };
+  L.places.givers.push({ id: 'rescue', name: '海岸救生队 · 阿澜', who: '阿澜', x: -49.6, z: 223.4, h: PI / 2, color: 0xff7a5a });
 }
 
 // ---------- 刀旗：布面会被风吹得轻轻摆 ----------

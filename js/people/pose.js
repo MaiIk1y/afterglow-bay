@@ -139,7 +139,7 @@ function gait(v) {
 }
 
 // ---------- 每个人记住的平滑量 ----------
-const newAnim = () => ({ gl: 0, gr: 0, fold: 0, hold: 0, aimk: 0, fight: 0, relw: 0, v: 0, wave: 0, hands: 0, air: 0, grab: 0, down: 0, crouch: 0, seed: Math.random(), turn: 0, h: null, swim: 0, prone: 0, climb: 0 });
+const newAnim = () => ({ gl: 0, gr: 0, fold: 0, hold: 0, aimk: 0, fight: 0, relw: 0, v: 0, wave: 0, hands: 0, air: 0, grab: 0, down: 0, crouch: 0, seed: Math.random(), turn: 0, h: null, swim: 0, prone: 0, climb: 0, sos: 0 });
 
 // 静止站立的几种站法：身体重心偏向哪条腿、手怎么放
 function spineTo(pitch, yaw, roll, chest) {
@@ -280,6 +280,8 @@ function solve(ch, A, t, seat) {
         const q = sin(ch.swimPh * 1.9) * 0.4;
         swingTo(sd, sw_ * (1 - pr_ * pr_), sd * 0.72, -0.55, 0.42, sd * (0.25 + q), 0.05, 0.9);
       }
+      // 呼救：一只手高高举起来挥，另一只手往下压水，过一会儿换手
+      if (A.sos > 0.001) { const g = sm(-0.35, 0.35, sin(t * 0.9 + sd0 * 9 + (sd > 0 ? 0 : PI))), q = sin(t * 8.5 + sd0 * 20) * 0.5; swingTo(sd, sw_ * A.sos * g, sd * 0.36, 0.9, 0.16, sd * 0.06 + q, 1.0, 0.1); }
       if (pr_ > 0.001) {
         // 自由泳：一只手在前面入水往后划，另一只手从水面上移回来。角度 0 是伸向头顶，往胸前转
         const u = fr(ch.swimPh / (2 * PI) + (sd > 0 ? 0 : 0.5)), a = u < 0.6 ? PI * sm(0, 0.6, u) * 1.02 : PI * (1.02 + 0.98 * sm(0.6, 1, u)), rec = u > 0.6 ? sin(((u - 0.6) / 0.4) * PI) : 0, pull = u < 0.6 ? sin((u / 0.6) * PI) : 0;
@@ -647,6 +649,7 @@ export function poseChar(ch, body, data, off, t, dt) {
   A.swim += ((ch.swim && !seated && ch.state !== 'down' ? 1 : 0) - A.swim) * damp(7);
   A.prone += ((ch.swim ? sm(0.5, 1.5, ch.speed) : 0) - A.prone) * damp(4);
   A.climb += ((ch.climbT !== undefined && ch.climbT < 1 ? 1 : 0) - A.climb) * damp(12);
+  A.sos += ((ch.sos && ch.swim ? 1 : 0) - A.sos) * damp(6);
   A.hold += ((ch.wp && (!seated || (ch.aiming && ch.wp.side)) ? 1 : 0) - A.hold) * damp(16);
   A.aimk += ((ch.aiming ? 1 : 0) - A.aimk) * damp(ch.aiming ? 15 : 8);
   A.phk = (A.phk || 0) + ((ch.wp && ch.wp.id === 'phone' && !seated && ch.state !== 'down' ? 1 : 0) - (A.phk || 0)) * damp(7);
@@ -659,17 +662,19 @@ export function poseChar(ch, body, data, off, t, dt) {
   if (seated) {
     const car = ch.car, cm = car.mesh;
     cm.updateMatrix();
-    const e = cm.matrix.elements, st = (car.model && car.model.seat) || { x: 0.4, y: 0.57, z: -0.12 }, sd = ch.seatSide;
-    const bt = car.isBoat ? car.t.helm : null, D = bt || DRIVE[car.t && car.t.style], x = st.x * sd, z = st.z, s = seat_;
-    s.r = (bt && bt.r) || 0.185; s.ride = !!(bt && bt.ride);
-    s.rake = D ? D.rake : 0.26;
+    // seatAt：坐在船上别的座位（x、y、z 是座位，h 是朝哪边，floor 是脚下的甲板）
+    const sA = ch.seatAt, e = cm.matrix.elements, st = sA || (car.model && car.model.seat) || { x: 0.4, y: 0.57, z: -0.12 }, sd = sA ? -1 : ch.seatSide;
+    const bt = car.isBoat ? car.t.helm : null, D = bt || DRIVE[car.t && car.t.style], x = sA ? sA.x : st.x * sd, z = st.z, s = seat_;
+    s.r = (bt && bt.r) || 0.185; s.ride = !sA && !!(bt && bt.ride);
+    s.rake = sA ? 0.12 : D ? D.rake : 0.26;
     s.hipY = 0.055 - 0.05 * s.rake;
     // 坐着从座椅到头顶约 0.90 米；头顶离车顶留 6 厘米：车顶低就先往下坐一点，再不够才把人缩小一点点
     const room = car.model && !car.isBoat && car.t.style !== 'roadster' ? headroom(car.model, st, s.rake) - 0.065 : 9, need = (s.hipY + 0.845 * cos(s.rake * 0.8)) * hs, slump = clamp(need - room, 0, 0.1);
     if (need - slump > room) hs *= max(0.9, room / (need - slump));
     const y = st.y - slump;
     for (let k = 0; k < 3; k++) { m[k * 4] = e[k] * hs; m[k * 4 + 1] = e[4 + k] * hs; m[k * 4 + 2] = e[8 + k] * hs; m[k * 4 + 3] = e[k] * x + e[4 + k] * y + e[8 + k] * z + e[12 + k]; }
-    s.floor = ((D ? D.floor : st.y - 0.2) - y) / hs;
+    if (sA && sA.h) { const ca = cos(sA.h), sa = sin(sA.h); for (let k = 0; k < 3; k++) { const X = m[k * 4], Z = m[k * 4 + 2]; m[k * 4] = X * ca - Z * sa; m[k * 4 + 2] = X * sa + Z * ca; } }
+    s.floor = ((sA ? sA.floor : D ? D.floor : st.y - 0.2) - y) / hs;
     // 腿伸多远：座椅越低腿越直
     s.reach = clamp(0.80 + s.floor * 0.55, 0.52, 0.74);
     s.steer = car.steer || 0; s.hs = hs; s.ay = wrap((ch.aimH ?? car.h) - car.h);
@@ -679,7 +684,7 @@ export function poseChar(ch, body, data, off, t, dt) {
       wheel_[0] = bt ? (c[0] - x) / hs : 0; wheel_[1] = (c[1] - y) / hs; wheel_[2] = (c[2] - (D && !bt ? body0(car).z : st.z)) / hs; wheel_[3] = D ? D.tilt : 0.44;
       s.wheel = wheel_;
     }
-    if (bt && bt.stand) {
+    if (bt && bt.stand && !sA) {
       // 站着掌舵（帆船）
       const fl = bt.floor; for (let k = 0; k < 3; k++) m[k * 4 + 3] = e[k] * x + e[4 + k] * fl + e[8 + k] * z + e[12 + k];
       wheel_[1] = (bt.c[1] - fl) / hs; solve(ch, A, t, null); arms(s, s.steer * 0.6);

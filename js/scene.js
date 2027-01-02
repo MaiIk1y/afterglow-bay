@@ -1,5 +1,5 @@
 // 支线联系人身边的小场景：停着的车、站着聊天的人。走近了才摆出来，走远了收掉。写在登记表的 scene 里：
-// { x, z, cars: [[车型, 颜色, x, z, 朝向]], crew: [[长相, x, z, 朝向, 姿势]] }
+// { x, z, cars: [[车型, 颜色, x, z, 朝向]], crew: [[长相, x, z, 朝向, 姿势, 站多高（站在台子上才要写）]] }
 import { Car } from './vehicles.js';
 import { Char } from './people.js';
 import { d2 } from './util.js';
@@ -16,7 +16,7 @@ export class Scenes {
       // 位置被占着（玩家把车停这儿了）就不摆
       if (G.cars.some(c => c.active && d2(c.x, c.z, x, z) < 9)) continue; const c = new Car(G.scene, type, paint); c.reset(x, z, h, 60); c.kind = 'parked'; c.club = true; c.at = [x, z]; G.cars.push(c); s.cars.push(c);
     }
-    for (const [look, x, z, h, state] of s.S.crew || []) { const c = new Char(look, 'giver'); c.place(x, z, h); c.h0 = h; c.state = 'idle'; if (state) c.pose0 = state; if (G.people.alloc(c)) G.chars.push(c); s.crew.push(c); }
+    for (const [look, x, z, h, state, y] of s.S.crew || []) { const c = new Char(look, 'giver'); c.place(x, z, h); if (y !== undefined) c.y = y; c.h0 = h; c.state = 'idle'; if (state) c.pose0 = state; if (G.people.alloc(c)) G.chars.push(c); s.crew.push(c); }
   }
   hide(s) {
     const G = this.G; s.on = false;

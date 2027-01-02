@@ -1210,6 +1210,8 @@ float sharkShade(vec2 p, vec4 s, float t){
   w = max(w, 0.62 * smoothstep(0.42, 0.0, abs(u + 2.55)));
   return s.w * (1.0 - smoothstep(w * 0.7, w + 0.32, abs(v)));
 }
+#else
+${HASH}
 #endif
 void main(){
   vec2 p = vW.xz; float t = uTime;
@@ -1279,9 +1281,16 @@ void main(){
 #endif
   vec3 col = mix(body, sky, fr * (1.0 - chan * ce * 0.5));
   vec3 h = normalize(uSun + v);
-  float sp = pow(max(dot(n, h), 0.0), 300.0);
+  // 太阳、月亮的反光：近处被细碎的水皮打散成一片闪点，不会糊成一整块白
+  vec3 ng = n; float ns = 1.0 - smoothstep(8.0, 60.0, vD);
+  if (ns > 0.0) {
+    vec2 q3 = p * 5.7 + vec2(t * 1.3, -t * 0.9), q4 = p * 14.0 + vec2(-t * 1.9, t * 1.6);
+    vec2 f = (vec2(vb(q3), vb(q3 + 41.7)) - 0.5) * 0.34 + (vec2(vb(q4 + 3.3), vb(q4 + 23.9)) - 0.5) * 0.30;
+    ng = normalize(n - vec3(f.x, 0.0, f.y) * ns);
+  }
+  float sp = pow(max(dot(ng, h), 0.0), 300.0 + 260.0 * ns);
   col += uSunCol * sp * 6.0 * step(0.0, uSun.y);
-  col += vec3(0.6, 0.65, 0.8) * pow(max(dot(n, normalize(-uSun + v)), 0.0), 300.0) * uNight * 1.5;
+  col += vec3(0.6, 0.65, 0.8) * pow(max(dot(ng, normalize(-uSun + v)), 0.0), 300.0) * uNight * 1.5;
   float alpha = 1.0;
 #ifdef SEA
   // 泡沫：水边一圈、沙滩外一道道推过来的碎浪、浪大时的白头
@@ -1357,10 +1366,12 @@ void main(){
   vec2 p = vW.xz;
   float nr = 1.0 - smoothstep(12.0, 60.0, vD), lace = 0.42 * vb(p * 1.9) + 0.3 * vb(ROT2 * p * 4.7 + 3.7) + 0.28 * (1.0 - abs(2.0 * vb(ROT1 * p * 3.1 + 9.1) - 1.0)) + nr * (0.32 * (0.5 - abs(vb(ROT1 * p * 7.3) - 0.5)) + 0.24 * vb(ROT2 * p * 16.0) - 0.26);
   float ring = smoothstep(0.55, 0.8, r) * (1.0 - smoothstep(0.86, 1.0, r)), blob = 1.0 - smoothstep(0.25, 1.0, r);
-  float d = mix(blob, max(ring, blob * 0.45 * (1.0 - t)), vT.z), th = mix(0.22, 0.66, t) + 0.35 * (1.0 - d);
-  float a = 0.8 * vT.y * smoothstep(th, th + 0.22, lace) * d * pow(1.0 - t, 0.8);
+  float d = mix(blob, max(ring, blob * 0.45 * (1.0 - t)), vT.z), th = mix(0.22 + 0.11 * nr, 0.66, t) + 0.35 * (1.0 - d);
+  // 凑近看：泡沫是一层层的碎花，有厚有薄，不是一整块白
+  float bub = 0.55 * vb(ROT2 * p * 3.3 + 5.1) + 0.45 * vb(ROT1 * p * 9.5 + uTime * 0.25), thick = smoothstep(0.30, 0.68, bub);
+  float a = 0.8 * vT.y * smoothstep(th, th + 0.22, lace) * d * pow(1.0 - t, 0.8) * mix(1.0, 0.30 + 0.70 * thick, nr);
   if (a < 0.004) discard;
-  vec3 col = uSky * 0.6 + vec3(0.34) * (1.0 - uNight) + uSunCol * 0.24 * (1.0 - uNight);
+  vec3 col = (uSky * 0.6 + vec3(0.34) * (1.0 - uNight) + uSunCol * 0.24 * (1.0 - uNight)) * mix(1.0, 0.74 + 0.34 * bub, nr);
   vec3 v = normalize(cameraPosition - vW);
   col = mix(col, airColor(-v), smoothstep(fogNear, fogFar, airDist(vW - cameraPosition, cameraPosition.y)));
   gl_FragColor = vec4(col, a);

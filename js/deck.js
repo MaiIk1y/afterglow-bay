@@ -125,7 +125,7 @@ const WID = { jetski: 1.16, dinghy: 1.95, runabout: 2.44, gofast: 2.75, console:
 }
 
 // 摆在沙滩拖架上的两辆水上摩托（赛会营地）
-export const SHOWBOATS = [{ type: 'jetski', x: -52.6, z: 449.6, h: 1.25, paint: 1 }, { type: 'jetski', x: -53.2, z: 452.9, h: 1.5, paint: 2 }];
+export const SHOWBOATS = [{ type: 'jetski', x: -52.6, z: 449.6, h: 1.25, paint: 1 }, { type: 'jetski', x: -53.2, z: 452.9, h: 1.5, paint: 2 }, { type: 'dinghy', x: -52.4, z: 218.6, h: -1.25, paint: [0xe8452a, 0xf4f2ea], up: 0.02 }];
 // ---------- 海上跳台 ----------
 // 漂在水上的斜台：水上摩托、快艇从低的一头冲上去能飞起来。(x, z) 是台子中心，h 是上坡的方向；L 长 W 宽 H 台口比水面高多少
 export const KICK = { L: 11, W: 7.4, H: 2.15, y: SEA_Y - 0.16 };
